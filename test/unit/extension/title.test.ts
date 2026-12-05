@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRadAgentExtension } from "../../../src/extension/index.js";
 import { formatTitle, TITLE_REASSERT_DELAYS_MS } from "../../../src/extension/title.js";
@@ -22,8 +23,8 @@ afterEach(() => {
 
 describe("title", () => {
   it("formats with and without a session name", () => {
-    expect(formatTitle("Rad Agent", undefined, "/work/my-project")).toBe("Rad Agent - my-project");
-    expect(formatTitle("Rad Agent", "fix bug", "C:\\work\\my-project")).toBe("Rad Agent - fix bug - my-project");
+    expect(formatTitle("Rad Agent", undefined, join("work", "my-project"))).toBe("Rad Agent - my-project");
+    expect(formatTitle("Rad Agent", "fix bug", resolve("work", "my-project"))).toBe("Rad Agent - fix bug - my-project");
   });
 
   it("sets the title on session start for an unnamed and a named session", async () => {

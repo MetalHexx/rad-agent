@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRODUCT } from "../../../src/product.js";
 import { CHECK_INTERVAL_MS, updateCheckFile } from "../../../src/update/check.js";
-import { createUpdateNoticeExtension, updateNoticeLine } from "../../../src/update/notice.js";
+import { createUpdateNoticeExtension, isOn, updateNoticeLine } from "../../../src/update/notice.js";
 import { createFakePi } from "../extension/fake-pi.js";
 
 const NOW = new Date("2026-01-10T12:00:00.000Z");
@@ -39,18 +39,26 @@ describe("update notice", () => {
     writeFileSync(updateCheckFile(hostDir), JSON.stringify(state));
   };
 
-  function setup(opts: { env?: NodeJS.ProcessEnv; mode?: "tui" | "print" } = {}) {
+  function setup(opts: { env?: NodeJS.ProcessEnv; mode?: "tui" | "print"; offline?: boolean } = {}) {
     const fake = createFakePi({ mode: opts.mode ?? "tui" });
     createUpdateNoticeExtension({
       product: PRODUCT,
       currentVersion: "0.1.0",
       hostDir,
       baseUrl: "http://release.test",
+      offline: opts.offline ?? false,
       env: opts.env ?? {},
       now: () => NOW,
     })(fake.pi);
     return fake;
   }
+
+  it.each([["1", true], ["true", true], ["YES", true], ["0", false], ["false", false], [undefined, false]])(
+    "reads the switch value %s as %s",
+    (value, expected) => {
+      expect(isOn(value)).toBe(expected);
+    },
+  );
 
   it("words the notice with both versions and the command to run", () => {
     expect(updateNoticeLine(PRODUCT, "0.1.0", { version: "0.2.0", pi: "1.9.0" })).toBe(
@@ -116,7 +124,7 @@ describe("update notice", () => {
       { t: setup({ mode: "print" }), reason: "startup" },
       { t: setup(), reason: "reload" },
       { t: setup({ env: { RAD_AGENT_NO_UPDATE_CHECK: "1" } }), reason: "startup" },
-      { t: setup({ env: { PI_OFFLINE: "1" } }), reason: "startup" },
+      { t: setup({ offline: true }), reason: "startup" },
     ];
     for (const { t, reason } of cases) {
       await t.emit("session_start", { reason });
@@ -130,8 +138,6 @@ describe("update notice", () => {
   it.each([
     ["RAD_AGENT_NO_UPDATE_CHECK", "0"],
     ["RAD_AGENT_NO_UPDATE_CHECK", "false"],
-    ["PI_OFFLINE", "0"],
-    ["PI_OFFLINE", "false"],
   ])("still checks when %s is %s", async (name, value) => {
     const t = setup({ env: { [name]: value } });
 

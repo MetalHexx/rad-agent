@@ -9,7 +9,6 @@ import {
   unixLauncher,
   unixNpmWrapper,
   windowsLauncher,
-  // @ts-expect-error plain ESM script without type declarations
 } from "../../scripts/lib/release-files.mjs";
 
 describe("sha256SumsText", () => {

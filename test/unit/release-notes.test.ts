@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error plain ESM script without type declarations
 import { renderNotes } from "../../scripts/release-notes.mjs";
 
 const base = { name: "Acme", command: "acme", version: "1.2.0", pi: "1.8.0", repo: "o/acme" };

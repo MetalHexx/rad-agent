@@ -62,3 +62,11 @@ Users can go back with `rad-agent update <previous-version>`. Maintainers can pu
 ## Moving the Node pin
 
 The Node version bundled into releases is pinned in `build/node.json`, with the SHA-256 of each archive. Move it by hand: set `version`, replace every checksum with the one published in `SHASUMS256.txt` for that Node release, then run the full test matrix.
+
+## Renaming the product
+
+`product.json` is the one definition. Run `npm run render` after changing it to regenerate the README and both installers. The GitHub workflows are not generated: also update the archive names in the `build-and-test.yml` matrix, the launcher name in the upgrade step of `release.yml`, and the default command in `scripts/release-notes.mjs`. The state folder needs its one-time migration as well.
+
+## Terminal title
+
+The terminal title is `Rad Agent - <folder>`, or `Rad Agent - <session name> - <folder>` for a named session. This follows pi's own `<name> - <folder>` convention, so several open terminals stay distinguishable. It is a deliberate reading of "set the terminal title to Rad Agent". To make the title exactly the product name, change `formatTitle` in `src/extension/title.ts`.

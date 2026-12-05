@@ -362,7 +362,7 @@ function Install-RadAgent {
         $zip = Join-Path $ctx.Tmp $asset
         $status = Save-Url $assetUrl $zip $null
         if ($status -ne 0) { Stop-Download $status $assetUrl $explicit $Version }
-        if ((Get-FileSha256 $zip) -ne $expected) { throw "Checksum check failed for $asset. Nothing was installed." }
+        if ((Get-FileSha256 $zip) -ne $expected) { throw "Checksum check failed for $asset. Nothing was installed. Run the installer again. If it fails again, do not use the download and report it at https://github.com/MetalHexx/rad-agent/issues." }
         Write-Host 'Checksum verified.'
 
         Write-Step 4 'Installing'

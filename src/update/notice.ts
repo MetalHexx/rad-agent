@@ -7,7 +7,7 @@ export function updateNoticeLine(product: Product, current: string, latest: { ve
 }
 
 /** pi's reading of a switch variable: `1`, `true` or `yes`, so `PI_OFFLINE=0` still means online. */
-const isOn = (value: string | undefined): boolean => value === "1" || value?.toLowerCase() === "true" || value?.toLowerCase() === "yes";
+export const isOn = (value: string | undefined): boolean => value === "1" || value?.toLowerCase() === "true" || value?.toLowerCase() === "yes";
 
 /**
  * Hidden extension that shows a one-line "newer release available" notice at the start of an interactive
@@ -19,6 +19,8 @@ export function createUpdateNoticeExtension(o: {
   currentVersion: string;
   hostDir: string;
   baseUrl: string;
+  /** Never touch the network: no background check, and no notice. */
+  offline: boolean;
   env: NodeJS.ProcessEnv;
   now?: () => Date;
 }): ExtensionFactory {
@@ -32,7 +34,7 @@ export function createUpdateNoticeExtension(o: {
     });
 
     pi.on("session_start", (event, ctx) => {
-      if (event.reason !== "startup" || isOn(o.env[ENV_NO_UPDATE_CHECK]) || isOn(o.env["PI_OFFLINE"])) return;
+      if (event.reason !== "startup" || isOn(o.env[ENV_NO_UPDATE_CHECK]) || o.offline) return;
       try {
         if (ctx.mode !== "tui") return;
         const notify = (latest: { version: string; pi: string }): void => {

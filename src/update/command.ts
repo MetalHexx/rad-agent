@@ -1,7 +1,6 @@
 import { join } from "node:path";
-import type { Route } from "../host/args.js";
 import type { RunningBuild } from "../layout.js";
-import { PRODUCT, releasesBaseUrl, resolveStateDir, type Product } from "../product.js";
+import { PRODUCT, releasesBaseUrl, type Product } from "../product.js";
 import { InvalidBuildError, LockHeldError, NoBuildForTargetError, applyUpdate } from "./apply.js";
 import { ChecksumMismatchError, applyHttpProxySetting, proxyAwareFetch } from "./download.js";
 import { InvalidManifestError, NetworkError, ReleaseNotFoundError } from "./release-source.js";
@@ -11,6 +10,8 @@ export interface UpdateContext {
   build?: RunningBuild;
   /** The install root, when the build sits in an installer-made layout. */
   installRoot?: string;
+  /** The folder holding pi's `settings.json`, where the proxy setting is read from. */
+  agentDir: string;
   env: NodeJS.ProcessEnv;
   out: (line: string) => void;
   err: (line: string) => void;
@@ -48,7 +49,9 @@ function installerOneLiner(baseUrl: string): string {
 const PERMISSION_CODES = new Set(["EACCES", "EPERM", "EROFS"]);
 
 function describeFailure(error: unknown, route: { version?: string }, installRoot: string): string {
-  if (error instanceof ChecksumMismatchError) return "the download didn't match its published checksum; nothing changed.";
+  if (error instanceof ChecksumMismatchError) {
+    return `the download didn't match its published checksum; nothing changed. Run the update again. If it fails again, report it at https://github.com/${PRODUCT.repository}/issues.`;
+  }
   if (error instanceof InvalidManifestError) return `${error.message} (${error.url}); nothing changed.`;
   if (error instanceof ReleaseNotFoundError) {
     return route.version
@@ -75,10 +78,10 @@ function describeFailure(error: unknown, route: { version?: string }, installRoo
  * Returns the process exit code.
  */
 export async function runUpdateCommand(
-  route: Extract<Route, { kind: "self-update" }>,
+  route: { version?: string; force: boolean },
   ctx: UpdateContext,
 ): Promise<number> {
-  const { build, installRoot, env, out, err } = ctx;
+  const { build, installRoot, agentDir, env, out, err } = ctx;
   const baseUrl = releasesBaseUrl(env);
   if (!build || !installRoot) {
     err(`This copy of ${PRODUCT.name} wasn't installed by the installer, so it can't update itself.`);
@@ -86,7 +89,6 @@ export async function runUpdateCommand(
     return 1;
   }
 
-  const agentDir = env["PI_CODING_AGENT_DIR"] ?? join(resolveStateDir(env), "agent");
   applyHttpProxySetting(join(agentDir, "settings.json"), env);
 
   const controller = new AbortController();

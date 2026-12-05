@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-// @ts-expect-error plain ESM script without type declarations
 import { main, renderTemplate } from "../../scripts/render.mjs";
 
 const product = { name: "Acme", command: "acme-cli", stateDirName: ".acme", repository: "o/acme" };

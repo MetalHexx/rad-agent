@@ -338,7 +338,7 @@ download_and_verify() {
 
   actual=$(sha256_of "$TMP_DIR/$ASSET" | tr 'A-F' 'a-f')
   if [ "$actual" != "$expected" ]; then
-    die "Checksum check failed for $ASSET. Nothing was installed."
+    die "Checksum check failed for $ASSET. Nothing was installed. Run the installer again. If it fails again, do not use the download and report it at https://github.com/MetalHexx/rad-agent/issues."
   fi
   log "Checksum verified."
 }

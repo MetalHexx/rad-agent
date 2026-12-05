@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error plain ESM script without type declarations
 import { COOLING_OFF_MS, coolingOffCutoff, nextPatch, pickBumpTarget } from "../../scripts/lib/pi-bump-core.mjs";
 
 const now = new Date("2026-12-10T12:00:00.000Z");

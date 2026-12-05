@@ -5,7 +5,7 @@ import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { createRadAgentExtension } from "../extension/index.js";
 import { findInstallRoot, findRunningBuild, installLayout } from "../layout.js";
 import { PRODUCT, releasesBaseUrl, resolveStateDir } from "../product.js";
-import { createUpdateNoticeExtension } from "../update/notice.js";
+import { createUpdateNoticeExtension, isOn } from "../update/notice.js";
 import { VERSION } from "../version.js";
 import { routeArgs } from "./args.js";
 import { applyEnvironmentPlan, planPiEnvironment } from "./environment.js";
@@ -88,6 +88,7 @@ export async function run(argv: string[]): Promise<void> {
               currentVersion: VERSION,
               hostDir,
               baseUrl: releasesBaseUrl(process.env),
+              offline: isOn(process.env["PI_OFFLINE"]),
               env: process.env,
             }),
           },
@@ -103,6 +104,7 @@ export async function run(argv: string[]): Promise<void> {
     const code = await runUpdateCommand(route, {
       build,
       installRoot,
+      agentDir: process.env["PI_CODING_AGENT_DIR"] ?? agentDir,
       env: process.env,
       out: (line) => process.stdout.write(`${line}\n`),
       err: (line) => process.stderr.write(`${line}\n`),
