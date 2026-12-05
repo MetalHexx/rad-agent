@@ -372,7 +372,7 @@ describe.skipIf(skipReason !== undefined)(`unix installer${skipReason ? ` (skipp
 
       const reinstalled = await update(previousVersion, "--force");
       expect(reinstalled.code, reinstalled.stdout + reinstalled.stderr).toBe(0);
-      // Windows cannot delete the folder of the build that is still running, so its `.old-` copy may linger until the next update.
+      // Windows cannot delete the folder of the build that is still running, so its `.old.` copy may linger until the next update.
       const reinstalledLayout = await layout();
       expect(reinstalledLayout.versions.filter((name) => !name.startsWith("."))).toEqual([previousVersion, manifest.version].sort());
       expect(reinstalledLayout.current).toBe(previousVersion);

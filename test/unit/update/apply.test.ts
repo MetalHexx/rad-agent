@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildLayout, currentTarget, installLayout, assetFileName, type TargetId } from "../../../src/layout.js";
-import { LockHeldError, NoBuildForTargetError, applyUpdate } from "../../../src/update/apply.js";
+import { InvalidBuildError, LockHeldError, NoBuildForTargetError, applyUpdate } from "../../../src/update/apply.js";
 import { ChecksumMismatchError } from "../../../src/update/download.js";
 import { ReleaseNotFoundError } from "../../../src/update/release-source.js";
 import { startReleaseServer, type ReleaseServer } from "../../support/release-server.js";
@@ -13,12 +13,34 @@ import { startReleaseServer, type ReleaseServer } from "../../support/release-se
 const target: TargetId = currentTarget() ?? "linux-x64";
 const asset = assetFileName(target);
 
-function writeBuild(root: string, version: string, extra: Record<string, string> = {}): void {
+type NodeKind = "starts" | "fails" | "present" | "none";
+
+/**
+ * A stand-in for the build's bundled Node: "starts" runs and exits 0, "fails" exits non-zero, "present" only has to
+ * exist (an installed build that is never launched), "none" leaves it out. Windows can only start a real
+ * executable, so there "starts" is a copy of the running Node and the other kinds are plain files.
+ */
+function writeNode(root: string, kind: NodeKind): void {
+  if (kind === "none") return;
+  const dir = buildLayout.nodeBinDir(root, process.platform);
+  mkdirSync(dir, { recursive: true });
+  if (process.platform === "win32") {
+    const file = join(dir, "node.exe");
+    if (kind === "starts") copyFileSync(process.execPath, file);
+    else writeFileSync(file, "not an executable");
+  } else {
+    const file = join(dir, "node");
+    writeFileSync(file, `#!/bin/sh\nexit ${kind === "fails" ? 1 : 0}\n`);
+    chmodSync(file, 0o755);
+  }
+}
+
+function writeBuild(root: string, version: string, shape: { node?: NodeKind; launcher?: boolean } = {}): void {
   mkdirSync(join(root, "bin"), { recursive: true });
   writeFileSync(join(root, "build.json"), JSON.stringify({ name: "Rad Agent", command: "rad-agent", version, pi: "1.8.0", node: "26.0.0", target, commit: "abc" }));
-  writeFileSync(buildLayout.launcher(root, process.platform), "launcher");
+  if (shape.launcher !== false) writeFileSync(buildLayout.launcher(root, process.platform), "launcher");
+  writeNode(root, shape.node ?? "present");
   writeFileSync(join(root, "marker.txt"), `built for ${version}`);
-  for (const [name, content] of Object.entries(extra)) writeFileSync(join(root, name), content);
 }
 
 function pack(buildDir: string, archive: string): void {
@@ -29,13 +51,26 @@ function pack(buildDir: string, archive: string): void {
   if (packed.status !== 0) throw new Error(`could not pack: ${packed.stderr}`);
 }
 
-function makeRelease(base: string, version: string, pi = "1.8.0", assets = true): { version: string; dir: string } {
+interface ArchiveShape {
+  node?: NodeKind;
+  launcher?: boolean;
+  notAnArchive?: boolean;
+}
+
+/** A release folder with a manifest; its archive holds a runnable build unless `shape` says otherwise, and is skipped without `assets`. */
+function makeRelease(base: string, version: string, pi = "1.8.0", assets = true, shape: ArchiveShape = {}): { version: string; dir: string } {
   const build = join(base, `build-${version}`);
   const dir = join(base, `release-${version}`);
   mkdirSync(dir, { recursive: true });
-  writeBuild(build, version);
-  pack(build, join(dir, asset));
-  const sha256 = createHash("sha256").update(readFileSync(join(dir, asset))).digest("hex");
+  if (assets) {
+    if (shape.notAnArchive) {
+      writeFileSync(join(dir, asset), "this is not an archive");
+    } else {
+      writeBuild(build, version, { node: shape.node ?? "starts", launcher: shape.launcher });
+      pack(build, join(dir, asset));
+    }
+  }
+  const sha256 = assets ? createHash("sha256").update(readFileSync(join(dir, asset))).digest("hex") : "";
   const manifest = { version, name: "Rad Agent", pi, node: "26.0.0", commit: "abc", assets: assets ? { [target]: { file: asset, sha256 } } : {} };
   writeFileSync(join(dir, "release.json"), JSON.stringify(manifest));
   return { version, dir };
@@ -55,7 +90,14 @@ function tree(dir: string): string[] {
   return out.sort();
 }
 
-describe("applyUpdate", () => {
+const BAD_ARCHIVES: Array<[string, string, ArchiveShape, RegExp]> = [
+  ["is not an archive at all", "0.4.0", { notAnArchive: true }, /could not unpack/],
+  ["has no launcher", "0.5.0", { launcher: false }, /does not contain a valid 0\.5\.0 build/],
+  ["has no bundled Node", "0.6.0", { node: "none" }, /does not contain a valid 0\.6\.0 build/],
+  ["has a bundled Node that cannot start", "0.7.0", { node: "fails" }, /bundled Node could not start/],
+];
+
+describe("applyUpdate", { timeout: 120_000 }, () => {
   let base: string;
   let server: ReleaseServer;
   let root: string;
@@ -190,6 +232,21 @@ describe("applyUpdate", () => {
     expect(readdirSync(root).sort()).toEqual(["current", "versions"]);
   });
 
+  it.each(BAD_ARCHIVES)("changes nothing when a download with a matching checksum %s", async (_name, version, shape, message) => {
+    install(["0.1.0"], "0.1.0");
+    server = await startReleaseServer({ releases: [makeRelease(base, version, "1.8.0", true, shape)], latest: version });
+    const before = tree(root);
+
+    const failure = apply("0.1.0");
+    await expect(failure).rejects.toBeInstanceOf(InvalidBuildError);
+    await expect(failure).rejects.toThrow(message);
+
+    expect(current()).toBe("0.1.0\n");
+    expect(tree(root)).toEqual(before);
+    expect(readdirSync(root).sort()).toEqual(["current", "versions"]);
+    expect(versions()).toEqual(["0.1.0"]);
+  });
+
   it("refuses to run while another update holds the lock, and leaves that lock alone", async () => {
     install(["0.1.0"], "0.1.0");
     await serve(["0.1.0", "0.2.0"], "0.2.0");
@@ -255,6 +312,17 @@ describe("applyUpdate", () => {
         if (name.includes("0.0.1")) chmodSync(join(root, "versions", name), 0o755);
       }
     }
+  });
+
+  it("sweeps the scratch folders an installer left behind", async () => {
+    install(["0.1.0"], "0.1.0");
+    const leftovers = [".0.1.0.old.4242", ".0.2.0.partial.4242"];
+    for (const name of leftovers) mkdirSync(join(root, "versions", name, "node"), { recursive: true });
+    await serve(["0.1.0", "0.2.0"], "0.2.0");
+
+    await apply("0.1.0");
+
+    expect(versions()).toEqual(["0.1.0", "0.2.0"]);
   });
 
   it("keeps every version when the pointer does not move", async () => {

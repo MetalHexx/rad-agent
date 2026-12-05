@@ -450,8 +450,7 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
       const updated = await update();
       expect(updated.code, updated.stdout + updated.stderr).toBe(0);
       expect(updated.stdout).toContain(manifest.version);
-      expect(await layout()).toEqual({ versions: [previousVersion, manifest.version].sort(), current: `${manifest.version}
-` });
+      expect(await layout()).toEqual({ versions: [previousVersion, manifest.version].sort(), current: `${manifest.version}\n` });
       await stateIntact();
       await launchWorks("after update");
       expect((await update()).stdout, "the launch now runs the new build").toContain(`Already on ${manifest.version}`);
@@ -459,19 +458,17 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
 
       const rolledBack = await update(previousVersion);
       expect(rolledBack.code, rolledBack.stdout + rolledBack.stderr).toBe(0);
-      expect((await layout()).current).toBe(`${previousVersion}
-`);
+      expect((await layout()).current).toBe(`${previousVersion}\n`);
       await launchWorks("after rollback");
       expect((await update(previousVersion)).stdout, "the launch now runs the old build").toContain(`Already on ${previousVersion}`);
       await stateIntact();
 
       const reinstalled = await update(previousVersion, "--force");
       expect(reinstalled.code, reinstalled.stdout + reinstalled.stderr).toBe(0);
-      // Windows cannot delete the folder of the build that is still running, so its `.old-` copy may linger until the next update.
+      // Windows cannot delete the folder of the build that is still running, so its `.old.` copy may linger until the next update.
       const reinstalledLayout = await layout();
       expect(reinstalledLayout.versions.filter((name) => !name.startsWith("."))).toEqual([previousVersion, manifest.version].sort());
-      expect(reinstalledLayout.current).toBe(`${previousVersion}
-`);
+      expect(reinstalledLayout.current).toBe(`${previousVersion}\n`);
       await launchWorks("after reinstall");
       await stateIntact();
     }, 900_000);
@@ -480,8 +477,7 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
       await installOk({ from: updateServer, flags: ["-Version", previousVersion], env: { RAD_AGENT_INSTALL_GIT: "no" } });
       const before = await versionState(previousVersion);
       const unchanged = async (): Promise<void> => {
-        expect(await layout()).toEqual({ versions: [previousVersion], current: `${previousVersion}
-` });
+        expect(await layout()).toEqual({ versions: [previousVersion], current: `${previousVersion}\n` });
         expect(await versionState(previousVersion)).toEqual(before);
         expect((await readdir(sandbox.installDir)).sort()).toEqual(["bin", "current", "versions"]);
         await launchWorks("still here");
@@ -502,8 +498,7 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
       updateServer.setFault(archive, null);
       const recovered = await update();
       expect(recovered.code, recovered.stdout + recovered.stderr).toBe(0);
-      expect((await layout()).current).toBe(`${manifest.version}
-`);
+      expect((await layout()).current).toBe(`${manifest.version}\n`);
     }, 900_000);
   });
 });

@@ -23,6 +23,17 @@ export class NetworkError extends Error {
   }
 }
 
+/** The server answered with an HTTP error status other than 404. */
+export class HttpStatusError extends NetworkError {
+  constructor(
+    readonly status: number,
+    url: string,
+  ) {
+    super(`${url} answered HTTP ${status}`, url);
+    this.name = "HttpStatusError";
+  }
+}
+
 /** The release manifest was fetched but is not a valid manifest. */
 export class InvalidManifestError extends NetworkError {
   constructor(message: string, url: string) {
@@ -108,7 +119,7 @@ export async function fetchManifest(
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new NetworkError(`${url} answered HTTP ${response.status}`, url);
+      throw new HttpStatusError(response.status, url);
     }
     body = await response.text();
   } catch (error) {

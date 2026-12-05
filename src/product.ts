@@ -27,7 +27,7 @@ export function resolveStateDir(env: NodeJS.ProcessEnv = process.env, home?: str
   return join(home ?? homedir(), PRODUCT.stateDirName);
 }
 
-/** Setting this turns off the launch-time check for a newer release. */
+/** Setting this to `1`, `true` or `yes` turns off the launch-time check for a newer release. */
 export const ENV_NO_UPDATE_CHECK: string = envName("NO_UPDATE_CHECK");
 
 /** Overrides where releases are downloaded from. */

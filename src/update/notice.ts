@@ -6,7 +6,8 @@ export function updateNoticeLine(product: Product, current: string, latest: { ve
   return `${product.name} ${latest.version} is available (you have ${current}). Run: ${product.command} update`;
 }
 
-const isSet = (value: string | undefined): boolean => value !== undefined && value !== "";
+/** pi's reading of a switch variable: `1`, `true` or `yes`, so `PI_OFFLINE=0` still means online. */
+const isOn = (value: string | undefined): boolean => value === "1" || value?.toLowerCase() === "true" || value?.toLowerCase() === "yes";
 
 /**
  * Hidden extension that shows a one-line "newer release available" notice at the start of an interactive
@@ -31,7 +32,7 @@ export function createUpdateNoticeExtension(o: {
     });
 
     pi.on("session_start", (event, ctx) => {
-      if (event.reason !== "startup" || isSet(o.env[ENV_NO_UPDATE_CHECK]) || isSet(o.env["PI_OFFLINE"])) return;
+      if (event.reason !== "startup" || isOn(o.env[ENV_NO_UPDATE_CHECK]) || isOn(o.env["PI_OFFLINE"])) return;
       try {
         if (ctx.mode !== "tui") return;
         const notify = (latest: { version: string; pi: string }): void => {

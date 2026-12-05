@@ -58,8 +58,16 @@ describe.skipIf(!buildDir)(`update command${buildDir ? "" : " (skipped: set RAD_
   const update = (args: string[], env: NodeJS.ProcessEnv = {}): Promise<RunResult> =>
     runCommand([launcher], args, mergeEnv(sandbox.env, { RAD_AGENT_RELEASE_BASE_URL: server.baseUrl, ...env }), sandbox.cwd);
 
-  it("talks only to the release server, never pi.dev, and honours NO_PROXY for it", async () => {
-    const result = await update(["update"], proxyEnv(proxy));
+  const SELF_FORMS: Array<[string, (version: string) => string[]]> = [
+    ["", () => []],
+    ["self", () => ["self"]],
+    ["pi", () => ["pi"]],
+    ["--self", () => ["--self"]],
+    ["<this build's version>", (current) => [current]],
+  ];
+
+  it.each(SELF_FORMS)("talks only to the release server, never pi.dev, and honours NO_PROXY for it: update %s", async (_form, extra) => {
+    const result = await update(["update", ...extra(version)], proxyEnv(proxy));
 
     expect(result.code, result.stderr).toBe(0);
     expect(result.stdout).toContain(`Already on ${version}`);

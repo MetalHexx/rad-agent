@@ -127,6 +127,33 @@ describe("update notice", () => {
     expect(manifestRequests).toEqual([]);
   });
 
+  it.each([
+    ["RAD_AGENT_NO_UPDATE_CHECK", "0"],
+    ["RAD_AGENT_NO_UPDATE_CHECK", "false"],
+    ["PI_OFFLINE", "0"],
+    ["PI_OFFLINE", "false"],
+  ])("still checks when %s is %s", async (name, value) => {
+    const t = setup({ env: { [name]: value } });
+
+    await t.emit("session_start", { reason: "startup" });
+    await flush();
+    await flush();
+
+    expect(manifestRequests).toHaveLength(1);
+    expect(t.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["true", "TRUE", "yes"])("switches the check off with %s, as pi reads its own flags", async (value) => {
+    const t = setup({ env: { RAD_AGENT_NO_UPDATE_CHECK: value } });
+
+    await t.emit("session_start", { reason: "startup" });
+    await flush();
+    await flush();
+
+    expect(manifestRequests).toEqual([]);
+    expect(t.notify).not.toHaveBeenCalled();
+  });
+
   it("drops a late result after shutdown without throwing", async () => {
     const t = setup();
 

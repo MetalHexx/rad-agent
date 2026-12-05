@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
@@ -54,6 +54,7 @@ export class InvalidBuildError extends Error {
 
 const STALE_LOCK_MS = 15 * 60 * 1000;
 const MANIFEST_TIMEOUT_MS = 15_000;
+const NODE_START_TIMEOUT_MS = 30_000;
 
 const exists = (path: string): boolean => {
   try {
@@ -82,14 +83,45 @@ async function acquireLock(lockFile: string): Promise<() => Promise<void>> {
   throw new LockHeldError(lockFile);
 }
 
-/** True when `dir` holds a build of `version` for `target` with its launcher. */
+const bundledNode = (dir: string): string =>
+  join(buildLayout.nodeBinDir(dir, process.platform), process.platform === "win32" ? "node.exe" : "node");
+
+/** True when `dir` holds a build of `version` for `target` with its launcher and bundled Node. */
 function isValidBuild(dir: string, version: string, target: TargetId): boolean {
   try {
     const info = JSON.parse(readFileSync(join(dir, "build.json"), "utf8")) as Partial<BuildInfo>;
-    return info.version === version && info.target === target && exists(buildLayout.launcher(dir, process.platform));
+    return (
+      info.version === version &&
+      info.target === target &&
+      exists(buildLayout.launcher(dir, process.platform)) &&
+      exists(bundledNode(dir))
+    );
   } catch {
     return false;
   }
+}
+
+/** True when the build's own Node starts and answers `--version`, the same check both installers make before they switch. */
+function bundledNodeStarts(dir: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      execFile(bundledNode(dir), ["--version"], { timeout: NODE_START_TIMEOUT_MS, windowsHide: true }, (error) => resolve(error === null));
+    } catch {
+      // Windows throws from spawn itself for a file it cannot execute (not a valid executable).
+      resolve(false);
+    }
+  });
+}
+
+/** The installers' "bundled Node could not start" message, with the platform's usual cause. */
+function nodeStartFailure(): InvalidBuildError {
+  const hint =
+    process.platform === "linux"
+      ? " On Linux this is usually a missing libatomic: install it (apt: libatomic1, dnf: libatomic) and run this again"
+      : process.platform === "win32"
+        ? " Antivirus software may have blocked it; allow it and run this again"
+        : "";
+  return new InvalidBuildError(`The bundled Node could not start on this machine.${hint}`);
 }
 
 /** Unpacks with the system tar: `tar -xzf` on unix, and on Windows its own `tar.exe` (bsdtar reads zip), never one from PATH. */
@@ -183,14 +215,15 @@ export async function applyUpdate(o: ApplyOptions): Promise<ApplyResult> {
       step("Checksum verified");
 
       step(`Installing ${version}`);
-      partial = join(versionsDir, `.${version}.partial-${rand}`);
+      partial = join(versionsDir, `.${version}.partial.${rand}`);
       await mkdir(partial, { recursive: true });
       await extractArchive(archive, partial);
       if (!isValidBuild(partial, version, target)) {
         throw new InvalidBuildError(`${asset.file} does not contain a valid ${version} build for ${target}`);
       }
+      if (!(await bundledNodeStarts(partial))) throw nodeStartFailure();
 
-      const aside = join(versionsDir, `.${version}.old-${rand}`);
+      const aside = join(versionsDir, `.${version}.old.${rand}`);
       if (present) await rename(versionDir, aside);
       try {
         await rename(partial, versionDir);
@@ -220,7 +253,7 @@ export async function applyUpdate(o: ApplyOptions): Promise<ApplyResult> {
       const keep = new Set([version, previous, currentVersion]);
       for (const entry of await readdir(versionsDir, { withFileTypes: true })) {
         if (!entry.isDirectory() || entry.name.startsWith(".") || keep.has(entry.name)) continue;
-        await retire(join(versionsDir, entry.name), join(versionsDir, `.${entry.name}.old-${rand}`));
+        await retire(join(versionsDir, entry.name), join(versionsDir, `.${entry.name}.old.${rand}`));
       }
     }
 
@@ -233,11 +266,11 @@ export async function applyUpdate(o: ApplyOptions): Promise<ApplyResult> {
   }
 }
 
-/** Removes `.old-*` and `.partial-*` folders left by this command's earlier runs; each removal is best-effort. */
+/** Removes the `.<v>.old.<id>` and `.<v>.partial.<id>` folders either this command or an installer left; each removal is best-effort. */
 async function removeLeftovers(versionsDir: string): Promise<void> {
   const entries = await readdir(versionsDir).catch(() => [] as string[]);
   for (const name of entries) {
-    if (name.startsWith(".") && /\.(old|partial)-[0-9a-f]+$/.test(name)) {
+    if (/^\..*\.(old|partial)\./.test(name)) {
       await rm(join(versionsDir, name), { recursive: true, force: true }).catch(() => {});
     }
   }

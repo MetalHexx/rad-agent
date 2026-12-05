@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fetchManifest } from "./release-source.js";
+import { HttpStatusError, InvalidManifestError, ReleaseNotFoundError, fetchManifest } from "./release-source.js";
 import { isNewerVersion } from "./version.js";
 
 export interface UpdateCheckState {
@@ -54,8 +54,10 @@ function writeStateAtomic(hostDir: string, state: UpdateCheckState): void {
 
 /**
  * Looks for a release newer than `currentVersion`. A cached answer younger than `CHECK_INTERVAL_MS` is used
- * as is; otherwise the latest manifest is fetched (5 s timeout) and the result cached. Failures to fetch are
- * not cached, so the next launch tries again. Never throws: an unreachable server or an unwritable cache means no answer.
+ * as is; otherwise the latest manifest is fetched (5 s timeout) and the result cached. A connection failure is
+ * not recorded, so the next launch tries again. A server that answers with an error or no usable manifest is
+ * recorded as checked (keeping the earlier answer), so a broken release is not asked about at every launch.
+ * Never throws: an unreachable server or an unwritable cache means no answer.
  */
 export async function checkForUpdate(o: {
   hostDir: string;
@@ -75,7 +77,12 @@ export async function checkForUpdate(o: {
     };
     writeStateAtomic(o.hostDir, state);
     return newerThanCurrent(state, o.currentVersion);
-  } catch {
+  } catch (error) {
+    if (error instanceof ReleaseNotFoundError || error instanceof HttpStatusError || error instanceof InvalidManifestError) {
+      try {
+        writeStateAtomic(o.hostDir, { checkedAt: o.now.toISOString(), ...(cached?.latest && { latest: cached.latest }) });
+      } catch {}
+    }
     return undefined;
   }
 }
