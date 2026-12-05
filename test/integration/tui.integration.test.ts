@@ -1,0 +1,66 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
+import { mergeEnv, piBundledCli, PRODUCT_NAME, radAgentCommand } from "../support/rad-agent-process.js";
+import { ptyAvailable, startPty, type PtySession } from "../support/pty.js";
+import { createSandbox, type Sandbox } from "../support/sandbox.js";
+import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
+
+const runnable = ptyAvailable();
+const SKIP_REASON = "needs the `script` utility (Linux or macOS); the pty launcher does not exist on Windows";
+const STUB_ARGS = ["--provider", "stub", "--model", "stub-model"];
+const SETTLE_MS = 5_000;
+
+/** Lets the interactive session run past init, then quits the way a user does: Ctrl+C twice. */
+async function quit(pty: PtySession): Promise<void> {
+  pty.write("\x03");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  pty.write("\x03");
+  if (!(await pty.waitForExit(5_000))) pty.kill();
+}
+
+describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON})`}`, () => {
+  let sandbox: Sandbox;
+  let stub: StubModel;
+  let proxy: CaptureProxy;
+  let pty: PtySession | undefined;
+
+  beforeEach(async () => {
+    sandbox = await createSandbox();
+    stub = await startStubModel();
+    proxy = await startCaptureProxy();
+  });
+
+  afterEach(async () => {
+    pty?.kill();
+    pty = undefined;
+    await Promise.all([stub.close(), proxy.close()]);
+    await sandbox.dispose();
+  });
+
+  it("renders the product header, writes the welcome marker and never contacts pi.dev", async () => {
+    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
+    pty = startPty([...radAgentCommand(), ...STUB_ARGS], mergeEnv(sandbox.env, proxyEnv(proxy)), sandbox.cwd);
+
+    await pty.waitForOutput(PRODUCT_NAME, 60_000);
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    await quit(pty);
+
+    expect(existsSync(join(sandbox.stateDir, "builtin", "welcome.json"))).toBe(true);
+    expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(false);
+  });
+
+  it("positive control: pi's own CLI without the skip flag does reach pi.dev through the proxy", async () => {
+    const piAgentDir = join(sandbox.root, "pi-agent");
+    await writeStubModelsJson(piAgentDir, stub.port);
+    const env = mergeEnv(sandbox.env, { ...proxyEnv(proxy), PI_CODING_AGENT_DIR: piAgentDir });
+    pty = startPty([process.execPath, piBundledCli(), ...STUB_ARGS], env, sandbox.cwd);
+
+    const deadline = Date.now() + 30_000;
+    while (!reachedPiDev(proxy) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
+    await quit(pty);
+
+    expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(true);
+  });
+});
