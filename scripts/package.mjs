@@ -1,0 +1,246 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  findPlatformSpecificPackages,
+  nodeArchiveName,
+  nodeDownloadUrl,
+  releaseJsonText,
+  sha256SumsText,
+  unixLauncher,
+  unixNpmWrapper,
+  windowsLauncher,
+} from "./lib/release-files.mjs";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const PI_PACKAGE = "@earendil-works/pi-coding-agent";
+const USAGE = "usage: node scripts/package.mjs [--targets host|all|<id,id>] [--out release] [--commit <sha>]";
+
+function fail(message) {
+  console.error(`package: ${message}`);
+  process.exit(1);
+}
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { stdio: "inherit", ...options });
+  if (result.error || result.status !== 0) {
+    fail(`${command} ${args.join(" ")} failed${result.error ? `: ${result.error.message}` : ` (exit ${result.status})`}`);
+  }
+}
+
+function available(command) {
+  return !spawnSync(command, ["--version"], { stdio: "ignore" }).error;
+}
+
+const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+
+function sha256File(file) {
+  return new Promise((resolveHash, reject) => {
+    const hash = createHash("sha256");
+    createReadStream(file)
+      .on("data", (chunk) => hash.update(chunk))
+      .on("error", reject)
+      .on("end", () => resolveHash(hash.digest("hex")));
+  });
+}
+
+export function parseArgs(argv) {
+  const options = { targets: "host", out: "release", commit: undefined };
+  for (let i = 0; i < argv.length; i += 2) {
+    const flag = argv[i];
+    const value = argv[i + 1];
+    if (!["--targets", "--out", "--commit"].includes(flag) || value === undefined) fail(`bad argument ${flag ?? ""}\n${USAGE}`);
+    options[flag.slice(2)] = value;
+  }
+  return options;
+}
+
+function resolveTargets(spec, { TARGETS, currentTarget }) {
+  if (spec === "all") return [...TARGETS];
+  if (spec === "host") {
+    const host = currentTarget();
+    if (!host) fail(`this platform (${process.platform}/${process.arch}) has no build target`);
+    return [host];
+  }
+  const targets = spec.split(",").map((id) => id.trim());
+  for (const id of targets) if (!TARGETS.includes(id)) fail(`unknown target "${id}"; expected one of ${TARGETS.join(", ")}`);
+  return [...new Set(targets)];
+}
+
+function resolveCommit(explicit) {
+  if (explicit) return explicit;
+  const result = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
+  return result.status === 0 ? result.stdout.trim() : "unknown";
+}
+
+const windowsTar = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+
+async function fetchNodeArchive(pin, file) {
+  const expected = pin.sha256[file];
+  if (!expected) fail(`build/node.json has no sha256 for ${file}`);
+  const cached = join(root, ".cache", "node", file);
+  if (existsSync(cached) && (await sha256File(cached)) === expected) return cached;
+
+  mkdirSync(dirname(cached), { recursive: true });
+  const url = nodeDownloadUrl(pin.version, file);
+  console.log(`downloading ${url}`);
+  const response = await fetch(url);
+  if (!response.ok || !response.body) fail(`download of ${url} failed: HTTP ${response.status}`);
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(cached));
+  const actual = await sha256File(cached);
+  if (actual !== expected) {
+    rmSync(cached, { force: true });
+    fail(`${file} checksum mismatch: expected ${expected}, got ${actual}`);
+  }
+  return cached;
+}
+
+/** Extracts Node's archive and moves its single top-level folder to `nodeDir`, minus `include/` and `share/`. */
+function extractNode(archive, nodeDir, workDir) {
+  rmSync(workDir, { recursive: true, force: true });
+  mkdirSync(workDir, { recursive: true });
+  if (archive.endsWith(".zip")) {
+    if (process.platform === "win32") run(windowsTar(), ["-xf", archive, "-C", workDir]);
+    else run("unzip", ["-q", archive, "-d", workDir]);
+  } else {
+    run("tar", ["-xzf", archive, "-C", workDir]);
+  }
+  const [top, ...rest] = readdirSync(workDir);
+  if (!top || rest.length > 0) fail(`unexpected layout in ${archive}`);
+  renameSync(join(workDir, top), nodeDir);
+  for (const dir of ["include", "share"]) rmSync(join(nodeDir, dir), { recursive: true, force: true });
+  rmSync(workDir, { recursive: true, force: true });
+}
+
+function stageApp(stageDir) {
+  const lock = readJson(join(root, "package-lock.json"));
+  const specific = findPlatformSpecificPackages(lock);
+  if (specific.length > 0) {
+    fail(
+      `package-lock.json has os/cpu-specific packages (${specific.slice(0, 5).join(", ")}${specific.length > 5 ? ", ..." : ""}); ` +
+        "one shared app tree no longer serves every target, so per-target installs are required",
+    );
+  }
+  const appDir = join(stageDir, "app");
+  mkdirSync(appDir, { recursive: true });
+  for (const file of ["package.json", "package-lock.json", "product.json"]) copyFileSync(join(root, file), join(appDir, file));
+  cpSync(join(root, "dist"), join(appDir, "dist"), { recursive: true });
+  const npmCi = ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"];
+  if (process.platform === "win32") run(`npm.cmd ${npmCi.join(" ")}`, [], { cwd: appDir, shell: true });
+  else run("npm", npmCi, { cwd: appDir });
+  return appDir;
+}
+
+function writeLaunchers(targetDir, target, command) {
+  const binDir = join(targetDir, "bin");
+  mkdirSync(binDir, { recursive: true });
+  if (target.startsWith("windows-")) {
+    writeFileSync(join(binDir, `${command}.cmd`), windowsLauncher());
+    return;
+  }
+  writeFileSync(join(binDir, command), unixLauncher());
+  writeFileSync(join(binDir, "npm"), unixNpmWrapper());
+  chmodSync(join(binDir, command), 0o755);
+  chmodSync(join(binDir, "npm"), 0o755);
+}
+
+async function buildTarget({ target, stageRoot, appStage, pin, product, pkg, piVersion, commit }) {
+  const targetDir = join(stageRoot, target);
+  rmSync(targetDir, { recursive: true, force: true });
+  mkdirSync(targetDir, { recursive: true });
+
+  const archive = await fetchNodeArchive(pin, nodeArchiveName(pin.version, target));
+  extractNode(archive, join(targetDir, "node"), join(stageRoot, `${target}.node-extract`));
+  cpSync(appStage, join(targetDir, "app"), { recursive: true, verbatimSymlinks: true });
+  writeLaunchers(targetDir, target, product.command);
+
+  const info = {
+    name: product.name,
+    command: product.command,
+    version: pkg.version,
+    pi: piVersion,
+    node: pin.version,
+    target,
+    commit,
+  };
+  writeFileSync(join(targetDir, "build.json"), `${JSON.stringify(info, null, 2)}\n`);
+  return targetDir;
+}
+
+function createArchive(targetDir, target, outFile) {
+  rmSync(outFile, { force: true });
+  if (target.startsWith("windows-")) {
+    if (available("zip")) run("zip", ["-qrX", outFile, "."], { cwd: targetDir });
+    else if (process.platform === "win32") run(windowsTar(), ["-a", "-cf", outFile, "-C", targetDir, "."]);
+    else fail("packaging a windows target needs `zip` on PATH");
+    return;
+  }
+  const args = ["--sort=name", "--owner=0", "--group=0", "--numeric-owner"];
+  if (process.env.SOURCE_DATE_EPOCH) args.push(`--mtime=@${process.env.SOURCE_DATE_EPOCH}`);
+  run("tar", [...args, "--use-compress-program=gzip -n", "-cf", outFile, "-C", targetDir, "."]);
+}
+
+export async function main(argv) {
+  const options = parseArgs(argv);
+  const layoutFile = join(root, "dist", "layout.js");
+  if (!existsSync(layoutFile)) fail("dist/ is missing; run `npm run build` first");
+  const layout = await import(pathToFileURL(layoutFile).href);
+
+  const targets = resolveTargets(options.targets, layout);
+  const unix = targets.filter((target) => !target.startsWith("windows-"));
+  if (unix.length > 0 && process.platform !== "linux") {
+    fail(`packing ${unix.join(", ")} requires Linux (GNU tar keeps the executable bits); Windows and macOS can only pack windows targets`);
+  }
+
+  const pin = readJson(join(root, "build", "node.json"));
+  const product = readJson(join(root, "product.json"));
+  const pkg = readJson(join(root, "package.json"));
+  const commit = resolveCommit(options.commit);
+  const outDir = resolve(root, options.out);
+  const stageRoot = join(root, ".stage");
+
+  rmSync(stageRoot, { recursive: true, force: true });
+  const appStage = stageApp(stageRoot);
+  const piVersion = readJson(join(appStage, "node_modules", ...PI_PACKAGE.split("/"), "package.json")).version;
+
+  mkdirSync(outDir, { recursive: true });
+  const assets = [];
+  for (const target of targets) {
+    const targetDir = await buildTarget({ target, stageRoot, appStage, pin, product, pkg, piVersion, commit });
+    const file = layout.assetFileName(target);
+    createArchive(targetDir, target, join(outDir, file));
+    assets.push({ target, file, sha256: await sha256File(join(outDir, file)) });
+    console.log(`packed ${file}`);
+  }
+
+  writeFileSync(join(outDir, "SHA256SUMS"), sha256SumsText(assets));
+  writeFileSync(
+    join(outDir, "release.json"),
+    releaseJsonText({ version: pkg.version, name: product.name, pi: piVersion, node: pin.version, commit, assets }),
+  );
+  for (const installer of ["install.sh", "install.ps1"]) {
+    if (existsSync(join(root, installer))) copyFileSync(join(root, installer), join(outDir, installer));
+  }
+  console.log(`wrote ${outDir}`);
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  await main(process.argv.slice(2));
+}
