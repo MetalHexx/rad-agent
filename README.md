@@ -45,7 +45,7 @@ Installer options:
 
 - **macOS and Linux (`install.sh`):** `--version <v>`, `--force` (reinstall even if that version is present), `--yes` (accept the PATH edit without asking), `--no-modify-path`, `--no-start`. The folders can be set with `RAD_AGENT_INSTALL_DIR` and `RAD_AGENT_BIN_DIR`, and `RAD_AGENT_NO_MODIFY_PATH=1` and `RAD_AGENT_NO_START=1` do what the flags do.
 - **Windows (`install.ps1`):** `-Version <v>`, `-Force`, `-NoModifyPath`, `-NoStart`, and `-InstallGit Ask|Yes|No` (see the Git section). The folder can be set with `RAD_AGENT_INSTALL_DIR`, and `RAD_AGENT_INSTALL_GIT` sets the Git choice.
-- **Both:** `RAD_AGENT_RELEASE_BASE_URL` changes where releases are downloaded from. It must be an `https://` address.
+- **Both:** `RAD_AGENT_RELEASE_BASE_URL` changes where releases are downloaded from. It should be an `https://` address; plain `http://` is accepted only for local testing.
 
 ## Windows needs Git for Windows
 
@@ -123,7 +123,7 @@ Both removals keep your settings and data in `~/.rad` (`%USERPROFILE%\.rad` on W
 
 ## Privacy
 
-Rad Agent has no telemetry. It sends no usage data or analytics anywhere. Its only background network call is the daily release check to GitHub. Turn it off with `RAD_AGENT_NO_UPDATE_CHECK=1`; the check is also skipped when `PI_OFFLINE` is set. Updates, pi package installs and your model providers are the other network traffic, and you trigger each of them.
+Rad Agent has no telemetry. It sends no usage data or analytics anywhere. When it starts, Rad Agent checks GitHub for a new release at most once a day, and pi refreshes its model catalog from pi.dev and checks your installed pi packages for updates. Setting `PI_OFFLINE=1` stops all of these automatic requests at launch. Setting `RAD_AGENT_NO_UPDATE_CHECK=1` stops only the Rad Agent release check. Updates, pi package installs and your model providers add network traffic only when you use them.
 
 ## Contributing and maintaining
 

@@ -25,7 +25,6 @@ jobs:
   bump:
     runs-on: ubuntu-24.04
     env:
-      GH_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
       GH_REPO: ${{ github.repository }}
       RETRY_VERSION: ${{ inputs.retry_version }}
     steps:
@@ -39,6 +38,8 @@ jobs:
           fi
 
       - name: Require main to demand the gate checks
+        env:
+          GH_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
         run: |
           set -euo pipefail
           required=$(
@@ -72,7 +73,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.node.outputs.version }}
-      - run: npm ci
+      - run: npm ci --ignore-scripts
 
       - name: Find the bump target
         id: target
@@ -89,6 +90,7 @@ jobs:
         id: existing
         if: steps.target.outputs.version != ''
         env:
+          GH_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
           TARGET: ${{ steps.target.outputs.version }}
         run: |
           set -euo pipefail
@@ -104,6 +106,7 @@ jobs:
       - name: Close superseded bump pull requests
         if: steps.target.outputs.version != '' && steps.existing.outputs.skip != 'true'
         env:
+          GH_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
           TARGET: ${{ steps.target.outputs.version }}
         run: |
           set -euo pipefail
@@ -133,6 +136,7 @@ jobs:
       - name: Open the pull request and enable auto-merge
         if: steps.target.outputs.version != '' && steps.existing.outputs.skip != 'true'
         env:
+          GH_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
           TARGET: ${{ steps.target.outputs.version }}
         run: |
           set -euo pipefail
