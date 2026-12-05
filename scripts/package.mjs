@@ -31,7 +31,8 @@ import {
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
-const USAGE = "usage: node scripts/package.mjs [--targets host|all|<id,id>] [--out release] [--commit <sha>]";
+const USAGE =
+  "usage: node scripts/package.mjs [--targets host|all|<id,id>] [--out release] [--commit <sha>]\n(windows targets packed off Windows need zip and unzip on PATH)";
 
 function fail(message) {
   console.error(`package: ${message}`);
@@ -61,7 +62,7 @@ function sha256File(file) {
   });
 }
 
-export function parseArgs(argv) {
+function parseArgs(argv) {
   const options = { targets: "host", out: "release", commit: undefined };
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
@@ -197,7 +198,7 @@ function createArchive(targetDir, target, outFile) {
   run("tar", [...args, "--use-compress-program=gzip -n", "-cf", outFile, "-C", targetDir, "."]);
 }
 
-export async function main(argv) {
+async function main(argv) {
   const options = parseArgs(argv);
   const layoutFile = join(root, "dist", "layout.js");
   if (!existsSync(layoutFile)) fail("dist/ is missing; run `npm run build` first");
@@ -207,6 +208,11 @@ export async function main(argv) {
   const unix = targets.filter((target) => !target.startsWith("windows-"));
   if (unix.length > 0 && process.platform !== "linux") {
     fail(`packing ${unix.join(", ")} requires Linux (GNU tar keeps the executable bits); Windows and macOS can only pack windows targets`);
+  }
+
+  if (process.platform !== "win32" && targets.some((target) => target.startsWith("windows-"))) {
+    const missing = ["zip", "unzip"].filter((tool) => !available(tool));
+    if (missing.length > 0) fail(`packing windows targets on ${process.platform} needs ${missing.join(" and ")} on PATH (for example: apt install zip unzip)`);
   }
 
   const pin = readJson(join(root, "build", "node.json"));
@@ -236,11 +242,9 @@ export async function main(argv) {
     releaseJsonText({ version: pkg.version, name: product.name, pi: piVersion, node: pin.version, commit, assets }),
   );
   for (const installer of ["install.sh", "install.ps1"]) {
-    if (existsSync(join(root, installer))) copyFileSync(join(root, installer), join(outDir, installer));
+    copyFileSync(join(root, installer), join(outDir, installer));
   }
   console.log(`wrote ${outDir}`);
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  await main(process.argv.slice(2));
-}
+await main(process.argv.slice(2));

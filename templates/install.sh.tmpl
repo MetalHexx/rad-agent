@@ -382,15 +382,19 @@ EOF
   SHIM_TMP=""
 }
 
+# Keeps the new current version and the one it replaced. Does nothing when the pointer did not move
+# (a re-run or a repair), so the rollback version survives.
 prune_versions() {
-  for entry in "$ROOT_DIR/versions"/*; do
-    [ -d "$entry" ] || continue
-    entry_name=${entry##*/}
-    if [ "$entry_name" = "$VERSION" ] || [ "$entry_name" = "$PREVIOUS" ]; then
-      continue
-    fi
-    retire "$entry" "$ROOT_DIR/versions/.$entry_name.old.$$"
-  done
+  if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$VERSION" ]; then
+    for entry in "$ROOT_DIR/versions"/*; do
+      [ -d "$entry" ] || continue
+      entry_name=${entry##*/}
+      if [ "$entry_name" = "$VERSION" ] || [ "$entry_name" = "$PREVIOUS" ]; then
+        continue
+      fi
+      retire "$entry" "$ROOT_DIR/versions/.$entry_name.old.$$"
+    done
+  fi
   for entry in "$ROOT_DIR/versions"/.*.old.* "$ROOT_DIR/versions"/.*.partial.*; do
     [ -e "$entry" ] || continue
     rm -rf "$entry" 2>/dev/null || true
@@ -422,6 +426,13 @@ install_build() {
     mkdir -p "$PARTIAL_DIR"
     tar -xzf "$TMP_DIR/$ASSET" -C "$PARTIAL_DIR" || die "Could not unpack $ASSET. Nothing was installed."
     build_is_valid "$PARTIAL_DIR" || die "$ASSET does not contain a valid $NAME $VERSION build. Nothing was installed."
+    if ! "$PARTIAL_DIR/node/bin/node" --version >/dev/null 2>&1; then
+      hint=""
+      if [ "$OS" = linux ]; then
+        hint=" On Linux this is usually a missing libatomic: install it (apt: libatomic1, dnf: libatomic) and run this again."
+      fi
+      die "The bundled Node could not start on this machine.$hint Nothing was installed."
+    fi
     old_dir=""
     if [ -e "$VERSION_DIR" ] || [ -L "$VERSION_DIR" ]; then
       old_dir="$versions_dir/.$VERSION.old.$$"

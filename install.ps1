@@ -393,6 +393,12 @@ function Install-RadAgent {
                 throw "Could not unpack $asset. Nothing was installed."
             }
             if (-not (Test-Build $partial $Version $false)) { throw "$asset does not contain a valid $productName $Version build. Nothing was installed." }
+            $nodeStarts = $false
+            try {
+                $null = & (Join-Path $partial 'node\node.exe') --version 2>$null
+                $nodeStarts = ($LASTEXITCODE -eq 0)
+            } catch {}
+            if (-not $nodeStarts) { throw "The bundled Node could not start on this machine. Antivirus software may have blocked it; allow $partial and run this again. Nothing was installed." }
             $oldDir = ''
             if (Test-Path -LiteralPath $versionDir) {
                 $oldDir = Join-Path $versionsDir ".$Version.old.$pid_"
@@ -424,9 +430,11 @@ function Install-RadAgent {
 
         Write-Shim $root
 
-        foreach ($entry in @(Get-ChildItem -LiteralPath $versionsDir -Directory)) {
-            if ($entry.Name.StartsWith('.') -or $entry.Name -eq $Version -or $entry.Name -eq $previous) { continue }
-            Retire-Folder $entry.FullName (Join-Path $versionsDir ".$($entry.Name).old.$pid_")
+        if ($previous -and $previous -ne $Version) {
+            foreach ($entry in @(Get-ChildItem -LiteralPath $versionsDir -Directory)) {
+                if ($entry.Name.StartsWith('.') -or $entry.Name -eq $Version -or $entry.Name -eq $previous) { continue }
+                Retire-Folder $entry.FullName (Join-Path $versionsDir ".$($entry.Name).old.$pid_")
+            }
         }
         foreach ($entry in @(Get-ChildItem -LiteralPath $versionsDir -Directory -Force)) {
             if ($entry.Name -like '.*.old.*' -or $entry.Name -like '.*.partial.*') { Remove-Quietly $entry.FullName }

@@ -19,6 +19,8 @@ export interface ReleaseServer {
   requests: string[];
   /** Makes every later response for `file` (a bare file name) faulty; `null` clears it. */
   setFault(file: string, fault: ReleaseFault | null): void;
+  /** Serves `body` instead of the file's real content for every later response; `null` clears it. */
+  setBody(file: string, body: string | null): void;
   close(): Promise<void>;
 }
 
@@ -44,6 +46,7 @@ export async function startReleaseServer(options: { releases: ServedRelease[]; l
   const dirs = new Map(options.releases.map((release) => [release.version, release.dir]));
   const requests: string[] = [];
   const faults = new Map<string, ReleaseFault>();
+  const bodies = new Map<string, string>();
   let baseUrl = "";
 
   const server = createServer((req, res) => {
@@ -66,9 +69,14 @@ export async function startReleaseServer(options: { releases: ServedRelease[]; l
 
     const full = join(dir, file);
     const fault = faults.get(file);
+    const override = bodies.get(file);
     stat(full)
       .then(async (info) => {
         if (!info.isFile()) return notFound(res);
+        if (override !== undefined) {
+          res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(Buffer.byteLength(override)) }).end(override);
+          return;
+        }
         const headers = { "content-type": "application/octet-stream", "content-length": String(info.size) };
         if (fault === "corrupt") {
           const body = corrupted(await readFile(full));
@@ -97,6 +105,10 @@ export async function startReleaseServer(options: { releases: ServedRelease[]; l
     setFault(file, fault) {
       if (fault === null) faults.delete(file);
       else faults.set(file, fault);
+    },
+    setBody(file, body) {
+      if (body === null) bodies.delete(file);
+      else bodies.set(file, body);
     },
     close: () =>
       new Promise<void>((resolve) => {

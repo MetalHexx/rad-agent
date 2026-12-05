@@ -10,6 +10,8 @@ macOS and Linux:
 curl -fsSL {{installShUrl}} | sh
 ```
 
+On Linux the build needs a glibc distribution with `libatomic` (apt: `libatomic1`, dnf: `libatomic`); the installer checks that the bundled Node starts and stops with a message if it does not.
+
 Windows (PowerShell):
 
 ```powershell

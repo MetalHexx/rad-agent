@@ -8,11 +8,13 @@ import { startReleaseServer, type ReleaseServer } from "../support/release-serve
 import {
   STUB_ARGS,
   assetForHost,
+  createFakeReleases,
   createInstallSandbox,
   launchShim,
   readManifest,
   releaseDirFromEnv,
   stageRelease,
+  withWrongDigest,
   type InstallSandbox,
   type ReleaseManifest,
 } from "./helpers.js";
@@ -86,6 +88,7 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
 
   afterEach(async () => {
     for (const file of [archive, "SHA256SUMS"]) server.setFault(file, null);
+    server.setBody("SHA256SUMS", null);
     await sandbox.disposeAll();
   });
 
@@ -98,12 +101,13 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
    * installer's `$LASTEXITCODE` into the process exit code.
    */
   function install(
-    options: { flags?: string[]; env?: NodeJS.ProcessEnv; host?: string } = {},
+    options: { flags?: string[]; env?: NodeJS.ProcessEnv; host?: string; from?: ReleaseServer } = {},
   ): Promise<RunResult & { out: string }> {
-    const url = `${server.baseUrl}/latest/download/install.ps1`;
+    const from = options.from ?? server;
+    const url = `${from.baseUrl}/latest/download/install.ps1`;
     const flags = options.flags ?? [];
     const body = flags.length === 0 ? `irm ${url} | iex` : `& ([scriptblock]::Create((irm ${url}))) ${flags.join(" ")}`;
-    const env = sandbox.installEnv(server.baseUrl, {
+    const env = sandbox.installEnv(from.baseUrl, {
       RAD_AGENT_NO_START: "1",
       ...(allowUserPath ? {} : { RAD_AGENT_NO_MODIFY_PATH: "1" }),
       ...options.env,
@@ -193,10 +197,10 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     expect(await tree(sandbox.installDir)).toEqual(before);
   });
 
-  it("refuses a corrupted SHA256SUMS and leaves the previous install intact", async () => {
+  it("refuses a SHA256SUMS that does not match the archive and leaves the previous install intact", async () => {
     await installOk();
     const before = await tree(sandbox.installDir);
-    server.setFault("SHA256SUMS", "corrupt");
+    server.setBody("SHA256SUMS", withWrongDigest(await readFile(join(staged.dir, "SHA256SUMS"), "utf8"), archive));
 
     const result = await install({ flags: ["-Force"] });
 
@@ -205,6 +209,18 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     expect(await tree(sandbox.installDir)).toEqual(before);
     const launched = await launchShim(shim(), ["-p", "still here", ...STUB_ARGS], sandbox);
     expect(launched.stdout).toContain("stub reply: still here");
+  });
+
+  it("refuses a corrupted archive and leaves the previous install intact", async () => {
+    await installOk();
+    const before = await tree(sandbox.installDir);
+    server.setFault(archive, "corrupt");
+
+    const result = await install({ flags: ["-Force"] });
+
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(archive);
+    expect(await tree(sandbox.installDir)).toEqual(before);
   });
 
   it("restores a damaged version with -Force without touching ~/.rad", async () => {
@@ -308,4 +324,63 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     const settings = JSON.parse(await readFile(stateSettings(), "utf8")) as { shellPath?: string };
     expect(settings.shellPath?.toLowerCase()).toBe(bash.toLowerCase());
   }, 600_000);
+
+  describe("with several versions", () => {
+    let fake: Awaited<ReturnType<typeof createFakeReleases>>;
+    let fakeServer: ReleaseServer;
+
+    beforeAll(async () => {
+      fake = await createFakeReleases(["0.0.1", "0.0.2", "0.0.3"], archive);
+      fakeServer = await startReleaseServer({ releases: fake.releases, latest: "0.0.3" });
+    });
+
+    afterAll(async () => {
+      await fakeServer?.close();
+      await fake?.dispose();
+    });
+
+    const installVersion = (version: string, flags: string[] = []): Promise<void> =>
+      installOk({ from: fakeServer, flags: ["-Version", version, ...flags], env: { RAD_AGENT_INSTALL_GIT: "no" } });
+
+    it("prunes only when current moves, so re-runs and repairs keep the rollback version", async () => {
+      await installVersion("0.0.1");
+      await installVersion("0.0.2");
+      expect(await layout()).toEqual({ versions: ["0.0.1", "0.0.2"], current: "0.0.2\n" });
+
+      await installVersion("0.0.2");
+      expect(await layout()).toEqual({ versions: ["0.0.1", "0.0.2"], current: "0.0.2\n" });
+
+      await installVersion("0.0.2", ["-Force"]);
+      expect(await layout()).toEqual({ versions: ["0.0.1", "0.0.2"], current: "0.0.2\n" });
+
+      await installVersion("0.0.3");
+      expect(await layout()).toEqual({ versions: ["0.0.2", "0.0.3"], current: "0.0.3\n" });
+    }, 120_000);
+  });
+
+  describe("when the bundled Node cannot start", () => {
+    let broken: Awaited<ReturnType<typeof createFakeReleases>>;
+    let brokenServer: ReleaseServer;
+
+    beforeAll(async () => {
+      broken = await createFakeReleases(["0.0.1"], archive, { nodeStarts: false });
+      brokenServer = await startReleaseServer({ releases: broken.releases, latest: "0.0.1" });
+    });
+
+    afterAll(async () => {
+      await brokenServer?.close();
+      await broken?.dispose();
+    });
+
+    it("stops with a plain message and installs nothing", async () => {
+      const result = await install({ from: brokenServer, env: { RAD_AGENT_INSTALL_GIT: "no" } });
+
+      expect(result.code).not.toBe(0);
+      expect(result.out).toContain("bundled Node could not start");
+      expect(result.out).toContain("Nothing was installed");
+      expect(existsSync(join(sandbox.installDir, "current"))).toBe(false);
+      expect(existsSync(shim())).toBe(false);
+      expect(await readdir(join(sandbox.installDir, "versions"))).toEqual([]);
+    });
+  });
 });

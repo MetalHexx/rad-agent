@@ -7,11 +7,13 @@ import { startReleaseServer, type ReleaseServer } from "../support/release-serve
 import {
   STUB_ARGS,
   assetForHost,
+  createFakeReleases,
   createInstallSandbox,
   launchShim,
   readManifest,
   releaseDirFromEnv,
   stageRelease,
+  withWrongDigest,
   type InstallSandbox,
   type ReleaseManifest,
 } from "./helpers.js";
@@ -53,6 +55,7 @@ describe.skipIf(skipReason !== undefined)(`unix installer${skipReason ? ` (skipp
 
   afterEach(async () => {
     for (const file of [archive, "SHA256SUMS"]) server.setFault(file, null);
+    server.setBody("SHA256SUMS", null);
     await sandbox.disposeAll();
   });
 
@@ -60,13 +63,13 @@ describe.skipIf(skipReason !== undefined)(`unix installer${skipReason ? ` (skipp
   const profile = (name = PROFILE_NAME): string => join(sandbox.home, name);
 
   /** The real one-liner from the README, pointed at the local release server. */
-  function install(args: string[] = [], extraEnv?: NodeJS.ProcessEnv): Promise<RunResult> {
-    const line = `curl -fsSL ${server.baseUrl}/latest/download/install.sh | sh -s -- ${args.join(" ")}`;
-    return runCommand(["/bin/sh", "-c", line], [], sandbox.installEnv(server.baseUrl, extraEnv), sandbox.cwd);
+  function install(args: string[] = [], extraEnv?: NodeJS.ProcessEnv, from: ReleaseServer = server): Promise<RunResult> {
+    const line = `curl -fsSL ${from.baseUrl}/latest/download/install.sh | sh -s -- ${args.join(" ")}`;
+    return runCommand(["/bin/sh", "-c", line], [], sandbox.installEnv(from.baseUrl, extraEnv), sandbox.cwd);
   }
 
-  const installOk = async (args: string[] = ["--no-start", "--yes"]): Promise<void> => {
-    const result = await install(args);
+  const installOk = async (args: string[] = ["--no-start", "--yes"], from: ReleaseServer = server): Promise<void> => {
+    const result = await install(args, undefined, from);
     expect(result.code, result.stderr).toBe(0);
   };
 
@@ -129,10 +132,10 @@ describe.skipIf(skipReason !== undefined)(`unix installer${skipReason ? ` (skipp
     expect(await sandbox.snapshot(sandbox.root)).toBe(before);
   });
 
-  it("refuses a corrupted SHA256SUMS and leaves the previous install intact", async () => {
+  it("refuses a SHA256SUMS that does not match the archive and leaves the previous install intact", async () => {
     await installOk();
     const before = await sandbox.snapshot(sandbox.root);
-    server.setFault("SHA256SUMS", "corrupt");
+    server.setBody("SHA256SUMS", withWrongDigest(await readFile(join(staged.dir, "SHA256SUMS"), "utf8"), archive));
 
     const result = await install(["--force", "--no-start", "--yes"]);
 
@@ -141,6 +144,29 @@ describe.skipIf(skipReason !== undefined)(`unix installer${skipReason ? ` (skipp
     expect(await sandbox.snapshot(sandbox.root)).toBe(before);
     const launched = await launchShim(shim(), ["-p", "still here", ...STUB_ARGS], sandbox);
     expect(launched.stdout).toContain("stub reply: still here");
+  });
+
+  it("refuses a corrupted archive and leaves the previous install intact", async () => {
+    await installOk();
+    const before = await sandbox.snapshot(sandbox.root);
+    server.setFault(archive, "corrupt");
+
+    const result = await install(["--force", "--no-start", "--yes"]);
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(archive);
+    expect(await sandbox.snapshot(sandbox.root)).toBe(before);
+  });
+
+  it("keeps the installed version when asked for it by number", async () => {
+    await installOk();
+    const before = await layout();
+
+    const result = await install(["--version", manifest.version, "--no-start", "--yes"]);
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain("already installed");
+    expect(await layout()).toEqual(before);
   });
 
   it("with --no-modify-path edits no profile and prints what to add", async () => {
@@ -191,5 +217,77 @@ describe.skipIf(skipReason !== undefined)(`unix installer${skipReason ? ` (skipp
     expect((await stat(blocker)).isFile()).toBe(true);
     expect(existsSync(sandbox.binDir)).toBe(false);
     expect(existsSync(profile())).toBe(false);
+  });
+
+  it("fails before switching anything when the bin folder cannot be written", async () => {
+    const blocker = join(sandbox.root, "bin-is-a-file");
+    await writeFile(blocker, "a file, not a folder");
+
+    const result = await install(["--no-start", "--yes"], { RAD_AGENT_BIN_DIR: blocker });
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(blocker);
+    expect((await stat(blocker)).isFile()).toBe(true);
+    expect(existsSync(join(sandbox.installDir, "current"))).toBe(false);
+    expect(existsSync(profile())).toBe(false);
+  });
+
+  describe("with several versions", () => {
+    let fake: Awaited<ReturnType<typeof createFakeReleases>>;
+    let fakeServer: ReleaseServer;
+
+    beforeAll(async () => {
+      fake = await createFakeReleases(["0.0.1", "0.0.2", "0.0.3"], archive);
+      fakeServer = await startReleaseServer({ releases: fake.releases, latest: "0.0.3" });
+    });
+
+    afterAll(async () => {
+      await fakeServer?.close();
+      await fake?.dispose();
+    });
+
+    const installVersion = (version: string, extra: string[] = []): Promise<void> =>
+      installOk(["--version", version, "--no-start", "--yes", ...extra], fakeServer);
+
+    it("prunes only when current moves, so re-runs and repairs keep the rollback version", async () => {
+      await installVersion("0.0.1");
+      await installVersion("0.0.2");
+      expect(await layout()).toEqual({ versions: ["0.0.1", "0.0.2"], current: "0.0.2" });
+
+      await installVersion("0.0.2");
+      expect(await layout()).toEqual({ versions: ["0.0.1", "0.0.2"], current: "0.0.2" });
+
+      await installVersion("0.0.2", ["--force"]);
+      expect(await layout()).toEqual({ versions: ["0.0.1", "0.0.2"], current: "0.0.2" });
+
+      await installVersion("0.0.3");
+      expect(await layout()).toEqual({ versions: ["0.0.2", "0.0.3"], current: "0.0.3" });
+    });
+  });
+
+  describe("when the bundled Node cannot start", () => {
+    let broken: Awaited<ReturnType<typeof createFakeReleases>>;
+    let brokenServer: ReleaseServer;
+
+    beforeAll(async () => {
+      broken = await createFakeReleases(["0.0.1"], archive, { nodeStarts: false });
+      brokenServer = await startReleaseServer({ releases: broken.releases, latest: "0.0.1" });
+    });
+
+    afterAll(async () => {
+      await brokenServer?.close();
+      await broken?.dispose();
+    });
+
+    it("stops with a plain message and installs nothing", async () => {
+      const result = await install(["--no-start", "--yes"], undefined, brokenServer);
+
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("bundled Node could not start");
+      expect(result.stderr).toContain("Nothing was installed");
+      expect(existsSync(join(sandbox.installDir, "current"))).toBe(false);
+      expect(existsSync(shim())).toBe(false);
+      expect(await readdir(join(sandbox.installDir, "versions"))).toEqual([]);
+    });
   });
 });
