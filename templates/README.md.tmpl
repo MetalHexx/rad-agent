@@ -2,24 +2,137 @@
 
 <!-- {{generatedNotice}} -->
 
-{{name}} is a team agentic environment for the AI-native SDLC, built as a pinned distribution of the [pi coding agent](https://github.com/earendil-works/pi). Its state lives in `~/{{stateDirName}}`, and `{{envPrefix}}_HOME` relocates it.
+## What {{name}} is
 
-macOS and Linux:
+{{name}} is a coding agent for the whole team, built on the [pi coding agent](https://github.com/earendil-works/pi). It runs pi's terminal interface under its own name, on a pinned version of pi. It keeps its settings and data in its own folder, `~/{{stateDirName}}` (set `{{envPrefix}}_HOME` to move it). It never touches a personal `~/.pi`, so your own pi setup stays as it is.
+
+## Install
+
+macOS and Linux, in a terminal:
 
 ```sh
 curl -fsSL {{installShUrl}} | sh
 ```
 
-On Linux the build needs a glibc distribution with `libatomic` (apt: `libatomic1`, dnf: `libatomic`); the installer and `{{command}} update` check that the bundled Node starts and stop with a message if it does not.
-
-Windows (PowerShell):
+Windows, in PowerShell 5.1 or newer:
 
 ```powershell
 irm {{installPs1Url}} | iex
 ```
 
-## Updating
+The installer checks your system, finds the latest release, downloads it, and checks the download against its published SHA-256. Only then does it install the release, keep the version you had before for rollback, point `{{command}}` at the new one, and add the launcher folder to your PATH. Nothing is installed from a download that fails the check.
 
-`{{command}} update` installs the latest release, and `{{command}} update <version>` installs a specific one, newer or older, which is also how you roll back to the previous build. `--force` reinstalls the running version, and `--all` also updates the packages pi has installed. Each download is checked against its published SHA-256 before the switch, so an interrupted or invalid download leaves the current build in place.
+Where it installs:
 
-An interactive launch shows a one-line notice when a newer release exists, checking at most about once a day and staying silent when offline. Set `{{envPrefix}}_NO_UPDATE_CHECK=1` to turn the check off; it is also skipped when `PI_OFFLINE` is set. `{{command}} update` honours `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and pi's `httpProxy` setting.
+- **macOS and Linux:** the program goes in `~/.local/share/{{command}}` (or `$XDG_DATA_HOME/{{command}}` when that is set), and the `{{command}}` launcher goes in `~/.local/bin`. The installer adds that folder to your PATH through your shell profile.
+- **Windows:** everything goes in `%LOCALAPPDATA%\{{command}}`, and the launcher is in `%LOCALAPPDATA%\{{command}}\bin`, which the installer adds to your user PATH.
+
+On Linux, the build needs a glibc distribution with `libatomic` (apt: `libatomic1`, dnf: `libatomic`). The installer checks that the bundled Node starts and stops with a message if it does not.
+
+Open a new terminal after installing so the PATH change takes effect. If you cannot yet, run the launcher by its full path: `~/.local/bin/{{command}}` on macOS and Linux, or `%LOCALAPPDATA%\{{command}}\bin\{{command}}.cmd` on Windows.
+
+To install a specific version, pass it to the installer:
+
+```sh
+curl -fsSL {{installShUrl}} | sh -s -- --version 0.1.0
+```
+
+```powershell
+$env:{{envPrefix}}_VERSION = '0.1.0'; irm {{installPs1Url}} | iex
+```
+
+Installer options:
+
+- **macOS and Linux (`install.sh`):** `--version <v>`, `--force` (reinstall even if that version is present), `--yes` (accept the PATH edit without asking), `--no-modify-path`, `--no-start`. The folders can be set with `{{envPrefix}}_INSTALL_DIR` and `{{envPrefix}}_BIN_DIR`, and `{{envPrefix}}_NO_MODIFY_PATH=1` and `{{envPrefix}}_NO_START=1` do what the flags do.
+- **Windows (`install.ps1`):** `-Version <v>`, `-Force`, `-NoModifyPath`, `-NoStart`, and `-InstallGit Ask|Yes|No` (see the Git section). The folder can be set with `{{envPrefix}}_INSTALL_DIR`, and `{{envPrefix}}_INSTALL_GIT` sets the Git choice.
+- **Both:** `{{envPrefix}}_RELEASE_BASE_URL` changes where releases are downloaded from. It must be an `https://` address.
+
+## Windows needs Git for Windows
+
+On Windows, {{name}} runs its shell commands through Git Bash, which comes with [Git for Windows](https://gitforwindows.org/). pi's shell tool relies on it, so without Git Bash, agent shell commands may fail.
+
+The PowerShell installer checks for Git Bash as its last step. If it is missing, the installer offers to install Git for Windows now, with no admin rights needed, into `%LOCALAPPDATA%\{{command}}\git`. It downloads the portable build from the Git for Windows releases and checks its checksum. Answer Y to accept (the default). `-InstallGit Yes` installs without asking, and `-InstallGit No` skips the step.
+
+If you skip it, install Git yourself:
+
+```powershell
+winget install --id Git.Git -e --source winget
+```
+
+Until Git Bash is found, {{name}} shows a warning each time it starts on Windows. The warning goes away once Git Bash is installed.
+
+## Sign in
+
+The first time you start {{name}}, a welcome screen explains the options. Any key dismisses it. To sign in, type `/login` and pick a provider. There are three ways, and each is billed differently:
+
+- **GitHub Copilot** (`/login github-copilot`): draws on your Copilot plan's allowances.
+- **Claude Pro or Max** (`/login anthropic`): choose the Claude subscription sign-in. In third-party tools like {{name}}, it is billed per token as extra usage, not from your plan's limits. pi warns about this as well.
+- **An API key** (`/login`, then pick the provider): paste the key. It is billed to that key.
+
+## Update and roll back
+
+- `{{command}} update` installs the latest release.
+- `{{command}} update <version>` installs a specific release, newer or older. This is how you roll back, for example `{{command}} update 0.1.0`.
+- `--force` reinstalls even when the version is already present. Add it to either form, for example `{{command}} update --force`.
+- `{{command}} update --all` also updates the pi packages you have installed.
+
+When a newer release exists, an interactive launch shows a one-line notice. The check runs about once a day and stays silent when you are offline. To turn it off, set `{{envPrefix}}_NO_UPDATE_CHECK=1`.
+
+An update moves {{name}} and the pi it bundles together, because each release pins its own pi version. Your state in `~/{{stateDirName}}`, including your settings, sessions and packages, is kept. The previous version stays on disk after an update, so you can roll back to it. Restart {{name}} after an update to use the new version.
+
+`{{command}} update` honours `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and pi's `httpProxy` setting. If an update cannot get through, re-running the installer with `--version` (or `-Version` on Windows) is an equivalent fallback.
+
+To see which versions you have, look at the header at the top of the terminal. It shows {{name}}'s version and the pinned pi version. `{{command}} --version` is pi's own flag, so it prints the **pi** version, as it does in standard pi.
+
+## pi packages
+
+pi can add packages with extra tools, prompts and settings. Manage them with pi's commands:
+
+```sh
+{{command}} install npm:<package>
+{{command}} install git:<repository>
+{{command}} install <local-path>
+{{command}} list
+{{command}} update <source>
+{{command}} remove <source>
+```
+
+A `git:` source needs git installed on your machine. `{{command}} update` on its own updates {{name}}. To update a package, give its source.
+
+Installing a package means trusting its author, because packages run with your permissions. Only install packages from authors you trust. pi's project-trust prompts still apply.
+
+## Remove
+
+On macOS and Linux, delete the program and the launcher:
+
+```sh
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/{{command}}" "$HOME/.local/bin/{{command}}"
+```
+
+Then remove the line `# added by the {{name}} installer` and the PATH line after it from your shell profile (`~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.profile` or `~/.config/fish/config.fish`). If you set `{{envPrefix}}_INSTALL_DIR` or `{{envPrefix}}_BIN_DIR`, remove those folders instead.
+
+On Windows, delete the program, then remove its PATH entry:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\{{command}}"
+```
+
+Open your user environment variables, select `Path`, and remove the entry that ends in `\{{command}}\bin`.
+
+Both removals keep your settings and data in `~/{{stateDirName}}` (`%USERPROFILE%\{{stateDirName}}` on Windows). Delete that folder too only if you want them gone.
+
+## Privacy
+
+{{name}} has no telemetry. It sends no usage data or analytics anywhere. Its only background network call is the daily release check to GitHub. Turn it off with `{{envPrefix}}_NO_UPDATE_CHECK=1`; the check is also skipped when `PI_OFFLINE` is set. Updates, pi package installs and your model providers are the other network traffic, and you trigger each of them.
+
+## Contributing and maintaining
+
+From a clone of the repository, with Node 22.19 or newer, run `npm ci` and then:
+
+- `npm run build`: compile the TypeScript.
+- `npm run typecheck`: check the types without emitting files.
+- `npm test`: run the unit tests. `npm run test:integration` and `npm run test:e2e` run the other suites.
+- `npm run package`: build the release.
+- `npm run render`: regenerate `README.md`, `install.sh` and `install.ps1` from their `templates/` files. `npm run render:check` fails when they are out of date, so edit the templates, not the generated files.
+
+For releases, the pi bump automation and the one-time repository setup, see [docs/maintaining.md](docs/maintaining.md).
