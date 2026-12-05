@@ -1,0 +1,311 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runCommand, type RunResult } from "../support/rad-agent-process.js";
+import { startReleaseServer, type ReleaseServer } from "../support/release-server.js";
+import {
+  STUB_ARGS,
+  assetForHost,
+  createInstallSandbox,
+  launchShim,
+  readManifest,
+  releaseDirFromEnv,
+  stageRelease,
+  type InstallSandbox,
+  type ReleaseManifest,
+} from "./helpers.js";
+
+const releaseDir = releaseDirFromEnv();
+const skipReason =
+  process.platform !== "win32"
+    ? "needs Windows"
+    : !releaseDir
+      ? "set RAD_AGENT_RELEASE_DIR to packager output for this machine"
+      : undefined;
+
+const allowUserPath = process.env.RAD_AGENT_E2E_ALLOW_USER_PATH === "1";
+const allowNetwork = process.env.RAD_AGENT_TEST_NETWORK === "1";
+const WINDOWS_POWERSHELL = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+const hasPwsh = process.platform === "win32" && spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0;
+const hasGit = process.platform === "win32" && spawnSync("where.exe", ["git.exe"]).status === 0;
+
+const WINGET_POINTER = "winget install --id Git.Git";
+const USER_ENV_KEY = "HKCU\\Environment";
+
+/** The raw (unexpanded) user PATH, or undefined when the value does not exist. */
+function readUserPath(): string | undefined {
+  const result = spawnSync("reg.exe", ["query", USER_ENV_KEY, "/v", "Path"], { encoding: "utf8" });
+  if (result.status !== 0) return undefined;
+  const match = /^\s+Path\s+REG_(?:EXPAND_)?SZ\s*(.*)$/m.exec(result.stdout);
+  return match ? match[1]!.replace(/\r$/, "") : "";
+}
+
+function restoreUserPath(raw: string | undefined): void {
+  if (raw === undefined) spawnSync("reg.exe", ["delete", USER_ENV_KEY, "/v", "Path", "/f"]);
+  else spawnSync("reg.exe", ["add", USER_ENV_KEY, "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", raw, "/f"]);
+}
+
+/** Every path under `dir` with its size and mtime. The build holds hundreds of megabytes, so contents are not hashed. */
+async function tree(dir: string): Promise<string[]> {
+  const names = (await readdir(dir, { recursive: true })).sort();
+  return Promise.all(
+    names.map(async (name) => {
+      const info = await stat(join(dir, name));
+      return `${name}|${info.isDirectory() ? "dir" : info.size}|${info.mtimeMs}`;
+    }),
+  );
+}
+
+describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (skipped: ${skipReason})` : ""}`, () => {
+  let manifest: ReleaseManifest;
+  let archive: string;
+  let staged: Awaited<ReturnType<typeof stageRelease>>;
+  let server: ReleaseServer;
+  let sandbox: InstallSandbox;
+  let userPathBefore: string | undefined;
+
+  beforeAll(async () => {
+    manifest = await readManifest(releaseDir!);
+    archive = assetForHost(manifest);
+    staged = await stageRelease(releaseDir!);
+    server = await startReleaseServer({ releases: [{ version: manifest.version, dir: staged.dir }], latest: manifest.version });
+    if (allowUserPath) userPathBefore = readUserPath();
+  });
+
+  afterAll(async () => {
+    if (allowUserPath) restoreUserPath(userPathBefore);
+    await server?.close();
+    await staged?.dispose();
+  });
+
+  beforeEach(async () => {
+    sandbox = await createInstallSandbox();
+  });
+
+  afterEach(async () => {
+    for (const file of [archive, "SHA256SUMS"]) server.setFault(file, null);
+    await sandbox.disposeAll();
+  });
+
+  const shim = (): string => join(sandbox.installDir, "bin", "rad-agent.cmd");
+  const stateSettings = (): string => join(sandbox.stateDir, "agent", "settings.json");
+
+  /**
+   * The real one-liner from the README, pointed at the local release server. With `flags` it uses the
+   * script-block form instead, since `irm | iex` cannot take parameters. The trailing `exit` turns the
+   * installer's `$LASTEXITCODE` into the process exit code.
+   */
+  function install(
+    options: { flags?: string[]; env?: NodeJS.ProcessEnv; host?: string } = {},
+  ): Promise<RunResult & { out: string }> {
+    const url = `${server.baseUrl}/latest/download/install.ps1`;
+    const flags = options.flags ?? [];
+    const body = flags.length === 0 ? `irm ${url} | iex` : `& ([scriptblock]::Create((irm ${url}))) ${flags.join(" ")}`;
+    const env = sandbox.installEnv(server.baseUrl, {
+      RAD_AGENT_NO_START: "1",
+      ...(allowUserPath ? {} : { RAD_AGENT_NO_MODIFY_PATH: "1" }),
+      ...options.env,
+    });
+    return runCommand(
+      [options.host ?? WINDOWS_POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `${body}; exit $LASTEXITCODE`],
+      [],
+      env,
+      sandbox.cwd,
+    ).then((result) => ({ ...result, out: `${result.stdout}\n${result.stderr}` }));
+  }
+
+  const installOk = async (options: Parameters<typeof install>[0] = {}): Promise<void> => {
+    const result = await install(options);
+    expect(result.code, result.out).toBe(0);
+  };
+
+  async function layout(): Promise<{ versions: string[]; current: string }> {
+    return {
+      versions: (await readdir(join(sandbox.installDir, "versions"))).sort(),
+      current: await readFile(join(sandbox.installDir, "current"), "utf8"),
+    };
+  }
+
+  /** An environment with no Git for Windows anywhere Rad Agent looks. `System32` stays on PATH. */
+  async function gitlessEnv(installGit: "no" | "yes"): Promise<NodeJS.ProcessEnv> {
+    const empty = await mkdtemp(join(sandbox.root, "no-git-"));
+    const pathKey = Object.keys(sandbox.env).find((key) => key.toUpperCase() === "PATH")!;
+    const kept = sandbox.env[pathKey]!.split(";").filter((dir) => dir && !existsSync(join(dir.replace(/^"(.*)"$/, "$1"), "git.exe")));
+    return { ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, [pathKey]: kept.join(";"), RAD_AGENT_INSTALL_GIT: installGit };
+  }
+
+  it("installs a fresh machine, writes a BOM-free current file and a CRLF shim", async () => {
+    await installOk();
+
+    expect(existsSync(join(sandbox.installDir, "versions", manifest.version, "build.json"))).toBe(true);
+    expect(await layout()).toEqual({ versions: [manifest.version], current: `${manifest.version}\n` });
+    const current = await readFile(join(sandbox.installDir, "current"));
+    expect(current[0]).not.toBe(0xef);
+    const shimText = await readFile(shim(), "utf8");
+    expect(shimText.split("\n").slice(0, -1).every((line) => line.endsWith("\r"))).toBe(true);
+    expect(await readdir(join(sandbox.installDir, "versions"))).toEqual([manifest.version]);
+  });
+
+  it.skipIf(!hasPwsh)("installs the same way under pwsh", async () => {
+    await installOk({ host: "pwsh" });
+
+    expect(await layout()).toEqual({ versions: [manifest.version], current: `${manifest.version}\n` });
+    const launched = await launchShim(shim(), ["-p", "hello", ...STUB_ARGS], sandbox);
+    expect(launched.stdout).toContain("stub reply: hello");
+  });
+
+  it("launches through the shim without mangling % or ^, keeping state in the sandbox ~/.rad", async () => {
+    await installOk();
+
+    const hello = await launchShim(shim(), ["-p", "hello", ...STUB_ARGS], sandbox);
+    expect(hello.code, hello.stderr).toBe(0);
+    expect(hello.stdout).toContain("stub reply: hello");
+    expect(existsSync(join(sandbox.stateDir, "agent", "sessions"))).toBe(true);
+    expect(existsSync(join(sandbox.home, ".pi"))).toBe(false);
+
+    const special = await launchShim(shim(), ["-p", "50% ^up", ...STUB_ARGS], sandbox);
+    expect(special.code, special.stderr).toBe(0);
+    expect(special.stdout).toContain("stub reply: 50% ^up");
+  });
+
+  it("re-runs cleanly: same layout, state untouched", async () => {
+    await installOk();
+    const launched = await launchShim(shim(), ["-p", "hello", ...STUB_ARGS], sandbox);
+    expect(launched.code, launched.stderr).toBe(0);
+    const before = { layout: await layout(), state: await sandbox.snapshot(sandbox.stateDir) };
+
+    await installOk();
+
+    expect(await layout()).toEqual(before.layout);
+    expect(await sandbox.snapshot(sandbox.stateDir)).toBe(before.state);
+  });
+
+  it("rejects a version that does not exist and changes nothing", async () => {
+    await installOk();
+    const before = await tree(sandbox.installDir);
+
+    const result = await install({ env: { RAD_AGENT_VERSION: "9.9.9" } });
+
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("9.9.9");
+    expect(await tree(sandbox.installDir)).toEqual(before);
+  });
+
+  it("refuses a corrupted SHA256SUMS and leaves the previous install intact", async () => {
+    await installOk();
+    const before = await tree(sandbox.installDir);
+    server.setFault("SHA256SUMS", "corrupt");
+
+    const result = await install({ flags: ["-Force"] });
+
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(archive);
+    expect(await tree(sandbox.installDir)).toEqual(before);
+    const launched = await launchShim(shim(), ["-p", "still here", ...STUB_ARGS], sandbox);
+    expect(launched.stdout).toContain("stub reply: still here");
+  });
+
+  it("restores a damaged version with -Force without touching ~/.rad", async () => {
+    await installOk();
+    const launched = await launchShim(shim(), ["-p", "hello", ...STUB_ARGS], sandbox);
+    expect(launched.code, launched.stderr).toBe(0);
+    const state = await sandbox.snapshot(sandbox.stateDir);
+    const damaged = join(sandbox.installDir, "versions", manifest.version, "app", "dist", "cli.js");
+    await rm(damaged);
+
+    await installOk({ flags: ["-Force"] });
+
+    expect(existsSync(damaged)).toBe(true);
+    expect(await layout()).toEqual({ versions: [manifest.version], current: `${manifest.version}\n` });
+    expect(await sandbox.snapshot(sandbox.stateDir)).toBe(state);
+  });
+
+  it("treats an existing version without its node runtime as damaged and re-extracts it", async () => {
+    await installOk();
+    const node = join(sandbox.installDir, "versions", manifest.version, "node", "node.exe");
+    await rm(node);
+
+    await installOk();
+
+    expect(existsSync(node)).toBe(true);
+    expect(await readdir(join(sandbox.installDir, "versions"))).toEqual([manifest.version]);
+  });
+
+  it("leaves nothing behind when the archive download is cut off", async () => {
+    server.setFault(archive, "drop-midway");
+
+    const result = await install();
+
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(archive);
+    expect(existsSync(join(sandbox.installDir, "versions"))).toBe(false);
+    expect(existsSync(join(sandbox.installDir, "current"))).toBe(false);
+    expect(existsSync(shim())).toBe(false);
+  });
+
+  it("fails before creating anything when the install folder cannot be written", async () => {
+    const blocker = join(sandbox.root, "not-a-folder");
+    await writeFile(blocker, "a file, not a folder");
+
+    const result = await install({ env: { RAD_AGENT_INSTALL_DIR: blocker } });
+
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(blocker);
+    expect((await stat(blocker)).isFile()).toBe(true);
+  });
+
+  it.skipIf(!allowUserPath)("adds the bin folder to the raw user PATH once", async () => {
+    const binDir = join(sandbox.installDir, "bin");
+
+    await installOk();
+    const once = readUserPath();
+    await installOk();
+
+    expect(once).toBe(userPathBefore ? `${userPathBefore.replace(/;$/, "")};${binDir}` : binDir);
+    expect(readUserPath()).toBe(once);
+  });
+
+  it.skipIf(!hasGit)("does not prompt for or install Git when Git Bash is already there", async () => {
+    const result = await install({ env: { RAD_AGENT_INSTALL_GIT: "yes" } });
+
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).not.toContain(WINGET_POINTER);
+    expect(existsSync(join(sandbox.installDir, "git"))).toBe(false);
+  });
+
+  it("installs without Git when it is declined, and points at winget at install and at launch", async () => {
+    const env = await gitlessEnv("no");
+
+    const result = await install({ env });
+
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain(WINGET_POINTER);
+    expect(existsSync(join(sandbox.installDir, "git"))).toBe(false);
+    expect(existsSync(stateSettings())).toBe(false);
+
+    const launched = await launchShim(shim(), ["-p", "hello", ...STUB_ARGS], sandbox, env);
+    expect(launched.code, launched.stderr).toBe(0);
+    expect(launched.stdout).toContain("stub reply: hello");
+    expect(launched.stderr).toContain(WINGET_POINTER);
+  });
+
+  it.skipIf(!allowNetwork)("installs Portable Git when asked, then launches with it and no pointer", async () => {
+    const env = await gitlessEnv("yes");
+
+    const result = await install({ env });
+
+    expect(result.code, result.out).toBe(0);
+    const bash = join(sandbox.installDir, "git", "bin", "bash.exe");
+    expect(existsSync(bash)).toBe(true);
+    expect(result.out).not.toContain(WINGET_POINTER);
+    expect((await readdir(sandbox.installDir)).filter((name) => name.startsWith("git."))).toEqual([]);
+
+    const launched = await launchShim(shim(), ["-p", "hello", ...STUB_ARGS], sandbox, env);
+    expect(launched.code, launched.stderr).toBe(0);
+    expect(launched.stderr).not.toContain(WINGET_POINTER);
+    const settings = JSON.parse(await readFile(stateSettings(), "utf8")) as { shellPath?: string };
+    expect(settings.shellPath?.toLowerCase()).toBe(bash.toLowerCase());
+  }, 600_000);
+});
