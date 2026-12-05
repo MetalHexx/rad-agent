@@ -1,0 +1,64 @@
+# Maintaining Rad Agent
+
+## One-time setup
+
+The automation in `.github/workflows/pi-bump.yml` needs the repository configured as follows. `pi-bump.yml` fails with a pointer to this page when the token or the required checks are missing.
+
+1. **Bot token.** Create a secret named `RAD_AGENT_BOT_TOKEN`: a fine-grained personal access token or a GitHub App token scoped to this repository only, with **Contents**, **Pull requests** and **Workflows** read and write. A token is needed because pushes, pull requests and merges made with `GITHUB_TOKEN` do not trigger workflows: CI would not run on a bump PR, and its merge would not trigger `release.yml`.
+2. **Auto-merge.** Enable "Allow auto-merge" in the repository settings.
+3. **Required checks on `main`.** Add branch protection or a ruleset on `main` requiring exactly these seven checks:
+   - `gate / package`
+   - `gate / test (linux-x64)`
+   - `gate / test (linux-arm64)`
+   - `gate / test (darwin-arm64)`
+   - `gate / test (darwin-x64)`
+   - `gate / test (windows-x64)`
+   - `gate / test (windows-arm64)`
+
+   Without them `gh pr merge --auto` could merge immediately, and a failing bump would land on `main`. `pi-bump.yml` refuses to run until it finds all seven.
+4. **Tag ruleset.** Add a tag ruleset on `v*` that restricts **updates and deletions** but allows creation, or lists GitHub Actions as a bypass actor. `release.yml` creates tags automatically with `GITHUB_TOKEN`.
+5. **2FA.** Require two-factor authentication for maintainers.
+
+## Before the first release: check the terminal experience by eye
+
+Repeat this whenever the built-in extension changes. Check that the header, the title (including after `/new` and `/reload`), the welcome and the update notice read correctly in:
+
+- macOS Terminal
+- a common Linux terminal (GNOME Terminal or Konsole)
+- Windows Terminal
+- the classic Windows PowerShell console
+- a high-contrast theme
+- a monochrome session (`NO_COLOR=1` or `TERM=dumb`, whichever pi honours)
+
+Also confirm that one key dismisses the welcome and that no meaning depends on colour.
+
+## How a release happens
+
+A release is created by either of two triggers, both handled by `release.yml`:
+
+- **Push a `v<version>` tag.** The tag must match `version` in `package.json`.
+- **Merge a version bump to `main`.** A push to `main` that changes `package.json` creates the `v<version>` tag if it does not exist yet, then continues as for a pushed tag.
+
+Either way the full matrix runs on the tagged commit, the updater is exercised from the previously published release, and only then is the GitHub release created. You can also run the workflow by hand with `workflow_dispatch`.
+
+## How a pi bump flows
+
+1. **Schedule.** `pi-bump.yml` runs daily and looks for the highest stable, non-deprecated pi release newer than the current pin that has been public for at least three days. The same three-day cutoff is applied to every transitive dependency npm re-resolves. If there is none, the run ends.
+2. **Pull request.** It opens `bump/pi-<version>` with the exact pin, the lockfile and Rad Agent's next patch version, labelled `pi-bump`. Older open bump pull requests are closed as superseded.
+3. **Matrix.** CI runs the full build-and-test matrix on the pull request.
+4. **Auto-merge.** When all seven required checks pass, the pull request squash-merges itself.
+5. **Auto-tag and release.** The merge changes `package.json` on `main`, so `release.yml` tags `v<version>` and publishes the release.
+
+If CI fails, `pi-bump-failed.yml` adds the `needs-human` label and comments with the run link. The pull request stays unmerged and users stay on the current pin. To resolve it, either push a fix to the `bump/pi-<version>` branch, or close the pull request to decline that version. A closed bump is never reopened automatically; the next higher release is picked up as usual.
+
+### Retrying a closed bump
+
+Run `pi-bump.yml` from the Actions tab with `retry_version=<version>`. Delete the stale `bump/pi-<version>` branch first if it still exists. Closed pull requests stay listed by branch name after the branch is deleted, so deleting the branch alone does not retry the bump.
+
+## Rolling back a bad release
+
+Users can go back with `rad-agent update <previous-version>`. Maintainers can publish a fixed patch release, or move the "latest" marker back to the previous release with `gh release edit <previous-tag> --latest`.
+
+## Moving the Node pin
+
+The Node version bundled into releases is pinned in `build/node.json`, with the SHA-256 of each archive. Move it by hand: set `version`, replace every checksum with the one published in `SHASUMS256.txt` for that Node release, then run the full test matrix.

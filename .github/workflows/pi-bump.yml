@@ -1,0 +1,150 @@
+# Opens a pull request moving the pi pin to the newest release that has been public for at least three days, and
+# auto-merges it only once the full CI matrix passes. Pushes, PRs and merges use a bot token because ones made with
+# GITHUB_TOKEN do not trigger workflows: CI would not run on the PR, and the merge would not trigger the release.
+# One-time setup: docs/maintaining.md
+name: Pi bump
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      retry_version:
+        description: Open a bump for this exact pi version even if an earlier bump PR for it was closed
+        required: false
+        type: string
+
+concurrency:
+  group: pi-bump
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RETRY_VERSION: ${{ inputs.retry_version }}
+    steps:
+      - name: Require the bot token
+        env:
+          BOT_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
+        run: |
+          if [ -z "$BOT_TOKEN" ]; then
+            echo "::error::The RAD_AGENT_BOT_TOKEN secret is empty. Follow the one-time setup in docs/maintaining.md."
+            exit 1
+          fi
+
+      - name: Require main to demand the gate checks
+        run: |
+          set -euo pipefail
+          required=$(
+            {
+              gh api "repos/$GH_REPO/rules/branches/main" \
+                --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
+              gh api "repos/$GH_REPO/branches/main" \
+                --jq '(.protection.required_status_checks.contexts // [])[], ((.protection.required_status_checks.checks // [])[].context)'
+            } | sort -u
+          )
+          missing=""
+          for check in "gate / package" \
+            "gate / test (linux-x64)" "gate / test (linux-arm64)" \
+            "gate / test (darwin-arm64)" "gate / test (darwin-x64)" \
+            "gate / test (windows-x64)" "gate / test (windows-arm64)"; do
+            if ! printf '%s\n' "$required" | grep -Fxq -- "$check"; then
+              missing="$missing"$'\n'"  $check"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::main does not require these checks, so auto-merge could land a failing bump:$missing"$'\n'"Add them to branch protection or a ruleset as described in docs/maintaining.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
+      - name: Read the pinned Node version
+        id: node
+        run: echo "version=$(node -p "require('./build/node.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - run: npm ci
+
+      - name: Find the bump target
+        id: target
+        run: |
+          set -euo pipefail
+          result=$(node scripts/pi-bump.mjs --json)
+          echo "$result"
+          {
+            echo "version=$(printf '%s' "$result" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).target ?? ''")"
+            echo "published=$(printf '%s' "$result" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).publishedAt ?? ''")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Skip when a bump pull request already exists
+        id: existing
+        if: steps.target.outputs.version != ''
+        env:
+          TARGET: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="bump/pi-$TARGET"
+          open=$(gh pr list --head "$branch" --state open --json number --jq length)
+          any=$(gh pr list --head "$branch" --state all --json number --jq length)
+          # A closed bump PR is a human decision; only an explicit retry for this exact version reopens the question.
+          if [ "$open" != 0 ] || { [ "$any" != 0 ] && [ "$RETRY_VERSION" != "$TARGET" ]; }; then
+            echo "A pull request for $branch already exists; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Close superseded bump pull requests
+        if: steps.target.outputs.version != '' && steps.existing.outputs.skip != 'true'
+        env:
+          TARGET: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh pr list --state open --json number,headRefName \
+            | jq -r --arg keep "bump/pi-$TARGET" '.[] | select(.headRefName | startswith("bump/pi-")) | select(.headRefName != $keep) | .number' \
+            | while read -r number; do
+              gh pr close "$number" --delete-branch --comment "Superseded by $TARGET."
+            done
+
+      - name: Prepare the bump commit
+        if: steps.target.outputs.version != '' && steps.existing.outputs.skip != 'true'
+        env:
+          TARGET: ${{ steps.target.outputs.version }}
+          PUBLISHED: ${{ steps.target.outputs.published }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "bump/pi-$TARGET"
+          node scripts/pi-bump.mjs --apply --json
+          npm run render:check
+          git add package.json package-lock.json
+          git commit -m "Bump pi to $TARGET" \
+            -m "Published $PUBLISHED, which satisfies the 3-day cooling-off period. Transitive dependencies were resolved with the same cutoff." \
+            -m "Changelog: https://github.com/earendil-works/pi/releases/tag/v$TARGET"
+
+      - name: Open the pull request and enable auto-merge
+        if: steps.target.outputs.version != '' && steps.existing.outputs.skip != 'true'
+        env:
+          TARGET: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Labels first: a missing label would fail `gh pr create` after the push and leave a stale branch behind.
+          gh label create pi-bump --force --description "Automated pi version bump" --color 0E8A16
+          gh label create needs-human --force --description "Needs a maintainer to resolve" --color D93F0B
+          git push origin "bump/pi-$TARGET"
+          gh pr create --head "bump/pi-$TARGET" --base main --label pi-bump \
+            --title "Bump pi to $TARGET" \
+            --body "Moves the exact pi pin to $TARGET, updates the lockfile and bumps Rad Agent's patch version.
+
+          The full CI matrix gates the merge: this pull request merges itself only when every required check passes. The release follows automatically once it lands on main.
+
+          Changelog: https://github.com/earendil-works/pi/releases/tag/v$TARGET"
+          gh pr merge "bump/pi-$TARGET" --auto --squash

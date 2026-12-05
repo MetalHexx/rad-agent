@@ -1,0 +1,37 @@
+# Flags a pi bump pull request whose CI run failed, so a human picks it up. The failed PR stays unmerged.
+name: Pi bump failed
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  flag:
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'failure'
+      && startsWith(github.event.workflow_run.head_branch, 'bump/pi-') }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+    steps:
+      - name: Label the pull request and explain
+        run: |
+          set -euo pipefail
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "No open pull request for $BRANCH; nothing to flag."
+            exit 0
+          fi
+          gh label create needs-human --force --description "Needs a maintainer to resolve" --color D93F0B
+          gh pr edit "$number" --add-label needs-human
+          gh pr comment "$number" --body "CI failed for this pi bump: $RUN_URL
+
+          It will not merge. Users stay on the current pi pin until a human resolves it: fix the failure on this branch, or close the pull request to decline the bump. See docs/maintaining.md."
