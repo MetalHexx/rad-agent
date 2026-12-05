@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { enableCompileCache } from "node:module";
 import { join } from "node:path";
+import { createRadAgentExtension } from "../extension/index.js";
 import { findInstallRoot, findRunningBuild, installLayout } from "../layout.js";
 import { PRODUCT, resolveStateDir } from "../product.js";
+import { VERSION } from "../version.js";
 import { applyEnvironmentPlan, planPiEnvironment } from "./environment.js";
 import { findGitBash, readShellPathSetting } from "./git-bash.js";
 import { createLaunchNoticesExtension } from "./launch-notices.js";
@@ -46,6 +48,11 @@ export async function run(argv: string[]): Promise<void> {
 
   await pi.main(argv, {
     extensionFactories: [
+      {
+        name: PRODUCT.command,
+        builtin: true,
+        factory: createRadAgentExtension({ product: PRODUCT, version: VERSION, piVersion: pi.version, stateDir }),
+      },
       {
         name: `${PRODUCT.command}-notices`,
         hidden: true,
