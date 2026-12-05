@@ -3,8 +3,10 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { currentTarget } from "../../src/layout.js";
 import { runCommand, type RunResult } from "../support/rad-agent-process.js";
 import { startReleaseServer, type ReleaseServer } from "../support/release-server.js";
+import { synthesizePreviousRelease } from "../support/synthesize-release.js";
 import {
   STUB_ARGS,
   assetForHost,
@@ -382,5 +384,126 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
       expect(existsSync(shim())).toBe(false);
       expect(await readdir(join(sandbox.installDir, "versions"))).toEqual([]);
     });
+  });
+
+  describe("updating an installed copy", () => {
+    let previousVersion: string;
+    let previousDir: string;
+    let updateServer: ReleaseServer;
+
+    beforeAll(async () => {
+      previousVersion = `${manifest.version}-e2e.1`;
+      previousDir = await synthesizePreviousRelease(releaseDir!, currentTarget()!, previousVersion);
+      updateServer = await startReleaseServer({
+        releases: [
+          { version: previousVersion, dir: previousDir },
+          { version: manifest.version, dir: staged.dir },
+        ],
+        latest: manifest.version,
+      });
+    }, 600_000);
+
+    afterAll(async () => {
+      await updateServer?.close();
+      if (previousDir) await rm(previousDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    });
+
+    afterEach(() => {
+      updateServer.setFault(archive, null);
+    });
+
+    const update = (...args: string[]): Promise<RunResult> =>
+      launchShim(shim(), ["update", ...args], sandbox, { RAD_AGENT_RELEASE_BASE_URL: updateServer.baseUrl });
+
+    const launchWorks = async (prompt: string): Promise<void> => {
+      const launched = await launchShim(shim(), ["-p", prompt, ...STUB_ARGS], sandbox);
+      expect(launched.code, launched.stderr).toBe(0);
+      expect(launched.stdout).toContain(`stub reply: ${prompt}`);
+    };
+
+    /** The version folder as files and mtimes, so a failed update can be shown to have left it alone. */
+    const versionState = (version: string): Promise<unknown> => {
+      const dir = join(sandbox.installDir, "versions", version);
+      return Promise.resolve(tree(dir));
+    };
+
+    it("updates, rolls back and reinstalls, and ~/.rad comes through untouched", async () => {
+      await installOk({ from: updateServer, flags: ["-Version", previousVersion], env: { RAD_AGENT_INSTALL_GIT: "no" } });
+      const agentDir = join(sandbox.stateDir, "agent");
+      const settingsFile = join(agentDir, "settings.json");
+      await writeFile(join(agentDir, "auth.json"), JSON.stringify({ sentinel: { type: "api_key", key: "e2e-sentinel" } }));
+      await writeFile(settingsFile, JSON.stringify({ extraKey: "keep me" }));
+      await launchWorks("seed");
+      const sessionsDir = join(agentDir, "sessions");
+      const keptFiles = [
+        join(agentDir, "auth.json"),
+        join(agentDir, "models.json"),
+        ...(await readdir(sessionsDir, { recursive: true })).filter((name) => name.endsWith(".jsonl")).map((name) => join(sessionsDir, name)),
+      ];
+      expect(keptFiles.length, "the seeding launch wrote a session file").toBeGreaterThan(2);
+      const seeded = await Promise.all(keptFiles.map((file) => readFile(file)));
+      const stateIntact = async (): Promise<void> => {
+        expect(await Promise.all(keptFiles.map((file) => readFile(file)))).toEqual(seeded);
+        expect(JSON.parse(await readFile(settingsFile, "utf8"))).toMatchObject({ extraKey: "keep me" });
+      };
+
+      const updated = await update();
+      expect(updated.code, updated.stdout + updated.stderr).toBe(0);
+      expect(updated.stdout).toContain(manifest.version);
+      expect(await layout()).toEqual({ versions: [previousVersion, manifest.version].sort(), current: `${manifest.version}
+` });
+      await stateIntact();
+      await launchWorks("after update");
+      expect((await update()).stdout, "the launch now runs the new build").toContain(`Already on ${manifest.version}`);
+      await stateIntact();
+
+      const rolledBack = await update(previousVersion);
+      expect(rolledBack.code, rolledBack.stdout + rolledBack.stderr).toBe(0);
+      expect((await layout()).current).toBe(`${previousVersion}
+`);
+      await launchWorks("after rollback");
+      expect((await update(previousVersion)).stdout, "the launch now runs the old build").toContain(`Already on ${previousVersion}`);
+      await stateIntact();
+
+      const reinstalled = await update(previousVersion, "--force");
+      expect(reinstalled.code, reinstalled.stdout + reinstalled.stderr).toBe(0);
+      // Windows cannot delete the folder of the build that is still running, so its `.old-` copy may linger until the next update.
+      const reinstalledLayout = await layout();
+      expect(reinstalledLayout.versions.filter((name) => !name.startsWith("."))).toEqual([previousVersion, manifest.version].sort());
+      expect(reinstalledLayout.current).toBe(`${previousVersion}
+`);
+      await launchWorks("after reinstall");
+      await stateIntact();
+    }, 900_000);
+
+    it("changes nothing when the download is cut off or corrupted, and then recovers", async () => {
+      await installOk({ from: updateServer, flags: ["-Version", previousVersion], env: { RAD_AGENT_INSTALL_GIT: "no" } });
+      const before = await versionState(previousVersion);
+      const unchanged = async (): Promise<void> => {
+        expect(await layout()).toEqual({ versions: [previousVersion], current: `${previousVersion}
+` });
+        expect(await versionState(previousVersion)).toEqual(before);
+        expect((await readdir(sandbox.installDir)).sort()).toEqual(["bin", "current", "versions"]);
+        await launchWorks("still here");
+      };
+
+      updateServer.setFault(archive, "drop-midway");
+      const cutOff = await update();
+      expect(cutOff.code).not.toBe(0);
+      expect(cutOff.stderr).toContain("Error:");
+      await unchanged();
+
+      updateServer.setFault(archive, "corrupt");
+      const corrupt = await update();
+      expect(corrupt.code).not.toBe(0);
+      expect(corrupt.stderr).toContain("checksum");
+      await unchanged();
+
+      updateServer.setFault(archive, null);
+      const recovered = await update();
+      expect(recovered.code, recovered.stdout + recovered.stderr).toBe(0);
+      expect((await layout()).current).toBe(`${manifest.version}
+`);
+    }, 900_000);
   });
 });

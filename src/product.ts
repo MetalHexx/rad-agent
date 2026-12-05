@@ -27,9 +27,15 @@ export function resolveStateDir(env: NodeJS.ProcessEnv = process.env, home?: str
   return join(home ?? homedir(), PRODUCT.stateDirName);
 }
 
+/** Setting this turns off the launch-time check for a newer release. */
+export const ENV_NO_UPDATE_CHECK: string = envName("NO_UPDATE_CHECK");
+
+/** Overrides where releases are downloaded from. */
+export const ENV_RELEASE_BASE_URL: string = envName("RELEASE_BASE_URL");
+
 /** Base URL of the GitHub releases (or the `<PREFIX>_RELEASE_BASE_URL` override), without a trailing slash. */
 export function releasesBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env[envName("RELEASE_BASE_URL")];
+  const override = env[ENV_RELEASE_BASE_URL];
   if (override) return override.replace(/\/+$/, "");
   return `https://github.com/${PRODUCT.repository}/releases`;
 }

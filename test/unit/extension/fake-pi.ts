@@ -29,6 +29,7 @@ export function createFakePi(opts: FakeOptions = {}) {
   const setTitle = vi.fn((_title: string) => guard(() => undefined));
   const setHeader = vi.fn((_factory: unknown) => guard(() => undefined));
   const custom = vi.fn((_factory: unknown, _options?: unknown) => guard(() => Promise.resolve()));
+  const notify = vi.fn((_message: string, _type?: string) => guard(() => undefined));
 
   const mode = opts.mode ?? "tui";
   const ctx = {
@@ -42,7 +43,7 @@ export function createFakePi(opts: FakeOptions = {}) {
       return guard(() => opts.cwd ?? "/work/my-project");
     },
     get ui() {
-      return guard(() => ({ setTitle, setHeader, custom }));
+      return guard(() => ({ setTitle, setHeader, custom, notify }));
     },
   };
 
@@ -59,6 +60,7 @@ export function createFakePi(opts: FakeOptions = {}) {
     setTitle,
     setHeader,
     custom,
+    notify,
     invalidate: () => {
       stale = true;
     },

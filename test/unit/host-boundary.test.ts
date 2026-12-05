@@ -22,4 +22,12 @@ describe("host boundary", () => {
       .map((file) => relative(srcDir, file));
     expect(offenders).toEqual([]);
   });
+
+  it("never imports undici statically, so the launch path does not pay to load it", () => {
+    const staticImport = /(?:^|\n)\s*(?:import|export)(?!\s+type\b)[^;]*?from\s+["']undici["']|(?:^|\n)\s*import\s+["']undici["']/;
+    const offenders = tsFiles(srcDir)
+      .filter((file) => staticImport.test(readFileSync(file, "utf8")))
+      .map((file) => relative(srcDir, file));
+    expect(offenders).toEqual([]);
+  });
 });

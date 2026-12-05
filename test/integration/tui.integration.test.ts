@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
@@ -49,6 +50,27 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
 
     expect(existsSync(join(sandbox.stateDir, "builtin", "welcome.json"))).toBe(true);
     expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(false);
+  });
+
+  it.skipIf(!process.env.RAD_AGENT_BUILD_DIR)("shows an update notice from a cached newer release without any network", async () => {
+    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
+    await mkdir(join(sandbox.stateDir, "host"), { recursive: true });
+    await mkdir(join(sandbox.stateDir, "builtin"), { recursive: true });
+    await writeFile(join(sandbox.stateDir, "builtin", "welcome.json"), "{}");
+    const cached = { checkedAt: new Date().toISOString(), latest: { version: "99.0.0", pi: "1.8.0" } };
+    await writeFile(join(sandbox.stateDir, "host", "update-check.json"), JSON.stringify(cached));
+    const env = mergeEnv(sandbox.env, {
+      ...proxyEnv(proxy),
+      RAD_AGENT_NO_UPDATE_CHECK: undefined,
+      RAD_AGENT_RELEASE_BASE_URL: "https://updates.example.test/releases",
+    });
+    pty = startPty([...radAgentCommand(), ...STUB_ARGS], env, sandbox.cwd);
+
+    await pty.waitForOutput("99.0.0 is available", 60_000);
+    await quit(pty);
+
+    expect(pty.output()).toContain("Run: rad-agent update");
+    expect(proxy.hosts, "a fresh cache needs no request").not.toContain("updates.example.test");
   });
 
   it("positive control: pi's own CLI without the skip flag does reach pi.dev through the proxy", async () => {
