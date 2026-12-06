@@ -112,7 +112,8 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     const host = options.host ?? WINDOWS_POWERSHELL;
     const env = sandbox.installEnv(from.baseUrl, {
       RAD_AGENT_NO_START: "1",
-      ...(allowUserPath ? {} : { RAD_AGENT_NO_MODIFY_PATH: "1" }),
+      // Only the one test that checks the user PATH may change it, so the others cannot disturb what it compares.
+      RAD_AGENT_NO_MODIFY_PATH: "1",
       // Windows PowerShell 5.1 inherits PSModulePath from whatever started the tests. Under pwsh, GitHub's default
       // Windows shell, that lists PowerShell 7's modules first, and 5.1 then cannot load its own built-in cmdlets
       // such as Get-FileHash. Without the variable it computes its own default, so the run does not depend on the
@@ -283,9 +284,10 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
   it.skipIf(!allowUserPath)("adds the bin folder to the raw user PATH once", async () => {
     const binDir = join(sandbox.installDir, "bin");
 
-    await installOk();
+    const touchUserPath = { env: { RAD_AGENT_NO_MODIFY_PATH: undefined } };
+    await installOk(touchUserPath);
     const once = readUserPath();
-    await installOk();
+    await installOk(touchUserPath);
 
     expect(once).toBe(userPathBefore ? `${userPathBefore.replace(/;$/, "")};${binDir}` : binDir);
     expect(readUserPath()).toBe(once);
