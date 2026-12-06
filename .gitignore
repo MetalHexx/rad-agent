@@ -1,0 +1,6 @@
+dist/
+node_modules/
+.stage/
+.cache/
+release/
+coverage/

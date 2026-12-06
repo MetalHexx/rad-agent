@@ -1,0 +1,1 @@
+{ "name": "Rad Agent", "command": "rad-agent", "stateDirName": ".rad", "repository": "MetalHexx/rad-agent" }
