@@ -5,9 +5,17 @@ import { readFileSync } from "node:fs";
  * hard-codes a hex value: it asks for a role from here. (A user-changeable theme can later merge an
  * override over these defaults, because they arrive as one object.)
  */
-export type BrandRole = "primary" | "accent" | "highlight" | "secondary" | "background" | "panel";
+export type BrandRole = "primary" | "accent" | "highlight" | "secondary" | "text" | "background" | "panel";
 
-export const BRAND_ROLES: readonly BrandRole[] = ["primary", "accent", "highlight", "secondary", "background", "panel"];
+export const BRAND_ROLES: readonly BrandRole[] = [
+  "primary",
+  "accent",
+  "highlight",
+  "secondary",
+  "text",
+  "background",
+  "panel",
+];
 
 export type BrandColors = Record<BrandRole, string>;
 
@@ -85,6 +93,8 @@ export interface Painter {
   readonly mode: ColorMode;
   fg(role: BrandRole, text: string): string;
   bg(role: BrandRole, text: string): string;
+  /** Bold is not a colour, so it stays on in every mode: it is how emphasis survives a monochrome terminal. */
+  bold(text: string): string;
   /** One colour per line, blending from one role to another from the first line to the last. */
   gradient(lines: readonly string[], from: BrandRole, to: BrandRole): string[];
 }
@@ -95,6 +105,7 @@ export function createPainter(mode: ColorMode, colors: BrandColors = BRAND.color
     mode,
     fg: (role, text) => (mode === "none" ? text : `${sequence("fg", rgb(role), mode)}${text}${RESET_FG}`),
     bg: (role, text) => (mode === "none" ? text : `${sequence("bg", rgb(role), mode)}${text}${RESET_BG}`),
+    bold: (text) => `\u001b[1m${text}\u001b[22m`,
     gradient: (lines, from, to) =>
       lines.map((line, i) => {
         if (mode === "none") return line;

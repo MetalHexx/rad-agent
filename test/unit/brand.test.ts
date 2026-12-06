@@ -77,6 +77,12 @@ describe("createPainter", () => {
     expect(paint.gradient(["a", "b"], "accent", "highlight")).toEqual(["a", "b"]);
   });
 
+  it("keeps bold in every mode, because it is not a colour", () => {
+    for (const mode of ["truecolor", "256color", "none"] as const) {
+      expect(createPainter(mode).bold("hi")).toBe("\u001b[1mhi\u001b[22m");
+    }
+  });
+
   it("blends a gradient from the first role to the second, top to bottom", () => {
     const lines = createPainter("truecolor").gradient(["a", "b", "c"], "accent", "highlight");
     expect(lines.map(stripAnsi)).toEqual(["a", "b", "c"]);
