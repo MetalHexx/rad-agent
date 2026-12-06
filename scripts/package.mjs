@@ -19,6 +19,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  APP_FILES,
   findPlatformSpecificPackages,
   nodeArchiveName,
   nodeDownloadUrl,
@@ -141,7 +142,7 @@ function stageApp(stageDir) {
   }
   const appDir = join(stageDir, "app");
   mkdirSync(appDir, { recursive: true });
-  for (const file of ["package.json", "package-lock.json", "product.json"]) copyFileSync(join(root, file), join(appDir, file));
+  for (const file of APP_FILES) copyFileSync(join(root, file), join(appDir, file));
   cpSync(join(root, "dist"), join(appDir, "dist"), { recursive: true });
   const npmCi = ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"];
   if (process.platform === "win32") run(`npm.cmd ${npmCi.join(" ")}`, [], { cwd: appDir, shell: true });

@@ -3,6 +3,9 @@
  * parameters so the unit tests run on a clean checkout without a build.
  */
 
+/** Files copied from the repo root into every build's `app/` folder, next to `dist/`. */
+export const APP_FILES = ["package.json", "package-lock.json", "product.json", "brand.json"];
+
 const NODE_PLATFORM = { linux: "linux", darwin: "darwin", windows: "win" };
 
 /** The Node.js archive file name for a target id such as `windows-x64`, at Node `version`. */

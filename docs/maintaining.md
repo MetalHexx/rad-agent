@@ -70,3 +70,11 @@ The Node version bundled into releases is pinned in `build/node.json`, with the 
 ## Terminal title
 
 The terminal title is `Rad Agent - <folder>`, or `Rad Agent - <session name> - <folder>` for a named session. This follows pi's own `<name> - <folder>` convention, so several open terminals stay distinguishable. It is a deliberate reading of "set the terminal title to Rad Agent". To make the title exactly the product name, change `formatTitle` in `src/extension/title.ts`.
+
+## Brand colours
+
+The six brand colours live in `brand.json` at the repo root: `primary` (orc green), `accent` (neon magenta), `highlight` (cyan), `secondary` (violet), `background` (deep indigo) and `panel` (navy), taken from the Rad Orc logo. `src/brand.ts` loads them and offers `createPainter(mode)`, which paints text, backgrounds and gradients by role.
+
+UI code never writes a hex value. It asks the painter for a role, so changing a colour is a one-line edit to `brand.json`, and a user-changeable theme can later merge an override over these defaults. The painter uses 24-bit colour when pi's theme says the terminal supports it, falls back to the nearest of 256 colours, and draws no colour at all when `NO_COLOR` is set. Nothing may be carried by colour alone.
+
+The header and the title bar use pi's active theme colours. The first-launch welcome is the one place that uses brand colours today.

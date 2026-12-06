@@ -1,6 +1,9 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { assetFileName, TARGETS } from "../../src/layout.js";
 import {
+  APP_FILES,
   findPlatformSpecificPackages,
   nodeArchiveName,
   releaseJson,
@@ -10,6 +13,13 @@ import {
   unixNpmWrapper,
   windowsLauncher,
 } from "../../scripts/lib/release-files.mjs";
+
+describe("APP_FILES", () => {
+  it("stages the product and brand data next to dist, and every file exists at the repo root", () => {
+    expect(APP_FILES).toEqual(expect.arrayContaining(["package.json", "package-lock.json", "product.json", "brand.json"]));
+    for (const file of APP_FILES) expect(existsSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)))).toBe(true);
+  });
+});
 
 describe("sha256SumsText", () => {
   it("writes sorted `<hex>  <file>` lines with LF endings", () => {

@@ -22,6 +22,7 @@ export interface ReleaseJson {
   assets: Record<string, { file: string; sha256: string }>;
 }
 
+export const APP_FILES: readonly string[];
 export function nodeArchiveName(version: string, target: string): string;
 export function nodeDownloadUrl(version: string, file: string): string;
 export function sha256SumsText(entries: Array<{ file: string; sha256: string }>): string;
