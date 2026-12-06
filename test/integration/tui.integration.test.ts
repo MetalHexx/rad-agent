@@ -2,8 +2,11 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BANNER } from "../../src/extension/banner.js";
+import { HEADER_HINT } from "../../src/extension/header.js";
+import { welcomeMarkerPath } from "../../src/extension/welcome.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
-import { mergeEnv, piBundledCli, PRODUCT_NAME, radAgentCommand } from "../support/rad-agent-process.js";
+import { mergeEnv, piBundledCli, radAgentCommand } from "../support/rad-agent-process.js";
 import { ptyAvailable, startPty, type PtySession } from "../support/pty.js";
 import { createSandbox, type Sandbox } from "../support/sandbox.js";
 import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
@@ -12,6 +15,11 @@ const runnable = ptyAvailable();
 const SKIP_REASON = "needs the `script` utility (Linux or macOS); the pty launcher does not exist on Windows";
 const STUB_ARGS = ["--provider", "stub", "--model", "stub-model"];
 const SETTLE_MS = 5_000;
+/** The last line of the welcome window. */
+const WELCOME_PROMPT = "Press any key to continue";
+/** Typed after the welcome is dismissed; only the editor can echo it. */
+const TYPED = "typed-after-welcome";
+const MARKER = (sandbox: Sandbox): string => welcomeMarkerPath(sandbox.stateDir);
 
 /** Lets the interactive session run past init, then quits the way a user does: Ctrl+C twice. */
 async function quit(pty: PtySession): Promise<void> {
@@ -40,15 +48,32 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     await sandbox.dispose();
   });
 
-  it("renders the product header, writes the welcome marker and never contacts pi.dev", async () => {
+  it("shows the welcome once, any key dismisses it, and nothing contacts pi.dev", async () => {
     await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
-    pty = startPty([...radAgentCommand(), ...STUB_ARGS], mergeEnv(sandbox.env, proxyEnv(proxy)), sandbox.cwd);
+    const env = mergeEnv(sandbox.env, proxyEnv(proxy));
+    pty = startPty([...radAgentCommand(), ...STUB_ARGS], env, sandbox.cwd);
 
-    await pty.waitForOutput(PRODUCT_NAME, 60_000);
+    // The window itself, not the product name: the terminal title carries the name too.
+    await pty.waitForOutput(WELCOME_PROMPT, 60_000);
+    expect(pty.output()).toContain(BANNER[0]!.trimEnd());
+    expect(pty.output()).toContain(HEADER_HINT);
+    expect(existsSync(MARKER(sandbox)), "the marker is written once the window is drawn").toBe(true);
+
+    // While the window is up it takes the keys. One key closes it, and the editor takes the next ones.
+    pty.write("x");
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    pty.write(TYPED);
+    await pty.waitForOutput(TYPED, 15_000);
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await quit(pty);
+    expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(false);
 
-    expect(existsSync(join(sandbox.stateDir, "builtin", "welcome.json"))).toBe(true);
+    // A second launch against the same state folder shows the header, and no welcome.
+    pty = startPty([...radAgentCommand(), ...STUB_ARGS], env, sandbox.cwd);
+    await pty.waitForOutput(HEADER_HINT, 60_000);
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    await quit(pty);
+    expect(pty.output()).not.toContain(WELCOME_PROMPT);
     expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(false);
   });
 
@@ -56,7 +81,7 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
     await mkdir(join(sandbox.stateDir, "host"), { recursive: true });
     await mkdir(join(sandbox.stateDir, "builtin"), { recursive: true });
-    await writeFile(join(sandbox.stateDir, "builtin", "welcome.json"), "{}");
+    await writeFile(MARKER(sandbox), "{}");
     const cached = { checkedAt: new Date().toISOString(), latest: { version: "99.0.0", pi: "1.8.0" } };
     await writeFile(join(sandbox.stateDir, "host", "update-check.json"), JSON.stringify(cached));
     const env = mergeEnv(sandbox.env, {

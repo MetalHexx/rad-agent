@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { desiredNpmCommand, desiredShellPath, ensureManagedSetting } from "../../src/host/managed-settings.js";
+import {
+  desiredNpmCommand,
+  desiredShellPath,
+  ensureManagedSetting,
+  tryEnsureManagedSetting,
+} from "../../src/host/managed-settings.js";
 
 let tmp: string;
 let agentDir: string;
@@ -115,5 +120,28 @@ describe("desired values", () => {
     expect(desiredShellPath({ installRoot: "C:\\rad", platform: "win32", env, exists: () => false })).toBeUndefined();
     expect(desiredShellPath({ installRoot: "/rad", platform: "linux", env, exists: () => true })).toBeUndefined();
     expect(desiredShellPath({ installRoot: undefined, platform: "win32", env, exists: () => true })).toBeUndefined();
+  });
+});
+
+describe("tryEnsureManagedSetting", () => {
+  it("passes the outcome through and says nothing when it works", () => {
+    const notes: string[] = [];
+    expect(tryEnsureManagedSetting({ agentDir, hostDir, key: "npmCommand", desired: ["/b/bin/npm"] }, (line) => notes.push(line))).toBe(
+      "written",
+    );
+    expect(notes).toEqual([]);
+  });
+
+  it("reports one line naming the key and the reason when the settings cannot be written, and does not throw", () => {
+    // `agent` is a file, so settings.json cannot be created under it.
+    writeFileSync(agentDir, "not a folder");
+    const notes: string[] = [];
+    const outcome = tryEnsureManagedSetting({ agentDir, hostDir, key: "npmCommand", desired: ["/b/bin/npm"] }, (line) =>
+      notes.push(line),
+    );
+    expect(outcome).toBeUndefined();
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('"npmCommand"');
+    expect(notes[0]).toContain("settings.json");
   });
 });

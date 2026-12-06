@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { buildLayout } from "../../src/layout.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
 import { PRODUCT_NAME, REPO_ROOT, mergeEnv, runCommand, type RunResult } from "../support/rad-agent-process.js";
 import { startReleaseServer, type ReleaseServer } from "../support/release-server.js";
@@ -30,7 +31,7 @@ describe.skipIf(!buildDir)(`update command${buildDir ? "" : " (skipped: set RAD_
     await mkdir(join(installRoot, "versions"), { recursive: true });
     await cp(buildDir!, versionDir, { recursive: true, verbatimSymlinks: true });
     await writeFile(join(installRoot, "current"), `${version}\n`);
-    launcher = join(versionDir, "bin", process.platform === "win32" ? "rad-agent.cmd" : "rad-agent");
+    launcher = buildLayout.launcher(versionDir, process.platform);
 
     const releaseDir = join(base, "release");
     await mkdir(releaseDir, { recursive: true });

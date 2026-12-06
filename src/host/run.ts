@@ -11,7 +11,7 @@ import { routeArgs } from "./args.js";
 import { applyEnvironmentPlan, planPiEnvironment } from "./environment.js";
 import { findGitBash, readShellPathSetting } from "./git-bash.js";
 import { createLaunchNoticesExtension } from "./launch-notices.js";
-import { desiredNpmCommand, desiredShellPath, ensureManagedSetting } from "./managed-settings.js";
+import { desiredNpmCommand, desiredShellPath, tryEnsureManagedSetting } from "./managed-settings.js";
 import { loadPi } from "./pi-runtime.js";
 
 /**
@@ -40,9 +40,10 @@ export async function run(argv: string[]): Promise<void> {
 
   if (build) {
     const manage = (key: "npmCommand" | "shellPath", desired: string[] | string | undefined): void => {
-      try {
-        ensureManagedSetting({ agentDir, hostDir, key, desired });
-      } catch {}
+      // Never fatal, but not silent: a settings file that cannot be written is worth one line.
+      tryEnsureManagedSetting({ agentDir, hostDir, key, desired }, (line) =>
+        process.stderr.write(`${PRODUCT.command}: ${line}\n`),
+      );
     };
     manage("npmCommand", desiredNpmCommand(build, platform));
     if (platform === "win32") manage("shellPath", desiredShellPath({ installRoot, platform, env: process.env }));

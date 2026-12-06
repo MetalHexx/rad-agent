@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
+import { ENV_NO_UPDATE_CHECK, envName, PRODUCT } from "../../src/product.js";
 
 export interface Sandbox {
   root: string;
@@ -46,8 +47,8 @@ function buildEnv(home: string, stateDir: string): NodeJS.ProcessEnv {
   }
   setEnvVar(env, "HOME", home);
   setEnvVar(env, "USERPROFILE", home);
-  setEnvVar(env, "RAD_AGENT_HOME", stateDir);
-  setEnvVar(env, "RAD_AGENT_NO_UPDATE_CHECK", "1");
+  setEnvVar(env, envName("HOME"), stateDir);
+  setEnvVar(env, ENV_NO_UPDATE_CHECK, "1");
   setEnvVar(env, "NO_PROXY", "127.0.0.1,localhost");
   return env;
 }
@@ -63,7 +64,7 @@ async function walk(dir: string, into: string[]): Promise<void> {
 export async function createSandbox(): Promise<Sandbox> {
   const root = await mkdtemp(join(tmpdir(), "rad-agent-sandbox-"));
   const home = join(root, "home");
-  const stateDir = join(home, ".rad");
+  const stateDir = join(home, PRODUCT.stateDirName);
   const cwd = join(root, "work");
   await mkdir(home, { recursive: true });
   await mkdir(cwd, { recursive: true });

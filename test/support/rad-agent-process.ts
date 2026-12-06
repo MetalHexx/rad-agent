@@ -1,13 +1,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildLayout } from "../../src/layout.js";
+import { PRODUCT } from "../../src/product.js";
 import { setEnvVar, type Sandbox } from "./sandbox.js";
 
 export const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 /** Display name from `product.json`, the only UI text the tests assert on. */
-export const PRODUCT_NAME = (JSON.parse(readFileSync(join(REPO_ROOT, "product.json"), "utf8")) as { name: string }).name;
+export const PRODUCT_NAME = PRODUCT.name;
 
 export interface RunResult {
   code: number | null;
@@ -15,14 +16,10 @@ export interface RunResult {
   stderr: string;
 }
 
-const COMMAND_NAME = "rad-agent";
-
 /** The command under test: the packaged build's launcher when `RAD_AGENT_BUILD_DIR` is set, else the compiled dev entry. */
 export function radAgentCommand(): string[] {
   const buildDir = process.env.RAD_AGENT_BUILD_DIR;
-  if (buildDir) {
-    return [join(buildDir, "bin", process.platform === "win32" ? `${COMMAND_NAME}.cmd` : COMMAND_NAME)];
-  }
+  if (buildDir) return [buildLayout.launcher(buildDir, process.platform)];
   return [process.execPath, join(REPO_ROOT, "dist", "cli.js")];
 }
 

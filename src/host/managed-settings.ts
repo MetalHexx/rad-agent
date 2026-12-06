@@ -79,6 +79,23 @@ export function ensureManagedSetting(input: {
   return outcome;
 }
 
+/**
+ * Like `ensureManagedSetting`, but a failure is reported through `note` and not thrown: keeping a setting
+ * current must never stop a launch, yet a user whose settings file cannot be written should be told why.
+ */
+export function tryEnsureManagedSetting(
+  input: Parameters<typeof ensureManagedSetting>[0],
+  note: (line: string) => void,
+): ManagedOutcome | undefined {
+  try {
+    return ensureManagedSetting(input);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    note(`could not update the "${input.key}" setting in ${join(input.agentDir, "settings.json")}: ${reason}`);
+    return undefined;
+  }
+}
+
 /** pi installs npm package sources with this command; the build's own npm wrapper keeps the basename `npm`. */
 export function desiredNpmCommand(build: RunningBuild | undefined, platform: NodeJS.Platform): string[] | undefined {
   return build ? [buildLayout.npm(build.root, platform)] : undefined;

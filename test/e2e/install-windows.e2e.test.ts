@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { currentTarget } from "../../src/layout.js";
+import { buildLayout, currentTarget } from "../../src/layout.js";
 import { runCommand, type RunResult } from "../support/rad-agent-process.js";
 import { startReleaseServer, type ReleaseServer } from "../support/release-server.js";
 import { synthesizePreviousRelease } from "../support/synthesize-release.js";
@@ -94,7 +94,7 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     await sandbox.disposeAll();
   });
 
-  const shim = (): string => join(sandbox.installDir, "bin", "rad-agent.cmd");
+  const shim = (): string => buildLayout.launcher(sandbox.installDir, "win32");
   const stateSettings = (): string => join(sandbox.stateDir, "agent", "settings.json");
 
   /**

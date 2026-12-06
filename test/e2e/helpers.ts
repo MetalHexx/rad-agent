@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { currentTarget, type TargetId } from "../../src/layout.js";
+import { buildLayout, currentTarget, type TargetId } from "../../src/layout.js";
+import { ENV_NO_UPDATE_CHECK, envName } from "../../src/product.js";
 import { REPO_ROOT, mergeEnv, runCommand, type RunResult } from "../support/rad-agent-process.js";
 import { createSandbox, type Sandbox } from "../support/sandbox.js";
 import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
@@ -11,7 +12,7 @@ import { startStubModel, writeStubModelsJson, type StubModel } from "../support/
 export const STUB_ARGS = ["--provider", "stub", "--model", "stub-model"];
 
 /** Environment variables the installers read; the sandbox clears them so a developer's own settings cannot leak in. */
-const KEPT_PRODUCT_ENV = new Set(["RAD_AGENT_HOME", "RAD_AGENT_NO_UPDATE_CHECK"]);
+const KEPT_PRODUCT_ENV = new Set([envName("HOME"), ENV_NO_UPDATE_CHECK]);
 
 export interface ReleaseManifest {
   version: string;
@@ -104,14 +105,14 @@ export async function createFakeReleases(
     await writeFile(join(build, "build.json"), `${JSON.stringify({ version }, null, 2)}\n`);
     if (windows) {
       await mkdir(join(build, "node"), { recursive: true });
-      await writeFile(join(build, "bin", "rad-agent.cmd"), "@echo off\r\n");
+      await writeFile(buildLayout.launcher(build, "win32"), "@echo off\r\n");
       if (options.nodeStarts === false) await writeFile(join(build, "node", "node.exe"), "not an executable");
       else await copyFile(process.execPath, join(build, "node", "node.exe"));
     } else {
       await mkdir(join(build, "node", "bin"), { recursive: true });
-      await writeFile(join(build, "bin", "rad-agent"), "#!/bin/sh\nexit 0\n");
+      await writeFile(buildLayout.launcher(build, "linux"), "#!/bin/sh\nexit 0\n");
       await writeFile(join(build, "node", "bin", "node"), options.nodeStarts === false ? "#!/bin/sh\nexit 127\n" : "#!/bin/sh\necho v0.0.0\n");
-      await chmod(join(build, "bin", "rad-agent"), 0o755);
+      await chmod(buildLayout.launcher(build, "linux"), 0o755);
       await chmod(join(build, "node", "bin", "node"), 0o755);
     }
     const archive = join(dir, hostArchive);

@@ -3,6 +3,7 @@ import { access, constants, readFile, readdir, rm, stat, writeFile } from "node:
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { currentTarget } from "../../src/layout.js";
+import { PRODUCT } from "../../src/product.js";
 import { PRODUCT_NAME, runCommand, type RunResult } from "../support/rad-agent-process.js";
 import { startReleaseServer, type ReleaseServer } from "../support/release-server.js";
 import { synthesizePreviousRelease } from "../support/synthesize-release.js";
@@ -61,7 +62,7 @@ describe.skipIf(skipReason !== undefined)(`unix installer${skipReason ? ` (skipp
     await sandbox.disposeAll();
   });
 
-  const shim = (): string => join(sandbox.binDir, "rad-agent");
+  const shim = (): string => join(sandbox.binDir, PRODUCT.command);
   const profile = (name = PROFILE_NAME): string => join(sandbox.home, name);
 
   /** The real one-liner from the README, pointed at the local release server. */
