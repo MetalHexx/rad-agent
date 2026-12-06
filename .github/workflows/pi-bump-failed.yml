@@ -1,4 +1,4 @@
-# Flags a pi bump pull request whose CI run failed, so a human picks it up. The failed PR stays unmerged.
+# Flags a bump pull request (pi, or the bundled ripgrep and fd) whose CI run failed, so a human picks it up. The failed PR stays unmerged.
 name: Pi bump failed
 
 on:
@@ -14,7 +14,7 @@ jobs:
   flag:
     if: >-
       ${{ github.event.workflow_run.conclusion == 'failure'
-      && startsWith(github.event.workflow_run.head_branch, 'bump/pi-') }}
+      && startsWith(github.event.workflow_run.head_branch, 'bump/') }}
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -32,6 +32,6 @@ jobs:
           fi
           gh label create needs-human --force --description "Needs a maintainer to resolve" --color D93F0B
           gh pr edit "$number" --add-label needs-human
-          gh pr comment "$number" --body "CI failed for this pi bump: $RUN_URL
+          gh pr comment "$number" --body "CI failed for this bump: $RUN_URL
 
-          It will not merge. Users stay on the current pi pin until a human resolves it: fix the failure on this branch, or close the pull request to decline the bump. See docs/maintaining.md."
+          It will not merge. Users stay on the current pins until a human resolves it: fix the failure on this branch, or close the pull request to decline the bump. See docs/maintaining.md."

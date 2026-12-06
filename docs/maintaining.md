@@ -50,19 +50,28 @@ The first release has no earlier release, so `upgrade-from-published` is skipped
 - **If it fails on the day and the build is fine,** fix the workflow on `main` and run `release.yml` by hand (`workflow_dispatch`). A tag that was never released is picked up again, not recreated.
 - **To release past a broken check,** run `release.yml` by hand from a branch where that job's `if:` is `false`. The `publish` job accepts a skipped upgrade check. Use this only when the check, not the build, is at fault, and put the fix on `main` straight afterwards.
 
-## How a pi bump flows
+## How a bump flows
 
-1. **Schedule.** `pi-bump.yml` runs daily and looks for the highest stable, non-deprecated pi release newer than the current pin that has been public for at least three days. The same three-day cutoff is applied to every transitive dependency npm re-resolves. If there is none, the run ends.
-2. **Pull request.** It opens `bump/pi-<version>` with the exact pin, the lockfile and Rad Agent's next patch version, labelled `pi-bump`. Older open bump pull requests are closed as superseded.
-3. **Matrix.** CI runs the full build-and-test matrix on the pull request.
-4. **Auto-merge.** When all seven required checks pass, the pull request squash-merges itself.
-5. **Auto-tag and release.** The merge changes `package.json` on `main`, so `release.yml` tags `v<version>` and publishes the release.
+One automation keeps three pins current: pi, and the ripgrep (`rg`) and fd builds that every release bundles (see "Moving the tools pin" below). The bundled tools are what stops pi from downloading them, unpinned and unchecked, on first launch, so they stay close to upstream the same way pi does.
 
-If CI fails, `pi-bump-failed.yml` adds the `needs-human` label and comments with the run link. The pull request stays unmerged and users stay on the current pin. To resolve it, either push a fix to the `bump/pi-<version>` branch, or close the pull request to decline that version. A closed bump is never reopened automatically; the next higher release is picked up as usual.
+1. **Schedule.** `pi-bump.yml` runs daily. For pi it looks for the highest stable, non-deprecated release newer than the current pin that has been public for at least three days, and applies the same three-day cutoff to every transitive dependency npm re-resolves. For each tool it looks for the highest stable GitHub release newer than the pin, public for at least three days, with an archive for all six targets (a release still uploading its files is passed over). If nothing qualifies, the run ends.
+2. **Pull request.** One pull request carries everything that qualified: the exact pi pin and lockfile, the tools' new versions and SHA-256 checksums in `build/tools.json`, and Rad Agent's next patch version, labelled `pi-bump`. When pi moves, the eligible tools move with it, on `bump/pi-<version>`. A tools-only bump is `bump/tools-<tool>-<version>`. Older open bump pull requests are closed as superseded.
+3. **Pinning.** Each tool archive is downloaded for every target and hashed, and must match the SHA-256 digest GitHub lists for that asset.
+4. **Matrix.** CI runs the full build-and-test matrix on the pull request. The packaged-build tests check that `rg` and `fd` run and report the pinned versions, and that a first launch downloads nothing.
+5. **Auto-merge.** When all seven required checks pass, the pull request squash-merges itself.
+6. **Auto-tag and release.** The merge changes `package.json` on `main`, so `release.yml` tags `v<version>` and publishes the release.
+
+If CI fails, `pi-bump-failed.yml` adds the `needs-human` label and comments with the run link. The pull request stays unmerged and users stay on the current pins. To resolve it, either push a fix to the bump branch, or close the pull request to decline it. A closed bump is never reopened automatically; the next higher release is picked up as usual.
 
 ### Retrying a closed bump
 
-Run `pi-bump.yml` from the Actions tab with `retry_version=<version>`. Delete the stale `bump/pi-<version>` branch first if it still exists. Closed pull requests stay listed by branch name after the branch is deleted, so deleting the branch alone does not retry the bump.
+Run `pi-bump.yml` from the Actions tab with `retry_version` set to the pi version (`1.9.0`), or for a tools-only bump to its key (`tools-rg-16.0.1`, or `tools-rg-16.0.1-fd-10.6.0`). Delete the stale bump branch first if it still exists. Closed pull requests stay listed by branch name after the branch is deleted, so deleting the branch alone does not retry the bump.
+
+### Moving the tools pin
+
+`build/tools.json` holds, for `rg` and `fd`, a version and the SHA-256 of each target's archive. The automation rewrites it. To move it by hand, run `node scripts/pin-tools.mjs rg=<version> fd=<version>` (name only the tool you are moving; set `GH_TOKEN` to avoid GitHub's anonymous rate limit). It downloads every target, records the checksums and fails, writing nothing, if a download does not match GitHub's digest or a target has no archive. Then run the full test matrix.
+
+Linux builds use the static musl archives so they run on any distribution. Each build puts the binaries in `tools/` and their licence files in `tools/licenses/`, and the host appends `tools/` to PATH after the existing entries, so a copy the user already has on PATH wins. A run from an unpackaged checkout has no `tools/` folder, so pi downloads its own as it always did.
 
 ## Rolling back a bad release
 
