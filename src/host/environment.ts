@@ -25,7 +25,7 @@ export function findPathKey(env: NodeJS.ProcessEnv): string {
 
 /**
  * Plans the environment pi needs to run as this product: its own agent folder, no update prompts,
- * no inherited personal-pi levers, and Node/Git directories appended (never prepended) to PATH.
+ * no inherited personal-pi levers, and the Node, bundled-tools and Git directories appended (never prepended) to PATH.
  */
 export function planPiEnvironment(input: EnvironmentInput): EnvironmentPlan {
   const { env, stateDir, platform, build, gitCmdDir } = input;
@@ -37,7 +37,11 @@ export function planPiEnvironment(input: EnvironmentInput): EnvironmentPlan {
     AI_AGENT: "pi",
   };
 
-  const additions = [build ? buildLayout.nodeBinDir(build.root, platform) : undefined, gitCmdDir];
+  const additions = [
+    build ? buildLayout.nodeBinDir(build.root, platform) : undefined,
+    build ? buildLayout.toolsDir(build.root, platform) : undefined,
+    gitCmdDir,
+  ];
   const pathKey = findPathKey(env);
   const delimiter = win ? ";" : ":";
   const entries = (env[pathKey] ?? "").split(delimiter).filter(Boolean);

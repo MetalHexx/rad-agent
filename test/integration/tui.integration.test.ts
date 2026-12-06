@@ -19,6 +19,8 @@ const SETTLE_MS = 5_000;
 const WELCOME_PROMPT = "Press any key to continue";
 /** Typed after the welcome is dismissed; only the editor can echo it. */
 const TYPED = "typed-after-welcome";
+/** What pi prints when it cannot find rg or fd and goes to fetch them. */
+const DOWNLOAD_NOTICE = /(?:fd|ripgrep|rg) not found|Downloading/i;
 const MARKER = (sandbox: Sandbox): string => welcomeMarkerPath(sandbox.stateDir);
 
 /** Lets the interactive session run past init, then quits the way a user does: Ctrl+C twice. */
@@ -67,6 +69,8 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await quit(pty);
     expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(false);
+    // A packaged build carries rg and fd, so pi has nothing to look for or fetch. (Unpackaged, it still downloads them.)
+    if (process.env.RAD_AGENT_BUILD_DIR) expect(pty.output()).not.toMatch(DOWNLOAD_NOTICE);
 
     // A second launch against the same state folder shows the header, and no welcome.
     pty = startPty([...radAgentCommand(), ...STUB_ARGS], env, sandbox.cwd);

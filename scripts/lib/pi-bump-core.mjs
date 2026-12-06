@@ -9,12 +9,12 @@ export const COOLING_OFF_MS = 3 * 24 * 60 * 60 * 1000;
 const STABLE_SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /** The `[major, minor, patch]` of a stable `x.y.z` version, or undefined for a prerelease or anything else. */
-function parseStable(version) {
+export function parseStable(version) {
   const match = STABLE_SEMVER.exec(version);
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
 }
 
-function compareParsed(a, b) {
+export function compareParsed(a, b) {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
   return 0;
 }

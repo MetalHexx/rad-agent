@@ -42,6 +42,14 @@ A release is created by either of two triggers, both handled by `release.yml`:
 
 Either way the full matrix runs on the tagged commit, the updater is exercised from the previously published release, and only then is the GitHub release created. You can also run the workflow by hand with `workflow_dispatch`.
 
+### The first live run of the upgrade check
+
+The first release has no earlier release, so `upgrade-from-published` is skipped and the release publishes without it. The check first runs for real on the **second** release, after that release's tag already exists, so a fault in it would hold the release back at the last step.
+
+- **Rehearse before the second release.** Download the first release's assets into a folder and run the installer end-to-end suite against it: `RAD_AGENT_RELEASE_DIR=<folder> npm run test:e2e`. It exercises the same install-then-update path as the job, with the assets you give it.
+- **If it fails on the day and the build is fine,** fix the workflow on `main` and run `release.yml` by hand (`workflow_dispatch`). A tag that was never released is picked up again, not recreated.
+- **To release past a broken check,** run `release.yml` by hand from a branch where that job's `if:` is `false`. The `publish` job accepts a skipped upgrade check. Use this only when the check, not the build, is at fault, and put the fix on `main` straight afterwards.
+
 ## How a pi bump flows
 
 1. **Schedule.** `pi-bump.yml` runs daily and looks for the highest stable, non-deprecated pi release newer than the current pin that has been public for at least three days. The same three-day cutoff is applied to every transitive dependency npm re-resolves. If there is none, the run ends.

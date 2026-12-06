@@ -1,6 +1,10 @@
 export const PI_PACKAGE: string;
 export const COOLING_OFF_MS: number;
 
+/** The `[major, minor, patch]` of a stable `x.y.z` version, or undefined for anything else. */
+export function parseStable(version: string): [number, number, number] | undefined;
+export function compareParsed(a: number[], b: number[]): number;
+
 export interface BumpInput {
   current: string;
   versions: string[];

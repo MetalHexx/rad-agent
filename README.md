@@ -125,6 +125,8 @@ Both removals keep your settings and data in `~/.rad` (`%USERPROFILE%\.rad` on W
 
 Rad Agent has no telemetry. It sends no usage data or analytics anywhere. When it starts, Rad Agent checks GitHub for a new release at most once a day, and pi refreshes its model catalog from pi.dev and checks your installed pi packages for updates. Setting `PI_OFFLINE=1` stops all of these automatic requests at launch. Setting `RAD_AGENT_NO_UPDATE_CHECK=1` stops only the Rad Agent release check. Updates, pi package installs and your model providers add network traffic only when you use them.
 
+pi searches files with ripgrep (`rg`) and fd. Every Rad Agent release carries both, in the build's `tools` folder next to Node, with their licences in `tools/licenses`. They are pinned and checksummed like the rest of the release, and pi finds them there, so nothing is downloaded for them on first launch. If you already have `rg` or `fd` on your PATH, yours are used instead.
+
 ## Contributing and maintaining
 
 From a clone of the repository, with Node 22.19 or newer, run `npm ci` and then:

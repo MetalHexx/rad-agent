@@ -80,5 +80,7 @@ describe("layout", () => {
     expect(buildLayout.npm("C:\\r", "win32")).toBe("C:\\r\\node\\npm.cmd");
     expect(buildLayout.nodeBinDir("/r", "linux")).toBe("/r/node/bin");
     expect(buildLayout.nodeBinDir("C:\\r", "win32")).toBe("C:\\r\\node");
+    expect(buildLayout.toolsDir("/r", "linux")).toBe("/r/tools");
+    expect(buildLayout.toolsDir("C:\\r", "win32")).toBe("C:\\r\\tools");
   });
 });

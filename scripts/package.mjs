@@ -29,6 +29,14 @@ import {
   unixNpmWrapper,
   windowsLauncher,
 } from "./lib/release-files.mjs";
+import {
+  LICENSE_FILE,
+  TOOL_IDS,
+  parseToolsPin,
+  toolArchiveName,
+  toolBinaryName,
+  toolDownloadUrl,
+} from "./lib/tools.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
@@ -94,14 +102,13 @@ function resolveCommit(explicit) {
 
 const windowsTar = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
-async function fetchNodeArchive(pin, file) {
-  const expected = pin.sha256[file];
-  if (!expected) fail(`build/node.json has no sha256 for ${file}`);
-  const cached = join(root, ".cache", "node", file);
+/** Downloads `url` into `.cache/<cacheName>/`, or reuses the cached copy, and checks it against the pinned SHA-256. */
+async function fetchPinned({ url, file, expected, cacheName, pinFile }) {
+  if (!expected) fail(`${pinFile} has no sha256 for ${file}`);
+  const cached = join(root, ".cache", cacheName, file);
   if (existsSync(cached) && (await sha256File(cached)) === expected) return cached;
 
   mkdirSync(dirname(cached), { recursive: true });
-  const url = nodeDownloadUrl(pin.version, file);
   console.log(`downloading ${url}`);
   const response = await fetch(url);
   if (!response.ok || !response.body) fail(`download of ${url} failed: HTTP ${response.status}`);
@@ -114,8 +121,17 @@ async function fetchNodeArchive(pin, file) {
   return cached;
 }
 
-/** Extracts Node's archive and moves its single top-level folder to `nodeDir`, minus `include/` and `share/`. */
-function extractNode(archive, nodeDir, workDir) {
+const fetchNodeArchive = (pin, file) =>
+  fetchPinned({
+    url: nodeDownloadUrl(pin.version, file),
+    file,
+    expected: pin.sha256[file],
+    cacheName: "node",
+    pinFile: "build/node.json",
+  });
+
+/** Extracts `archive` into an empty `workDir` and returns the single top-level folder every pinned archive has. */
+function extractArchive(archive, workDir) {
   rmSync(workDir, { recursive: true, force: true });
   mkdirSync(workDir, { recursive: true });
   if (archive.endsWith(".zip")) {
@@ -126,9 +142,48 @@ function extractNode(archive, nodeDir, workDir) {
   }
   const [top, ...rest] = readdirSync(workDir);
   if (!top || rest.length > 0) fail(`unexpected layout in ${archive}`);
-  renameSync(join(workDir, top), nodeDir);
+  return join(workDir, top);
+}
+
+/** Extracts Node's archive and moves its single top-level folder to `nodeDir`, minus `include/` and `share/`. */
+function extractNode(archive, nodeDir, workDir) {
+  renameSync(extractArchive(archive, workDir), nodeDir);
   for (const dir of ["include", "share"]) rmSync(join(nodeDir, dir), { recursive: true, force: true });
   rmSync(workDir, { recursive: true, force: true });
+}
+
+/**
+ * Puts `rg` and `fd` in `<build>/tools/`, each with its licence files under `tools/licenses/<tool>/`. The host adds this
+ * folder to PATH, so pi finds them there and never downloads its own.
+ */
+async function stageTools({ targetDir, target, toolPins, stageRoot }) {
+  const toolsDir = join(targetDir, "tools");
+  mkdirSync(toolsDir, { recursive: true });
+  for (const tool of TOOL_IDS) {
+    const pin = toolPins[tool];
+    const file = toolArchiveName(tool, pin.version, target);
+    const archive = await fetchPinned({
+      url: toolDownloadUrl(tool, pin.version, file),
+      file,
+      expected: pin.sha256[file],
+      cacheName: "tools",
+      pinFile: "build/tools.json",
+    });
+    const workDir = join(stageRoot, `${target}.${tool}-extract`);
+    const extracted = extractArchive(archive, workDir);
+
+    const binary = toolBinaryName(tool, target);
+    if (!existsSync(join(extracted, binary))) fail(`${file} has no ${binary}`);
+    copyFileSync(join(extracted, binary), join(toolsDir, binary));
+    if (!target.startsWith("windows-")) chmodSync(join(toolsDir, binary), 0o755);
+
+    const licenses = readdirSync(extracted).filter((name) => LICENSE_FILE.test(name));
+    if (licenses.length === 0) fail(`${file} carries no licence file`);
+    const licenseDir = join(toolsDir, "licenses", tool);
+    mkdirSync(licenseDir, { recursive: true });
+    for (const name of licenses) copyFileSync(join(extracted, name), join(licenseDir, name));
+    rmSync(workDir, { recursive: true, force: true });
+  }
 }
 
 function stageApp(stageDir) {
@@ -163,13 +218,14 @@ function writeLaunchers(targetDir, target, command) {
   chmodSync(join(binDir, "npm"), 0o755);
 }
 
-async function buildTarget({ target, stageRoot, appStage, pin, product, pkg, piVersion, commit }) {
+async function buildTarget({ target, stageRoot, appStage, pin, toolPins, product, pkg, piVersion, commit }) {
   const targetDir = join(stageRoot, target);
   rmSync(targetDir, { recursive: true, force: true });
   mkdirSync(targetDir, { recursive: true });
 
   const archive = await fetchNodeArchive(pin, nodeArchiveName(pin.version, target));
   extractNode(archive, join(targetDir, "node"), join(stageRoot, `${target}.node-extract`));
+  await stageTools({ targetDir, target, toolPins, stageRoot });
   cpSync(appStage, join(targetDir, "app"), { recursive: true, verbatimSymlinks: true });
   writeLaunchers(targetDir, target, product.command);
 
@@ -179,6 +235,7 @@ async function buildTarget({ target, stageRoot, appStage, pin, product, pkg, piV
     version: pkg.version,
     pi: piVersion,
     node: pin.version,
+    tools: Object.fromEntries(TOOL_IDS.map((tool) => [tool, toolPins[tool].version])),
     target,
     commit,
   };
@@ -217,6 +274,12 @@ async function main(argv) {
   }
 
   const pin = readJson(join(root, "build", "node.json"));
+  let toolPins;
+  try {
+    toolPins = parseToolsPin(readJson(join(root, "build", "tools.json")));
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
   const product = readJson(join(root, "product.json"));
   const pkg = readJson(join(root, "package.json"));
   const commit = resolveCommit(options.commit);
@@ -230,7 +293,7 @@ async function main(argv) {
   mkdirSync(outDir, { recursive: true });
   const assets = [];
   for (const target of targets) {
-    const targetDir = await buildTarget({ target, stageRoot, appStage, pin, product, pkg, piVersion, commit });
+    const targetDir = await buildTarget({ target, stageRoot, appStage, pin, toolPins, product, pkg, piVersion, commit });
     const file = layout.assetFileName(target);
     createArchive(targetDir, target, join(outDir, file));
     assets.push({ target, file, sha256: await sha256File(join(outDir, file)) });

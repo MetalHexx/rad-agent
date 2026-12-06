@@ -27,6 +27,8 @@ export interface BuildInfo {
   version: string;
   pi: string;
   node: string;
+  /** Versions of the bundled command-line tools, e.g. `{ rg: "16.0.0", fd: "10.5.2" }`. */
+  tools?: Record<string, string>;
   target: TargetId;
   commit: string;
 }
@@ -88,6 +90,8 @@ export const buildLayout = {
     platform === "win32" ? win32.join(root, "node", "npm.cmd") : pathFor(platform).join(root, "bin", "npm"),
   nodeBinDir: (root: string, platform: NodeJS.Platform): string =>
     platform === "win32" ? win32.join(root, "node") : pathFor(platform).join(root, "node", "bin"),
+  /** The bundled `rg` and `fd`. The host puts this folder on PATH, so pi finds them and never downloads its own. */
+  toolsDir: (root: string, platform: NodeJS.Platform): string => pathFor(platform).join(root, "tools"),
   appDir: (root: string): string => join(root, "app"),
 };
 

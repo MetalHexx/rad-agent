@@ -3,7 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildLayout, currentTarget, type BuildInfo } from "../../src/layout.js";
-import { PRODUCT_NAME, REPO_ROOT, runOnce, startRpc } from "../support/rad-agent-process.js";
+import { TOOL_IDS, TOOLS, parseToolsPin, toolBinaryName } from "../../scripts/lib/tools.mjs";
+import { PRODUCT_NAME, REPO_ROOT, runCommand, runOnce, startRpc } from "../support/rad-agent-process.js";
 import { createSandbox, type Sandbox } from "../support/sandbox.js";
 import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
 
@@ -47,6 +48,22 @@ describe.skipIf(!buildDir)(`self-contained build${buildDir ? "" : " (skipped: se
     expect(info.version).toBe(pkg.version);
     expect(info.pi).toBe(pkg.dependencies[PI_PACKAGE]);
     expect(info.target).toBe(currentTarget());
+  });
+
+  it("carries rg and fd at the pinned versions, runnable, with their licences", async () => {
+    const info = await readJson<BuildInfo>(join(root, "build.json"));
+    const pins = parseToolsPin(await readJson<unknown>(join(REPO_ROOT, "build", "tools.json")));
+    const target = currentTarget()!;
+    const toolsDir = buildLayout.toolsDir(root, process.platform);
+    for (const tool of TOOL_IDS) {
+      expect(info.tools?.[tool], `build.json records the ${tool} version`).toBe(pins[tool].version);
+      const binary = join(toolsDir, toolBinaryName(tool, target));
+      expect(existsSync(binary), `${binary} exists`).toBe(true);
+      const result = await runCommand([binary], ["--version"], sandbox.env, sandbox.cwd);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout, `${TOOLS[tool].name} reports its pinned version`).toContain(pins[tool].version);
+      expect(existsSync(join(toolsDir, "licenses", tool)), `${tool} ships its licence files`).toBe(true);
+    }
   });
 
   it.skipIf(!networkEnabled)(
