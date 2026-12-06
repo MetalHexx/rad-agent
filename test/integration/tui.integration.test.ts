@@ -12,7 +12,7 @@ import { createSandbox, type Sandbox } from "../support/sandbox.js";
 import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
 
 const runnable = ptyAvailable();
-const SKIP_REASON = "needs the `script` utility (Linux or macOS); the pty launcher does not exist on Windows";
+const SKIP_REASON = "needs a pty launcher (`script` on Linux, `python3` on macOS); there is none on Windows";
 const STUB_ARGS = ["--provider", "stub", "--model", "stub-model"];
 const SETTLE_MS = 5_000;
 /** The last line of the welcome window. */

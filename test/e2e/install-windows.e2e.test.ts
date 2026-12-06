@@ -109,13 +109,19 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     const url = `${from.baseUrl}/latest/download/install.ps1`;
     const flags = options.flags ?? [];
     const body = flags.length === 0 ? `irm ${url} | iex` : `& ([scriptblock]::Create((irm ${url}))) ${flags.join(" ")}`;
+    const host = options.host ?? WINDOWS_POWERSHELL;
     const env = sandbox.installEnv(from.baseUrl, {
       RAD_AGENT_NO_START: "1",
       ...(allowUserPath ? {} : { RAD_AGENT_NO_MODIFY_PATH: "1" }),
+      // Windows PowerShell 5.1 inherits PSModulePath from whatever started the tests. Under pwsh, GitHub's default
+      // Windows shell, that lists PowerShell 7's modules first, and 5.1 then cannot load its own built-in cmdlets
+      // such as Get-FileHash. Without the variable it computes its own default, so the run does not depend on the
+      // launching shell.
+      ...(host === WINDOWS_POWERSHELL ? { PSModulePath: undefined } : {}),
       ...options.env,
     });
     return runCommand(
-      [options.host ?? WINDOWS_POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `${body}; exit $LASTEXITCODE`],
+      [host, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `${body}; exit $LASTEXITCODE`],
       [],
       env,
       sandbox.cwd,
