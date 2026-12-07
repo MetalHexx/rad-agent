@@ -161,6 +161,32 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     expect(await readdir(join(sandbox.installDir, "versions"))).toEqual([manifest.version]);
   });
 
+  // The release served here holds only this machine's archive, so a run that reports another CPU stops once it has
+  // said which CPU it found (at the checksum list or at the download, depending on the release), and installs nothing.
+  it("reads the CPU from PROCESSOR_ARCHITECTURE, not from a .NET call that some sessions answer with nothing", async () => {
+    const result = await install({ env: { PROCESSOR_ARCHITECTURE: "ARM64", PROCESSOR_ARCHITEW6432: undefined } });
+
+    expect(result.out).toContain("Detected windows-arm64.");
+    expect(result.out).toContain("Nothing was installed.");
+    expect(result.code).not.toBe(0);
+    expect(existsSync(join(sandbox.installDir, "versions"))).toBe(false);
+  });
+
+  it("prefers PROCESSOR_ARCHITEW6432, which an emulated shell on an Arm machine sets to the real CPU", async () => {
+    const result = await install({ env: { PROCESSOR_ARCHITECTURE: "AMD64", PROCESSOR_ARCHITEW6432: "ARM64" } });
+
+    expect(result.out).toContain("Detected windows-arm64.");
+    expect(result.code).not.toBe(0);
+  });
+
+  it("stops with a plain message on a CPU it has no build for", async () => {
+    const result = await install({ env: { PROCESSOR_ARCHITECTURE: "x86", PROCESSOR_ARCHITEW6432: undefined } });
+
+    expect(result.out).toContain("Unsupported CPU architecture: x86");
+    expect(result.code).not.toBe(0);
+    expect(existsSync(join(sandbox.installDir, "versions"))).toBe(false);
+  });
+
   it.skipIf(!hasPwsh)("installs the same way under pwsh", async () => {
     await installOk({ host: "pwsh" });
 

@@ -319,9 +319,17 @@ function Install-RadAgent {
         }
 
         Write-Step 1 'Checking your system'
-        $osArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-        if ($osArch -eq 'X64') { $arch = 'x64' }
-        elseif ($osArch -eq 'Arm64') { $arch = 'arm64' }
+        # The environment variables are always set, and PROCESSOR_ARCHITEW6432 holds the real CPU when this shell runs
+        # under emulation (an x64 PowerShell on an Arm machine). RuntimeInformation is only a fallback: in some Windows
+        # PowerShell sessions it answers with nothing, and calling a method on that stopped the installer.
+        $osArch = $env:PROCESSOR_ARCHITEW6432
+        if (-not $osArch) { $osArch = $env:PROCESSOR_ARCHITECTURE }
+        if (-not $osArch) {
+            try { $osArch = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch {}
+        }
+        if (-not $osArch) { throw "Could not tell which CPU this is. $productName is built for x64 and arm64 Windows." }
+        if ($osArch -eq 'AMD64' -or $osArch -eq 'X64') { $arch = 'x64' }
+        elseif ($osArch -eq 'ARM64') { $arch = 'arm64' }
         else { throw "Unsupported CPU architecture: $osArch. $productName is built for x64 and arm64 Windows." }
         $asset = "$command-windows-$arch.zip"
         Write-Host "Detected windows-$arch."
