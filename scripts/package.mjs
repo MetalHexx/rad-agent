@@ -1,11 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
   cpSync,
-  createReadStream,
-  createWriteStream,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -15,8 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   APP_FILES,
@@ -29,6 +24,12 @@ import {
   unixNpmWrapper,
   windowsLauncher,
 } from "./lib/release-files.mjs";
+import {
+  extractArchive as extractPinnedArchive,
+  fetchPinned as fetchPinnedArchive,
+  sha256File,
+  windowsTar,
+} from "./lib/pinned-download.mjs";
 import {
   LICENSE_FILE,
   TOOL_IDS,
@@ -61,16 +62,6 @@ function available(command) {
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
-function sha256File(file) {
-  return new Promise((resolveHash, reject) => {
-    const hash = createHash("sha256");
-    createReadStream(file)
-      .on("data", (chunk) => hash.update(chunk))
-      .on("error", reject)
-      .on("end", () => resolveHash(hash.digest("hex")));
-  });
-}
-
 function parseArgs(argv) {
   const options = { targets: "host", out: "release", commit: undefined };
   for (let i = 0; i < argv.length; i += 2) {
@@ -100,25 +91,21 @@ function resolveCommit(explicit) {
   return result.status === 0 ? result.stdout.trim() : "unknown";
 }
 
-const windowsTar = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
-
-/** Downloads `url` into `.cache/<cacheName>/`, or reuses the cached copy, and checks it against the pinned SHA-256. */
-async function fetchPinned({ url, file, expected, cacheName, pinFile }) {
-  if (!expected) fail(`${pinFile} has no sha256 for ${file}`);
-  const cached = join(root, ".cache", cacheName, file);
-  if (existsSync(cached) && (await sha256File(cached)) === expected) return cached;
-
-  mkdirSync(dirname(cached), { recursive: true });
-  console.log(`downloading ${url}`);
-  const response = await fetch(url);
-  if (!response.ok || !response.body) fail(`download of ${url} failed: HTTP ${response.status}`);
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(cached));
-  const actual = await sha256File(cached);
-  if (actual !== expected) {
-    rmSync(cached, { force: true });
-    fail(`${file} checksum mismatch: expected ${expected}, got ${actual}`);
+/** The shared download helpers throw; the packager reports a failure as one line and exits. */
+async function fetchPinned({ cacheName, ...options }) {
+  try {
+    return await fetchPinnedArchive({ ...options, cacheDir: join(root, ".cache", cacheName) });
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
   }
-  return cached;
+}
+
+function extractArchive(archive, workDir) {
+  try {
+    return extractPinnedArchive(archive, workDir);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
 }
 
 const fetchNodeArchive = (pin, file) =>
@@ -129,21 +116,6 @@ const fetchNodeArchive = (pin, file) =>
     cacheName: "node",
     pinFile: "build/node.json",
   });
-
-/** Extracts `archive` into an empty `workDir` and returns the single top-level folder every pinned archive has. */
-function extractArchive(archive, workDir) {
-  rmSync(workDir, { recursive: true, force: true });
-  mkdirSync(workDir, { recursive: true });
-  if (archive.endsWith(".zip")) {
-    if (process.platform === "win32") run(windowsTar(), ["-xf", archive, "-C", workDir]);
-    else run("unzip", ["-q", archive, "-d", workDir]);
-  } else {
-    run("tar", ["-xzf", archive, "-C", workDir]);
-  }
-  const [top, ...rest] = readdirSync(workDir);
-  if (!top || rest.length > 0) fail(`unexpected layout in ${archive}`);
-  return join(workDir, top);
-}
 
 /** Extracts Node's archive and moves its single top-level folder to `nodeDir`, minus `include/` and `share/`. */
 function extractNode(archive, nodeDir, workDir) {
