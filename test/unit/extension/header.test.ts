@@ -1,13 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRadAgentExtension } from "../../../src/extension/index.js";
+import { createHeaderComponent, HEADER_HINT } from "../../../src/extension/header.js";
 import { PRODUCT } from "../../../src/product.js";
-import { createFakePi, fakeTheme, stripAnsi } from "./fake-pi.js";
+import { BANNER, BANNER_WIDTH } from "../../../src/ui/banner.js";
+import { createFakePi, fakeTheme, fakeThemeWithColour, stripAnsi } from "./fake-pi.js";
+
+const TITLE = `${PRODUCT.name}  v0.1.0  (pi 1.8.0)`;
 
 function install(mode: "tui" | "rpc" | "print") {
   const fake = createFakePi({ mode });
   createRadAgentExtension({ product: PRODUCT, version: "0.1.0", piVersion: "1.8.0", stateDir: "unused" })(fake.pi);
   return fake;
 }
+
+const OPTIONS = { product: PRODUCT, version: "0.1.0", piVersion: "1.8.0" };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("header", () => {
   it("sets the header on every TUI session start", async () => {
@@ -25,7 +35,7 @@ describe("header", () => {
     }
   });
 
-  it("renders the name, versions and a /login hint within every width", async () => {
+  it("is built from pi's theme when the TUI starts", async () => {
     const fake = install("tui");
     await fake.emit("session_start", { reason: "reload" });
     const factory = fake.setHeader.mock.calls[0]![0] as (tui: unknown, theme: unknown) => {
@@ -33,17 +43,76 @@ describe("header", () => {
       invalidate(): void;
     };
     const component = factory({}, fakeTheme);
+    expect(component.render(100).map(stripAnsi)).toContain(TITLE);
+    expect(() => component.invalidate()).not.toThrow();
+  });
+});
 
-    const wide = component.render(100).map(stripAnsi);
-    expect(wide[0]).toBe("");
-    expect(wide[1]).toBe(`${PRODUCT.name}  v0.1.0  (pi 1.8.0)`);
-    expect(wide[2]).toContain("/login");
+describe("header: the banner", () => {
+  it("shows the banner, then the name, versions and a /login hint, when there is room", () => {
+    const lines = createHeaderComponent(OPTIONS, fakeThemeWithColour("truecolor")).render(100).map(stripAnsi);
+    expect(lines).toHaveLength(1 + BANNER.length + 2);
+    expect(lines[0]).toBe("");
+    expect(lines.slice(1, 1 + BANNER.length)).toEqual(BANNER.map((row) => row.padEnd(BANNER_WIDTH)));
+    // The art is not searchable text, so the words stay beneath it.
+    expect(lines[1 + BANNER.length]).toBe(TITLE);
+    expect(lines.at(-1)).toBe(HEADER_HINT);
+  });
 
-    for (let width = 10; width <= 200; width++) {
+  it("paints the banner in the brand colours, top accent to bottom highlight, and the words in pi's theme", () => {
+    const lines = createHeaderComponent(OPTIONS, fakeThemeWithColour("truecolor")).render(100);
+    expect(lines[1]).toContain("38;2;230;63;240");
+    expect(lines[BANNER.length]).toContain("38;2;46;230;255");
+    // The version line is bold in the terminal's own colour. A brand colour would vanish on a light theme.
+    const title = lines[1 + BANNER.length]!;
+    expect(title).toBe(fakeTheme.bold(TITLE));
+    expect(title).not.toMatch(/\u001b\[[34]8;/);
+  });
+
+  it("uses 256 colours when pi's theme says that is all the terminal has", () => {
+    const raw = createHeaderComponent(OPTIONS, fakeThemeWithColour("256color")).render(100).join("\n");
+    expect(raw).toMatch(/\u001b\[38;5;\d+m/);
+    expect(raw).not.toMatch(/\u001b\[38;2;/);
+  });
+
+  it("draws the plain art, with no colour, when NO_COLOR is set", () => {
+    vi.stubEnv("NO_COLOR", "1");
+    const lines = createHeaderComponent(OPTIONS, fakeThemeWithColour("truecolor")).render(100);
+    expect(lines.slice(1, 1 + BANNER.length)).toEqual(BANNER.map((row) => row.padEnd(BANNER_WIDTH)));
+  });
+
+  it("falls back to the one-line title in a terminal narrower than the art", () => {
+    const component = createHeaderComponent(OPTIONS, fakeTheme);
+    for (const width of [BANNER_WIDTH - 1, 50, 30, 10]) {
+      const lines = component.render(width).map(stripAnsi);
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toBe("");
+      expect(lines[1]).toBe(TITLE.slice(0, width));
+      expect(lines[2]).toBe(HEADER_HINT.slice(0, width));
+    }
+    expect(component.render(BANNER_WIDTH).length).toBeGreaterThan(3);
+  });
+
+  it("falls back to the one-line title under another product name, whatever the width", () => {
+    const renamed = { ...OPTIONS, product: { ...PRODUCT, name: "Other Agent" } };
+    const lines = createHeaderComponent(renamed, fakeTheme).render(200).map(stripAnsi);
+    expect(lines).toEqual(["", "Other Agent  v0.1.0  (pi 1.8.0)", HEADER_HINT]);
+  });
+
+  it("keeps every line within the width, hands back fresh arrays, and survives invalidate", () => {
+    const component = createHeaderComponent(OPTIONS, fakeThemeWithColour("truecolor"));
+    for (let width = 0; width <= 200; width++) {
       const lines = component.render(width);
       expect(lines).not.toBe(component.render(width));
       for (const line of lines) expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
     }
     expect(() => component.invalidate()).not.toThrow();
+  });
+
+  it("does not let a caller who edits the rows it was given change the next render", () => {
+    const component = createHeaderComponent(OPTIONS, fakeTheme);
+    const first = component.render(100);
+    first[1] = "scribbled";
+    expect(component.render(100)[1]).not.toBe("scribbled");
   });
 });

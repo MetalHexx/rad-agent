@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BANNER } from "../../src/extension/banner.js";
+import { BANNER } from "../../src/ui/banner.js";
 import { HEADER_HINT } from "../../src/extension/header.js";
 import { welcomeMarkerPath } from "../../src/extension/welcome.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
@@ -17,6 +17,8 @@ const STUB_ARGS = ["--provider", "stub", "--model", "stub-model"];
 const SETTLE_MS = 5_000;
 /** The last line of the welcome window. */
 const WELCOME_PROMPT = "Press any key to continue";
+/** Text only the welcome has. */
+const WELCOME_INTRO = "is a coding agent for the whole team";
 /** Typed after the welcome is dismissed; only the editor can echo it. */
 const TYPED = "typed-after-welcome";
 /** What pi prints when it cannot find rg or fd and goes to fetch them. */
@@ -57,6 +59,9 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
 
     // The window itself, not the product name: the terminal title carries the name too.
     await pty.waitForOutput(WELCOME_PROMPT, 60_000);
+    // The welcome's own words, since the header's banner is on screen too and the art alone would not prove the window drew.
+    expect(pty.output()).toContain(WELCOME_INTRO);
+    // Both banners show on first launch: the header's sits above the window. The pty is 120 columns wide, so it fits.
     expect(pty.output()).toContain(BANNER[0]!.trimEnd());
     expect(pty.output()).toContain(HEADER_HINT);
     expect(existsSync(MARKER(sandbox)), "the marker is written once the window is drawn").toBe(true);
@@ -78,6 +83,9 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await quit(pty);
     expect(pty.output()).not.toContain(WELCOME_PROMPT);
+    expect(pty.output()).not.toContain(WELCOME_INTRO);
+    // The header alone: its banner is drawn on every launch.
+    expect(pty.output()).toContain(BANNER[0]!.trimEnd());
     expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(false);
   });
 

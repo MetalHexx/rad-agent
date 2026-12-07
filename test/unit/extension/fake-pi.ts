@@ -7,6 +7,9 @@ export const fakeTheme = {
   bold: (text: string) => `\u001b[1m${text}\u001b[22m`,
 };
 
+/** `fakeTheme` as pi's theme reports itself on a terminal with the given colour support. */
+export const fakeThemeWithColour = (mode: "truecolor" | "256color") => ({ ...fakeTheme, getColorMode: () => mode });
+
 export const stripAnsi = (text: string): string => text.replace(/\u001b\[[0-9;]*m/g, "");
 
 export interface FakeOptions {

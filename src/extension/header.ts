@@ -1,8 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Product } from "../product.js";
+import { bannerFits, renderBanner } from "../ui/banner.js";
+import { createPainterForTheme, type ThemeColorInfo } from "../ui/brand.js";
 import { truncate } from "./text.js";
 
-interface HeaderTheme {
+interface HeaderTheme extends ThemeColorInfo {
   fg(color: string, text: string): string;
   bold(text: string): string;
 }
@@ -18,21 +20,29 @@ export interface HeaderOptions {
   piVersion: string;
 }
 
-/** The header's second line. Exported so tests can wait for the header itself, not just the product name (which the terminal title also carries). */
+/** The header's last line. Exported so tests can wait for the header itself, not just the product name (which the terminal title also carries). */
 export const HEADER_HINT = "Type /login to sign in.";
 
-/** Builds the startup header. Plain text is truncated to the width before styling. */
+/**
+ * Builds the startup header. With room for it, the banner in the brand's colours sits above the version line and
+ * the hint; in a narrower terminal (or under another product name) it is the one-line title, as before. The text
+ * uses pi's theme, so it follows the user's terminal theme; only the banner uses brand colours. Plain text is
+ * truncated to the width before styling.
+ */
 export function createHeaderComponent(opts: HeaderOptions, theme: HeaderTheme): HeaderComponent {
   const title = `${opts.product.name}  v${opts.version}  (pi ${opts.piVersion})`;
   const hint = HEADER_HINT;
+  // The banner's paint depends only on the terminal's colour support, so it is worked out once.
+  const banner = renderBanner(createPainterForTheme(theme));
   return {
     render(width) {
       const w = Math.max(0, width);
-      return [
-        "",
-        theme.bold(theme.fg("accent", truncate(title, w))),
-        theme.fg("dim", truncate(hint, w)),
-      ];
+      if (bannerFits(opts.product.name, w)) {
+        // The version line is bold in the terminal's own colour, not a brand colour: with no panel behind it, a
+        // brand "text" colour would vanish on a light terminal theme.
+        return ["", ...banner, theme.bold(truncate(title, w)), theme.fg("dim", truncate(hint, w))];
+      }
+      return ["", theme.bold(theme.fg("accent", truncate(title, w))), theme.fg("dim", truncate(hint, w))];
     },
     invalidate() {},
   };
