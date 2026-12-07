@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Opens Rad Agent from this checkout in a fresh, throwaway environment, fast. Node only, so it behaves the same on every
- * OS and terminal. See ../SKILL.md for when to use it.
+ * Opens Rad Agent from this checkout in a fresh, throwaway environment, fast. Node only; only the way a window is opened
+ * differs by OS. See ../SKILL.md for when to use it.
  *
  *   node dev.mjs list                          the scenarios, and when to pick each
- *   node dev.mjs run <scenario> [--no-window]  prepare a run, then open it in a new terminal window
+ *   node dev.mjs run <scenario> [--no-window] [--env NAME=VALUE]...
+ *                                              prepare a run, then open it in a new terminal window
  *   node dev.mjs exec <run-dir>                run a prepared run in this terminal (what the new window does)
  *   node dev.mjs setup [--force]               do the first-time setup now (run does it on its own)
  */
@@ -20,6 +21,7 @@ import {
   ensureDependencies,
   ensureTools,
   lockHash,
+  markRunning,
   meetsNode,
   nodeFloor,
   pruneRuns,
@@ -28,14 +30,17 @@ import {
   setupAction,
   writeSetup,
 } from "./lib/prepare.mjs";
-import { listText, loadScenarios } from "./lib/scenarios.mjs";
+import { listText, loadScenarios, parseRunArgs } from "./lib/scenarios.mjs";
 import { hasCommand, openWindow, pasteCommand, windowPlan } from "./lib/window.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..", "..", "..");
 const scenariosDir = join(here, "..", "scenarios");
-const runsBase = join(tmpdir(), "rad-agent-dev");
-const USAGE = "usage: node dev.mjs list | run <scenario> [--no-window] | exec <run-dir> | setup [--force]";
+const product = JSON.parse(readFileSync(join(root, "product.json"), "utf8"));
+// Named from the product, so a rename carries through: a temp folder and a window title with no spaces.
+const devName = `${product.command}-dev`;
+const runsBase = join(tmpdir(), devName);
+const USAGE = "usage: node dev.mjs list | run <scenario> [--no-window] [--env NAME=VALUE]... | exec <run-dir> | setup [--force]";
 
 const out = (line = "") => process.stdout.write(`${line}\n`);
 const importDist = (file) => import(pathToFileURL(join(root, "dist", file)).href);
@@ -91,8 +96,8 @@ async function prepare({ force = false, noteSetup }) {
     writeSetup(root, { lock, target: target ?? null, window: plan?.id ?? null, at: new Date().toISOString() });
     notes.push(plan ? `terminal: ${plan.label}` : "no terminal found");
     const seconds = Math.round((Date.now() - started) / 1000);
-    const what = action === "first" ? "first-time setup" : "setup refreshed (the lockfile changed)";
-    noteSetup?.(`${what} done in ${seconds}s (${notes.join(", ")}); later runs skip it`);
+    const what = action === "first" ? "first-time setup done" : "setup refreshed, the lockfile changed";
+    noteSetup?.(`${what} in ${seconds}s (${notes.join(", ")}); later runs skip it`);
   }
   return { build, tools, toolsNote };
 }
@@ -105,6 +110,7 @@ function windowInputs() {
     has: (command) => hasCommand(command, process.env, process.platform),
     node,
     script: join(here, "dev.mjs"),
+    title: devName,
   };
 }
 
@@ -113,8 +119,7 @@ async function list() {
 }
 
 async function run(args) {
-  const noWindow = args.includes("--no-window");
-  const name = args.find((arg) => !arg.startsWith("--"));
+  const { name, noWindow, env: extraEnv } = parseRunArgs(args);
   const scenarios = loadScenarios(scenariosDir);
   if (!name) throw new Error(`name a scenario: ${scenarios.map((s) => s.name).join(", ") || "(none)"}`);
   const scenario = scenarios.find((s) => s.name === name);
@@ -132,7 +137,7 @@ async function run(args) {
     node: process.execPath,
     cli: join(root, "dist", "cli.js"),
     cwd: folder.workspace,
-    set: { [envName("HOME")]: folder.state, [ENV_NO_UPDATE_CHECK]: "1", ...scenario.env },
+    set: { [envName("HOME")]: folder.state, [ENV_NO_UPDATE_CHECK]: "1", ...scenario.env, ...extraEnv },
     pathAppend: prepared.tools ? [prepared.tools.folder] : [],
   };
   writeFileSync(join(folder.dir, "launch.json"), `${JSON.stringify(launch, null, 2)}\n`);
@@ -142,7 +147,7 @@ async function run(args) {
   lines.push(`tools: ${prepared.toolsNote}`);
 
   const inputs = { ...windowInputs(), runDir: folder.dir };
-  const command = pasteCommand(process.platform, inputs.node, inputs.script, folder.dir);
+  const command = pasteCommand(process.platform, inputs.script, folder.dir);
   const plan = noWindow ? undefined : windowPlan(inputs);
   let opened = false;
   let why = noWindow ? "not opened (--no-window)" : "no terminal found here";
@@ -167,11 +172,14 @@ async function exec(args) {
     return;
   }
   const launch = JSON.parse(readFileSync(file, "utf8"));
+  // While the app runs, pruning leaves this folder alone.
+  const unmark = markRunning(resolve(dir));
   const result = spawnSync(launch.node, [launch.cli], {
     cwd: launch.cwd,
     env: buildChildEnv(process.env, launch),
     stdio: "inherit",
   });
+  unmark();
   if (result.error || result.status !== 0) {
     const how = result.error ? result.error.message : result.signal ? `signal ${result.signal}` : `code ${result.status}`;
     process.stderr.write(`\nRad Agent stopped (${how}).\n`);

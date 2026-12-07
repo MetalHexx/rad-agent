@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { extractArchive, fetchPinned } from "../../../../../scripts/lib/pinned-download.mjs";
 import { TOOL_IDS, parseToolsPin, toolArchiveName, toolBinaryName, toolDownloadUrl } from "../../../../../scripts/lib/tools.mjs";
 
@@ -31,23 +31,35 @@ export const nodeFloor = (root) => (readJson(join(root, "package.json")).engines
 
 // --- the build ---------------------------------------------------------------------------------------------------
 
-function newestTime(dir, extension) {
-  let newest = 0;
+/** Every `.ts` file under `dir`, as `{ file, time }`. */
+function listSources(dir) {
+  const found = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) newest = Math.max(newest, newestTime(full, extension));
-    else if (entry.name.endsWith(extension)) newest = Math.max(newest, statSync(full).mtimeMs);
+    if (entry.isDirectory()) found.push(...listSources(full));
+    else if (entry.name.endsWith(".ts")) found.push({ file: full, time: statSync(full).mtimeMs });
   }
-  return newest;
+  return found;
 }
 
-/** True when `dist/` is missing, or something it is built from changed after the last build this launcher made. */
+/**
+ * What `dist/` is built from: the newest time among the sources and the config files, and a hash of the sources' names,
+ * so a deleted or renamed file is noticed as well as an edited one.
+ */
+export function sourceState(root) {
+  const sources = listSources(join(root, "src"));
+  let newest = Math.max(0, ...sources.map((source) => source.time));
+  for (const file of SOURCE_FILES) if (existsSync(join(root, file))) newest = Math.max(newest, statSync(join(root, file)).mtimeMs);
+  const names = sources.map((source) => relative(root, source.file).split(sep).join("/")).sort().join("\n");
+  return { newest, listHash: createHash("sha256").update(names).digest("hex").slice(0, 16) };
+}
+
+/** True when `dist/` is missing, or what it is built from changed since the last build this launcher made. */
 export function isBuildStale(root) {
   const stamp = join(root, STAMP);
   if (!existsSync(stamp) || !existsSync(join(root, "dist", "cli.js"))) return true;
-  let newest = newestTime(join(root, "src"), ".ts");
-  for (const file of SOURCE_FILES) if (existsSync(join(root, file))) newest = Math.max(newest, statSync(join(root, file)).mtimeMs);
-  return newest > statSync(stamp).mtimeMs;
+  const { newest, listHash } = sourceState(root);
+  return newest > statSync(stamp).mtimeMs || readFileSync(stamp, "utf8").trim() !== listHash;
 }
 
 /** Runs a command to completion without printing; on failure throws with the first `lines` lines it said. */
@@ -72,8 +84,12 @@ export function ensureDependencies(root, force = false) {
 export function buildIfStale(root) {
   if (!isBuildStale(root)) return { rebuilt: false, seconds: 0 };
   const started = Date.now();
+  const { listHash } = sourceState(root);
+  // tsc never deletes output, so a renamed or deleted source would leave its old file in dist/ (and in a release).
+  // Compiling takes about a second, so start from nothing.
+  rmSync(join(root, "dist"), { recursive: true, force: true });
   runQuiet(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "-p", "tsconfig.build.json"], { cwd: root }, "tsc");
-  writeFileSync(join(root, STAMP), `${new Date().toISOString()}\n`);
+  writeFileSync(join(root, STAMP), `${listHash}\n`);
   return { rebuilt: true, seconds: Math.round((Date.now() - started) / 1000) };
 }
 
@@ -156,8 +172,9 @@ export function writeSetup(root, record) {
 
 /**
  * Variables a dev run must not inherit: pi's own levers (`PI_*`) and provider credentials, so a key in the developer's
- * shell cannot sign the app in and spoil a pristine run. Same rule as `test/support/sandbox.ts`; `GITHUB_TOKEN` and
- * `GH_TOKEN` stay because git and `gh` still need them.
+ * shell cannot sign the app in and spoil a pristine run. It starts from the rule in `test/support/sandbox.ts` and adds
+ * the file-pointing variants pi also reads (`ANTHROPIC_IDENTITY_TOKEN_FILE`, `AWS_WEB_IDENTITY_TOKEN_FILE`) and
+ * secrets and passwords. `GITHUB_TOKEN` and `GH_TOKEN` stay because git and `gh` still need them.
  */
 export function isScrubbed(name) {
   const key = name.toUpperCase();
@@ -166,6 +183,9 @@ export function isScrubbed(name) {
     key.startsWith("PI_") ||
     key.endsWith("_API_KEY") ||
     key.endsWith("_TOKEN") ||
+    key.endsWith("_TOKEN_FILE") ||
+    key.endsWith("_SECRET") ||
+    key.endsWith("_PASSWORD") ||
     key.includes("_ACCESS_KEY") ||
     key.startsWith("AWS_") ||
     key.startsWith("GOOGLE_") ||
@@ -222,7 +242,26 @@ export function seedRun(scenarioDir, run) {
   }
 }
 
-/** Deletes all but the newest `keep` run folders under `base`. Best effort: a folder an open window holds is left alone. */
+const PID_FILE = "exec.pid";
+
+/** Records that this process is running the app from `dir`, so pruning leaves the folder alone. Returns the undo. */
+export function markRunning(dir) {
+  const file = join(dir, PID_FILE);
+  writeFileSync(file, `${process.pid}\n`);
+  return () => rmSync(file, { force: true });
+}
+
+/** True when the process that marked `dir` as running is still alive. A crashed run leaves a stale mark that reads as dead. */
+export function isRunning(dir) {
+  try {
+    process.kill(Number.parseInt(readFileSync(join(dir, PID_FILE), "utf8"), 10), 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM"; // alive, but not ours to signal
+  }
+}
+
+/** Deletes all but the newest `keep` run folders under `base`, never one whose app is still running. Best effort. */
 export function pruneRuns(base, keep = 5) {
   if (!existsSync(base)) return [];
   const runs = readdirSync(base, { withFileTypes: true })
@@ -231,6 +270,7 @@ export function pruneRuns(base, keep = 5) {
     .sort((a, b) => b.time - a.time);
   const removed = [];
   for (const old of runs.slice(keep)) {
+    if (isRunning(old.dir)) continue;
     try {
       rmSync(old.dir, { recursive: true, force: true });
       removed.push(old.dir);

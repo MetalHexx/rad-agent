@@ -51,3 +51,29 @@ export function listText(scenarios) {
   if (scenarios.length === 0) return "no scenarios; add scenarios/<name>/scenario.json";
   return scenarios.map((s) => `${s.name}: ${s.title}. Use when ${s.use}`).join("\n");
 }
+
+/**
+ * Reads `run`'s arguments: the scenario name, `--no-window`, and any number of `--env NAME=VALUE`, which are set in the app
+ * after the scenario's own (for example `--env NO_COLOR=1`). Throws a message naming the first problem.
+ */
+export function parseRunArgs(args) {
+  const parsed = { name: undefined, noWindow: false, env: {} };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--no-window") {
+      parsed.noWindow = true;
+    } else if (arg === "--env") {
+      const pair = args[++i] ?? "";
+      const at = pair.indexOf("=");
+      if (at < 1 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(pair.slice(0, at))) throw new Error("--env needs NAME=VALUE");
+      parsed.env[pair.slice(0, at)] = pair.slice(at + 1);
+    } else if (arg.startsWith("--")) {
+      throw new Error(`unknown option ${arg}`);
+    } else if (parsed.name === undefined) {
+      parsed.name = arg;
+    } else {
+      throw new Error(`unexpected argument ${arg}`);
+    }
+  }
+  return parsed;
+}

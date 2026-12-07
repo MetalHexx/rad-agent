@@ -10,8 +10,6 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const TITLE = "RadAgentDev";
-
 /** Tried in order. `before` goes between the terminal's name and the command it should run. */
 const LINUX_TERMINALS = [
   { command: "x-terminal-emulator", label: "the default terminal", before: ["-e"] },
@@ -28,7 +26,8 @@ const LINUX_TERMINALS = [
 export function hasCommand(name, env = process.env, platform = process.platform) {
   const win = platform === "win32";
   const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH");
-  const folders = (env[pathKey] ?? "").split(win ? ";" : ":").filter(Boolean);
+  // A PATH entry may be quoted on Windows (`"C:\Program Files\x"`); the quotes are not part of the folder.
+  const folders = (env[pathKey] ?? "").split(win ? ";" : ":").map((folder) => folder.replace(/^"(.*)"$/, "$1")).filter(Boolean);
   const extensions = win && !/\.[a-z0-9]+$/i.test(name) ? (env.PATHEXT ?? ".EXE;.CMD").split(";") : [""];
   for (const folder of folders) {
     for (const extension of extensions) {
@@ -45,10 +44,14 @@ export function hasCommand(name, env = process.env, platform = process.platform)
 
 const singleQuoted = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
 
-/** The one command a user can paste into their own terminal to run a prepared folder. */
-export function pasteCommand(platform, node, script, runDir) {
-  if (platform === "win32") return `"${node}" "${script}" exec "${runDir}"`;
-  return `${singleQuoted(node)} ${singleQuoted(script)} exec ${singleQuoted(runDir)}`;
+/**
+ * The one command a user can paste into their own terminal to run a prepared folder. It starts with a bare `node`, which
+ * PowerShell, cmd, bash, zsh and fish all accept: PowerShell rejects a quoted command name without `&`, and `&` is
+ * another operator in cmd.
+ */
+export function pasteCommand(platform, script, runDir) {
+  if (platform === "win32") return `node "${script}" exec "${runDir}"`;
+  return `node ${singleQuoted(script)} exec ${singleQuoted(runDir)}`;
 }
 
 function shellScript(node, script, runDir) {
@@ -59,14 +62,15 @@ function shellScript(node, script, runDir) {
  * What to run to open a window on `platform`, or undefined when there is no way to (SSH, a headless box, an unknown OS).
  * `has(command)` says whether a command is installed. The result is `{ id, label, command, args, verbatim?, file? }`:
  * `file` is a launcher script to write first (`{ path, text }`), `verbatim` means the args are passed to Windows as is.
+ * `title` names the Windows window; it should have no spaces.
  */
-export function windowPlan({ platform, env, has, node, script, runDir }) {
+export function windowPlan({ platform, env, has, node, script, runDir, title = "dev" }) {
   if (platform === "win32") {
     if (has("wt.exe")) {
-      return { id: "wt", label: "Windows Terminal", command: "wt.exe", args: ["-w", "new", "--title", TITLE, node, script, "exec", runDir] };
+      return { id: "wt", label: "Windows Terminal", command: "wt.exe", args: ["-w", "new", "--title", title, node, script, "exec", runDir] };
     }
     // `start` treats the first quoted argument as the window title; /s lets the outer quotes be dropped.
-    const line = `"start "${TITLE}" "${node}" "${script}" exec "${runDir}""`;
+    const line = `"start "${title}" "${node}" "${script}" exec "${runDir}""`;
     return { id: "cmd", label: "a console window", command: "cmd.exe", args: ["/d", "/s", "/c", line], verbatim: true };
   }
   if (platform === "darwin") {

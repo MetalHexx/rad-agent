@@ -58,6 +58,29 @@ describe("scenarios", () => {
   });
 });
 
+describe("run arguments", () => {
+  it("reads the scenario, --no-window and any number of --env", () => {
+    expect(scenarios.parseRunArgs(["pristine"])).toEqual({ name: "pristine", noWindow: false, env: {} });
+    expect(scenarios.parseRunArgs(["--env", "NO_COLOR=1", "pristine", "--no-window", "--env", "A=b=c", "--env", "E="])).toEqual({
+      name: "pristine",
+      noWindow: true,
+      env: { NO_COLOR: "1", A: "b=c", E: "" },
+    });
+    expect(scenarios.parseRunArgs([])).toEqual({ name: undefined, noWindow: false, env: {} });
+  });
+
+  it.each([
+    [["pristine", "--env"], /--env needs NAME=VALUE/],
+    [["pristine", "--env", "NOEQUALS"], /--env needs NAME=VALUE/],
+    [["pristine", "--env", "=x"], /--env needs NAME=VALUE/],
+    [["pristine", "--env", "1BAD=x"], /--env needs NAME=VALUE/],
+    [["pristine", "--frob"], /unknown option --frob/],
+    [["pristine", "other"], /unexpected argument other/],
+  ])("rejects %j", (args, message) => {
+    expect(() => scenarios.parseRunArgs(args)).toThrow(message);
+  });
+});
+
 describe("window plans", () => {
   const base = { node: "/n/node", script: "/r/dev.mjs", runDir: "/tmp/run" };
   const only = (...found: string[]) => (command: string) => found.includes(command);
@@ -65,14 +88,15 @@ describe("window plans", () => {
   it("opens Windows Terminal when it is there, with the title and the exec command", () => {
     const plan = windows.windowPlan({ ...base, platform: "win32", env: {}, has: only("wt.exe") });
     expect(plan).toMatchObject({ id: "wt", command: "wt.exe" });
-    expect(plan.args).toEqual(["-w", "new", "--title", "RadAgentDev", "/n/node", "/r/dev.mjs", "exec", "/tmp/run"]);
+    expect(plan.args).toEqual(["-w", "new", "--title", "dev", "/n/node", "/r/dev.mjs", "exec", "/tmp/run"]);
+    expect(windows.windowPlan({ ...base, platform: "win32", env: {}, has: only("wt.exe"), title: "rad-agent-dev" }).args.slice(0, 4)).toEqual(["-w", "new", "--title", "rad-agent-dev"]);
   });
 
   it("falls back to a console window through cmd on Windows, quoted for `start`", () => {
     const plan = windows.windowPlan({ ...base, platform: "win32", env: {}, has: only() });
     expect(plan).toMatchObject({ id: "cmd", command: "cmd.exe", verbatim: true });
     expect(plan.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
-    expect(plan.args[3]).toBe('"start "RadAgentDev" "/n/node" "/r/dev.mjs" exec "/tmp/run""');
+    expect(plan.args[3]).toBe('"start "dev" "/n/node" "/r/dev.mjs" exec "/tmp/run""');
   });
 
   it("opens a .command file with `open` on macOS, and has no plan without `open`", () => {
@@ -113,9 +137,9 @@ describe("window plans", () => {
     expect(windows.windowPlan({ ...base, platform: "freebsd", env: { DISPLAY: ":0" }, has: only("xterm") })).toBeUndefined();
   });
 
-  it("builds a command to paste, quoted for the platform", () => {
-    expect(windows.pasteCommand("win32", "C:\\n d\\node.exe", "C:\\r\\dev.mjs", "C:\\t\\run")).toBe('"C:\\n d\\node.exe" "C:\\r\\dev.mjs" exec "C:\\t\\run"');
-    expect(windows.pasteCommand("linux", "/n/node", "/r/dev.mjs", "/t/it's")).toBe("'/n/node' '/r/dev.mjs' exec '/t/it'\\''s'");
+  it("builds a command to paste that starts with a bare node, so PowerShell, cmd and POSIX shells all take it", () => {
+    expect(windows.pasteCommand("win32", "C:\\r d\\dev.mjs", "C:\\t\\run")).toBe('node "C:\\r d\\dev.mjs" exec "C:\\t\\run"');
+    expect(windows.pasteCommand("linux", "/r/dev.mjs", "/t/it's")).toBe("node '/r/dev.mjs' exec '/t/it'\\''s'");
   });
 
   it("finds a command on PATH, and reports a missing one", () => {
@@ -126,6 +150,14 @@ describe("window plans", () => {
     const env = { PATH: scratch, PATHEXT: ".CMD" };
     expect(windows.hasCommand("tool", env)).toBe(true);
     expect(windows.hasCommand("missing", env)).toBe(false);
+  });
+
+  it("ignores the quotes some Windows PATH entries carry", () => {
+    const win = process.platform === "win32";
+    const file = join(scratch, win ? "tool.cmd" : "tool");
+    writeFileSync(file, "");
+    if (!win) chmodSync(file, 0o755);
+    expect(windows.hasCommand("tool", { PATH: `"${scratch}"`, PATHEXT: ".CMD" })).toBe(true);
   });
 
   it("writes the launcher script and starts the window with the arguments it was given", async () => {
@@ -152,7 +184,7 @@ describe("window plans", () => {
 describe("the app's environment", () => {
   it("drops pi's variables and provider credentials, and keeps the rest, git's token included", () => {
     const env = prepare.buildChildEnv(
-      { HOME: "/h", PATH: "/bin", PI_CODING_AGENT_DIR: "/x", ANTHROPIC_API_KEY: "k", OPENAI_API_KEY: "k", AWS_REGION: "r", GOOGLE_X: "g", AZURE_Y: "a", SOME_TOKEN: "t", GITHUB_TOKEN: "keep", GH_TOKEN: "keep", EDITOR: "vi" },
+      { HOME: "/h", PATH: "/bin", PI_CODING_AGENT_DIR: "/x", ANTHROPIC_API_KEY: "k", OPENAI_API_KEY: "k", AWS_REGION: "r", GOOGLE_X: "g", AZURE_Y: "a", SOME_TOKEN: "t", ANTHROPIC_IDENTITY_TOKEN_FILE: "/f", AWS_WEB_IDENTITY_TOKEN_FILE: "/f", DB_PASSWORD: "p", APP_SECRET: "s", GITHUB_TOKEN: "keep", GH_TOKEN: "keep", EDITOR: "vi" },
       {},
       "linux",
     );
@@ -224,6 +256,13 @@ describe("node version", () => {
 describe("the build check", () => {
   const touch = (file: string, seconds: number) => utimesSync(file, seconds, seconds);
 
+  /** Writes the stamp the launcher would, for the sources as they are now, at `seconds`. */
+  function stampAt(repo: string, seconds: number): void {
+    const stamp = join(repo, "dist", ".dev-stamp");
+    writeFileSync(stamp, `${prepare.sourceState(repo).listHash}\n`);
+    touch(stamp, seconds);
+  }
+
   function fakeRepo(): string {
     for (const dir of ["src/tui-components", "dist"]) mkdirSync(join(scratch, dir), { recursive: true });
     for (const file of ["src/cli.ts", "src/tui-components/a.ts", "product.json", "brand.json", "tsconfig.json", "tsconfig.build.json", "dist/cli.js"]) {
@@ -236,17 +275,24 @@ describe("the build check", () => {
   it("is stale with no stamp, or no dist, and fresh once stamped after the sources", () => {
     const repo = fakeRepo();
     expect(prepare.isBuildStale(repo)).toBe(true);
-    writeFileSync(join(repo, "dist", ".dev-stamp"), "");
-    touch(join(repo, "dist", ".dev-stamp"), 2_000);
+    stampAt(repo, 2_000);
     expect(prepare.isBuildStale(repo)).toBe(false);
     rmSync(join(repo, "dist", "cli.js"));
     expect(prepare.isBuildStale(repo)).toBe(true);
   });
 
+  it("goes stale when a source file is deleted or renamed, though nothing is newer", () => {
+    const repo = fakeRepo();
+    stampAt(repo, 2_000);
+    rmSync(join(repo, "src", "tui-components", "a.ts"));
+    expect(prepare.isBuildStale(repo)).toBe(true);
+    stampAt(repo, 2_000);
+    expect(prepare.isBuildStale(repo)).toBe(false);
+  });
+
   it.each(["src/tui-components/a.ts", "product.json", "brand.json", "tsconfig.build.json"])("goes stale when %s changes", (file) => {
     const repo = fakeRepo();
-    writeFileSync(join(repo, "dist", ".dev-stamp"), "");
-    touch(join(repo, "dist", ".dev-stamp"), 2_000);
+    stampAt(repo, 2_000);
     touch(join(repo, file), 3_000);
     expect(prepare.isBuildStale(repo)).toBe(true);
   });
@@ -274,6 +320,29 @@ describe("run folders", () => {
   it("copes with a scenario that has no seed or workspace", () => {
     const run = prepare.createRunFolder(join(scratch, "runs"), "x");
     expect(() => prepare.seedRun(join(scratch, "nothing"), run)).not.toThrow();
+  });
+
+  it("never removes a run whose app is still running, and does remove one whose mark is stale", () => {
+    const base = join(scratch, "runs");
+    for (let i = 0; i < 8; i++) {
+      mkdirSync(join(base, `run-${i}`), { recursive: true });
+      utimesSync(join(base, `run-${i}`), 1_000 + i, 1_000 + i);
+    }
+    const unmark = prepare.markRunning(join(base, "run-0"));
+    expect(prepare.isRunning(join(base, "run-0"))).toBe(true);
+    const finished = spawnSync(process.execPath, ["-e", ""]).pid;
+    writeFileSync(join(base, "run-1", "exec.pid"), `${finished}\n`);
+    expect(prepare.isRunning(join(base, "run-1"))).toBe(false);
+    expect(prepare.isRunning(join(base, "run-2"))).toBe(false);
+
+    // Writing a mark touched those folders; put their ages back so run-0 to run-2 are the oldest.
+    for (let i = 0; i < 3; i++) utimesSync(join(base, `run-${i}`), 1_000 + i, 1_000 + i);
+    prepare.pruneRuns(base, 5);
+    expect(existsSync(join(base, "run-0"))).toBe(true);
+    expect(existsSync(join(base, "run-1"))).toBe(false);
+    expect(existsSync(join(base, "run-2"))).toBe(false);
+    unmark();
+    expect(prepare.isRunning(join(base, "run-0"))).toBe(false);
   });
 
   it("keeps the newest five runs and removes the rest", () => {
@@ -330,6 +399,12 @@ describe("dev.mjs as a program", () => {
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("usage:");
     }
+  });
+
+  it("refuses a malformed --env before preparing anything", () => {
+    const result = run("run", "pristine", "--env", "nope");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("--env needs NAME=VALUE");
   });
 
   it("refuses an unknown scenario and names the ones there are", () => {
