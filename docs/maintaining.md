@@ -21,17 +21,17 @@ The automation in `.github/workflows/pi-bump.yml` needs the repository configure
 
 ## Before the first release: check the terminal experience by eye
 
-Repeat this whenever the built-in extension changes. Check that the header, the title (including after `/new` and `/reload`), the welcome and the update notice read correctly in:
+Repeat this whenever the built-in extension changes. Check that the header (its banner and the lines under it), the title (including after `/new` and `/reload`), the welcome and the update notice read correctly in:
 
 - macOS Terminal
 - a common Linux terminal (GNOME Terminal or Konsole)
 - Windows Terminal
 - the classic Windows PowerShell console
 - a high-contrast theme
-- a monochrome session (`NO_COLOR=1` or `TERM=dumb`; the welcome honours both, pi's own colours do not)
-- a light terminal theme, where the welcome's dark panel must still be readable
+- a monochrome session (`NO_COLOR=1` or `TERM=dumb`; the banners honour both, pi's own colours do not)
+- a light terminal theme, where the welcome's dark panel must still be readable. The header's banner has no panel, so on a light theme the cyan end of its gradient fades. That is known and accepted; the version line and hint under it must still be readable.
 
-Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the banner without clipping anything.
+Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. On the very first launch both banners show, the welcome's window over the header's.
 
 ## How a release happens
 
@@ -83,7 +83,7 @@ The Node version bundled into releases is pinned in `build/node.json`, with the 
 
 ## Renaming the product
 
-`product.json` is the one definition. Run `npm run render` after changing it to regenerate the README and both installers. The GitHub workflows are not generated: also update the archive names in the `build-and-test.yml` matrix, the launcher name in the upgrade step of `release.yml`, and the default command in `scripts/release-notes.mjs`. The state folder needs its one-time migration as well. The welcome's banner is static art for the name "Rad Agent" (`src/extension/banner.ts`). After a rename it falls back to a one-line title on its own, until you regenerate the banner (the file header says how) and update `BANNER_FOR`.
+`product.json` is the one definition. Run `npm run render` after changing it to regenerate the README and both installers. The GitHub workflows are not generated: also update the archive names in the `build-and-test.yml` matrix, the launcher name in the upgrade step of `release.yml`, and the default command in `scripts/release-notes.mjs`. The state folder needs its one-time migration as well. The banner, which the header and the welcome both draw, is static art for the name "Rad Agent" (`src/ui/banner.ts`). After a rename both fall back to a one-line title on their own, until you regenerate the banner (the file header says how) and update `BANNER_FOR`.
 
 ## Terminal title
 
@@ -91,8 +91,10 @@ The terminal title is `Rad Agent - <folder>`, or `Rad Agent - <session name> - <
 
 ## Brand colours
 
-The brand colours live in `brand.json` at the repo root: `primary` (orc green), `accent` (neon magenta), `highlight` (cyan), `secondary` (violet), `background` (deep indigo) and `panel` (navy), taken from the Rad Orc logo, plus `text` (near-white), which is the body text colour on a panel so it stays readable on a light terminal theme. `src/brand.ts` loads them and offers `createPainter(mode)`, which paints text, backgrounds and gradients by role.
+The brand colours live in `brand.json` at the repo root: `primary` (orc green), `accent` (neon magenta), `highlight` (cyan), `secondary` (violet), `background` (deep indigo) and `panel` (navy), taken from the Rad Orc logo, plus `text` (near-white), which is the body text colour on a panel so it stays readable on a light terminal theme. `src/ui/brand.ts` loads them and offers `createPainter(mode)` (and `createPainterForTheme(theme)`, which picks the mode from pi's theme), which paints text, backgrounds and gradients by role. `src/ui/banner.ts` draws the banner with the painter.
 
 UI code never writes a hex value. It asks the painter for a role, so changing a colour is a one-line edit to `brand.json`, and a user-changeable theme can later merge an override over these defaults. The painter uses 24-bit colour when pi's theme says the terminal supports it, falls back to the nearest of 256 colours, and draws no colour at all when `NO_COLOR` is set. Nothing may be carried by colour alone.
 
-The header and the title bar use pi's active theme colours. The first-launch welcome is the one place that uses brand colours today.
+The header's banner (a gradient from `accent` at the top to `highlight` at the bottom) and the first-launch welcome use brand colours. Everything else uses pi's active theme colours: the header's version line and hint, and the title bar. The header has no panel, so its text follows the user's terminal theme.
+
+How the UI is meant to be built, and where shared UI code lives (`src/ui/`, which never imports pi), is in the repo skill `.claude/skills/rad-agent-ux/SKILL.md`.
