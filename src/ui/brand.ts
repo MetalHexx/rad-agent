@@ -38,7 +38,7 @@ export function parseBrand(value: unknown): Brand {
   return { colors: colors as BrandColors };
 }
 
-export const BRAND: Brand = parseBrand(JSON.parse(readFileSync(new URL("../brand.json", import.meta.url), "utf8")));
+export const BRAND: Brand = parseBrand(JSON.parse(readFileSync(new URL("../../brand.json", import.meta.url), "utf8")));
 
 /** How much colour the terminal gets: 24-bit, the 256-colour palette, or none at all. */
 export type ColorMode = "truecolor" | "256color" | "none";
@@ -113,4 +113,23 @@ export function createPainter(mode: ColorMode, colors: BrandColors = BRAND.color
         return `${sequence("fg", mixRgb(rgb(from), rgb(to), amount), mode)}${line}${RESET_FG}`;
       }),
   };
+}
+
+/** The part of pi's theme the painter reads. Structural, so this folder never imports pi. */
+export interface ThemeColorInfo {
+  getColorMode?: () => "truecolor" | "256color";
+}
+
+/**
+ * A painter for the terminal pi is running in: pi's own reading of its colour support (from its theme) decides
+ * between 24-bit and 256 colours, and `NO_COLOR` or `TERM=dumb` still win. A theme that throws counts as no opinion.
+ */
+export function createPainterForTheme(theme: ThemeColorInfo, env: NodeJS.ProcessEnv = process.env): Painter {
+  let preferred: "truecolor" | "256color" | undefined;
+  try {
+    preferred = theme.getColorMode?.();
+  } catch {
+    preferred = undefined;
+  }
+  return createPainter(detectColorMode(env, preferred));
 }

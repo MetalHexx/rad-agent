@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPainter } from "../../../src/brand.js";
-import { BANNER } from "../../../src/extension/banner.js";
+import { createPainter } from "../../../src/ui/brand.js";
+import { BANNER } from "../../../src/ui/banner.js";
 import { createRadAgentExtension } from "../../../src/extension/index.js";
 import {
   createWelcomeComponent,

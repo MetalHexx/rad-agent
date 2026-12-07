@@ -3,13 +3,14 @@ import {
   BRAND,
   BRAND_ROLES,
   createPainter,
+  createPainterForTheme,
   detectColorMode,
   hexToRgb,
   mixRgb,
   parseBrand,
   rgbToAnsi256,
-} from "../../src/brand.js";
-import { stripAnsi } from "./extension/fake-pi.js";
+} from "../../../src/ui/brand.js";
+import { stripAnsi } from "../extension/fake-pi.js";
 
 describe("brand.json", () => {
   it("defines every role as a #rrggbb hex", () => {
@@ -94,5 +95,28 @@ describe("createPainter", () => {
   it("takes colours as a parameter, so a user override can replace them", () => {
     const paint = createPainter("truecolor", { ...BRAND.colors, accent: "#000000" });
     expect(paint.fg("accent", "x")).toContain("38;2;0;0;0");
+  });
+});
+
+describe("createPainterForTheme", () => {
+  it("uses the colour mode pi's theme reports", () => {
+    expect(createPainterForTheme({ getColorMode: () => "truecolor" }, {}).mode).toBe("truecolor");
+    expect(createPainterForTheme({ getColorMode: () => "256color" }, { COLORTERM: "truecolor" }).mode).toBe("256color");
+  });
+
+  it("falls back to the environment when the theme has no opinion, or throws", () => {
+    expect(createPainterForTheme({}, { COLORTERM: "truecolor" }).mode).toBe("truecolor");
+    expect(createPainterForTheme({}, {}).mode).toBe("256color");
+    const throwing = {
+      getColorMode: () => {
+        throw new Error("stale");
+      },
+    };
+    expect(createPainterForTheme(throwing, { COLORTERM: "24bit" }).mode).toBe("truecolor");
+  });
+
+  it("draws no colour when NO_COLOR is set, whatever the theme says", () => {
+    expect(createPainterForTheme({ getColorMode: () => "truecolor" }, { NO_COLOR: "1" }).mode).toBe("none");
+    expect(createPainterForTheme({ getColorMode: () => "truecolor" }, { TERM: "dumb" }).mode).toBe("none");
   });
 });

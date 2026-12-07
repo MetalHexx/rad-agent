@@ -71,6 +71,13 @@ describe("host boundary", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("keeps src/ui free of pi altogether, even type-only, so it works with any theme", () => {
+    const offenders = tsFiles(join(srcDir, "ui"))
+      .filter((file) => readFileSync(file, "utf8").includes("@earendil-works/"))
+      .map((file) => relative(srcDir, file));
+    expect(offenders).toEqual([]);
+  });
+
   it("never imports undici statically, so the launch path does not pay to load it", () => {
     const staticImport = /(?:^|\n)\s*(?:import|export)(?!\s+type\b)[^;]*?from\s+["']undici["']|(?:^|\n)\s*import\s+["']undici["']/;
     const offenders = tsFiles(srcDir)

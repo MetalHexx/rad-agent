@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createPainter, detectColorMode, type Painter } from "../brand.js";
 import type { Product } from "../product.js";
-import { BANNER, BANNER_FOR, BANNER_WIDTH } from "./banner.js";
+import { BANNER_WIDTH, bannerFits, renderBanner } from "../ui/banner.js";
+import { createPainterForTheme, type Painter } from "../ui/brand.js";
 import { wrap } from "./text.js";
 
 interface WelcomeComponent {
@@ -83,10 +83,7 @@ function buildLines(product: Product, paint: Painter, boxWidth: number, withBann
   blank();
   if (withBanner) {
     const left = Math.floor((textWidth - BANNER_WIDTH) / 2);
-    const lines = BANNER.map((line) => line.padEnd(BANNER_WIDTH));
-    paint.gradient(lines, "accent", "highlight").forEach((text, i) => {
-      rows.push({ text: `${" ".repeat(left)}${text}`, length: left + lines[i]!.length });
-    });
+    for (const text of renderBanner(paint, left)) rows.push({ text, length: left + BANNER_WIDTH });
   } else {
     add(product.name, (text) => paint.bold(paint.fg("accent", text)));
   }
@@ -152,8 +149,7 @@ export function createWelcomeComponent(
       if (boxWidth < 12) return [`${product.name}`.slice(0, boxWidth), "Press any key".slice(0, boxWidth)];
 
       const rows = surroundings.rows?.();
-      const bannerFits = product.name === BANNER_FOR && boxWidth - 2 - PADDING * 2 >= BANNER_WIDTH;
-      if (bannerFits) {
+      if (bannerFits(product.name, boxWidth - 2 - PADDING * 2)) {
         const full = buildLines(product, paint, boxWidth, true);
         // Leave a row above and below. A terminal too short for the banner gets the one-line title.
         if (rows === undefined || full.length + 2 <= rows) return full;
@@ -193,7 +189,7 @@ export function registerWelcome(pi: ExtensionAPI, opts: WelcomeOptions): void {
       ctx.ui
         .custom<void>(
           (tui, theme, _keybindings, done) => {
-            const paint = createPainter(detectColorMode(process.env, safeColorMode(theme)));
+            const paint = createPainterForTheme(theme);
             return createWelcomeComponent(opts.product, paint, () => done(), {
               rows: () => {
                 try {
@@ -214,13 +210,4 @@ export function registerWelcome(pi: ExtensionAPI, opts: WelcomeOptions): void {
         .catch(() => {});
     } catch {}
   });
-}
-
-/** pi's own reading of the terminal's colour support, when its theme offers one. */
-function safeColorMode(theme: { getColorMode?: () => "truecolor" | "256color" }): "truecolor" | "256color" | undefined {
-  try {
-    return theme.getColorMode?.();
-  } catch {
-    return undefined;
-  }
 }
