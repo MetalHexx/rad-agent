@@ -27,4 +27,4 @@ Node `.mjs` scripts for packaging, generated files and the bump automation, with
 
 ## Tests
 
-`test/unit/{bump-plan,pi-bump,tools,release-files,release-notes,render,dev-launcher}.test.ts`. Packaging itself is proved by building and testing the result: `npm run package -- --targets host`, extract it, then `RAD_AGENT_BUILD_DIR=<dir> npm run test:integration`.
+`test/unit/{bump-plan,pi-bump,tools,release-files,release-notes,render,pinned-download,dev-launcher}.test.ts`. Packaging itself is proved by building and testing the result: `npm run package -- --targets host`, extract it, then `RAD_AGENT_BUILD_DIR=<dir> npm run test:integration`.

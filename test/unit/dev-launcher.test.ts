@@ -180,6 +180,31 @@ describe("the app's environment", () => {
   });
 });
 
+describe("first-time setup, remembered", () => {
+  it("is first with no record or when forced, a refresh when the lockfile moved, and nothing otherwise", () => {
+    expect(prepare.setupAction(undefined, "a")).toBe("first");
+    expect(prepare.setupAction({ lock: "a" }, "a", true)).toBe("first");
+    expect(prepare.setupAction({ lock: "a" }, "b")).toBe("refresh");
+    expect(prepare.setupAction({ lock: "a" }, "a")).toBe("none");
+  });
+
+  it("reads back what was written, and a missing or broken record is no record", () => {
+    expect(prepare.readSetup(scratch)).toBeUndefined();
+    prepare.writeSetup(scratch, { lock: "abc" });
+    expect(prepare.readSetup(scratch)).toEqual({ lock: "abc" });
+    writeFileSync(join(scratch, ".cache", "dev-setup.json"), "{nope");
+    expect(prepare.readSetup(scratch)).toBeUndefined();
+  });
+
+  it("hashes the lockfile, so any change to it shows", () => {
+    writeFileSync(join(scratch, "package-lock.json"), "one");
+    const one = prepare.lockHash(scratch);
+    expect(one).toMatch(/^[0-9a-f]{16}$/);
+    writeFileSync(join(scratch, "package-lock.json"), "two");
+    expect(prepare.lockHash(scratch)).not.toBe(one);
+  });
+});
+
 describe("node version", () => {
   it.each([
     ["v22.19.0", "22.19.0", true],

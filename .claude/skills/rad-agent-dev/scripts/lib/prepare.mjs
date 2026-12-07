@@ -133,6 +133,12 @@ export function lockHash(root) {
   return createHash("sha256").update(readFileSync(join(root, "package-lock.json"))).digest("hex").slice(0, 16);
 }
 
+/** What setup must do: `first` with no record (or when forced), `refresh` when the lockfile moved since, else `none`. */
+export function setupAction(record, lock, force = false) {
+  if (!record || force) return "first";
+  return record.lock === lock ? "none" : "refresh";
+}
+
 export function readSetup(root) {
   try {
     return readJson(SETUP_FILE(root));

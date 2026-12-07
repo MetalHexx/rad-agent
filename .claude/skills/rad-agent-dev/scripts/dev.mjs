@@ -25,6 +25,7 @@ import {
   pruneRuns,
   readSetup,
   seedRun,
+  setupAction,
   writeSetup,
 } from "./lib/prepare.mjs";
 import { listText, loadScenarios } from "./lib/scenarios.mjs";
@@ -62,10 +63,9 @@ async function prepare({ force = false, noteSetup }) {
   const notes = [];
   const started = Date.now();
   const lock = lockHash(root);
-  const record = readSetup(root);
-  const first = !record || force;
+  const action = setupAction(readSetup(root), lock, force);
   // A lockfile that moved since the record was made means node_modules may be stale.
-  if (ensureDependencies(root, force || (record !== undefined && record.lock !== lock))) notes.push("installed dependencies");
+  if (ensureDependencies(root, force || action === "refresh")) notes.push("installed dependencies");
 
   const build = buildIfStale(root);
   const { currentTarget } = await importDist("layout.js");
@@ -87,11 +87,12 @@ async function prepare({ force = false, noteSetup }) {
   if (tools) toolsNote = tools.versions;
 
   const plan = windowPlan({ ...windowInputs(), runDir: "" });
-  if (first) {
+  if (action !== "none") {
     writeSetup(root, { lock, target: target ?? null, window: plan?.id ?? null, at: new Date().toISOString() });
     notes.push(plan ? `terminal: ${plan.label}` : "no terminal found");
     const seconds = Math.round((Date.now() - started) / 1000);
-    noteSetup?.(`first-time setup done in ${seconds}s (${notes.join(", ")}); later runs skip it`);
+    const what = action === "first" ? "first-time setup" : "setup refreshed (the lockfile changed)";
+    noteSetup?.(`${what} done in ${seconds}s (${notes.join(", ")}); later runs skip it`);
   }
   return { build, tools, toolsNote };
 }
