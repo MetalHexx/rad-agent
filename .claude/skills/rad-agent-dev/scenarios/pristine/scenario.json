@@ -1,0 +1,10 @@
+{
+  "title": "A first-time user: fresh install, nothing signed in, no history",
+  "use": "the change is about the first minute, the header, the welcome, the update notice or anything that looks the same for every user",
+  "look": [
+    "First launch: the welcome window over the header banner. One key dismisses it; the header alone is left.",
+    "A window narrower than 66 columns: the one-line title instead of the banner.",
+    "Colour: re-run with NO_COLOR=1 (set it in the terminal before running the exec command) and read the screen with no colour."
+  ],
+  "env": {}
+}

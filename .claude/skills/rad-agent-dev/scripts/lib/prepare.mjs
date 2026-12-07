@@ -1,0 +1,236 @@
+/**
+ * Everything the launcher does before a window opens: check the toolchain, rebuild only when the sources changed, fetch the
+ * pinned `rg` and `fd` once, lay out a fresh run folder, and work out the environment the app runs in.
+ */
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { extractArchive, fetchPinned } from "../../../../../scripts/lib/pinned-download.mjs";
+import { TOOL_IDS, parseToolsPin, toolArchiveName, toolBinaryName, toolDownloadUrl } from "../../../../../scripts/lib/tools.mjs";
+
+const SOURCE_FILES = ["product.json", "brand.json", "tsconfig.json", "tsconfig.build.json"];
+const STAMP = join("dist", ".dev-stamp");
+const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+
+/** `a.b.c` as three numbers; a version with a pre-release or build suffix is read up to the suffix. */
+const parts = (version) => version.split(/[-+]/)[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+
+/** True when `version` (like `22.19.0`, with or without a leading `v`) is at least `floor`. */
+export function meetsNode(version, floor) {
+  const have = parts(version.replace(/^v/, ""));
+  const need = parts(floor);
+  for (let i = 0; i < 3; i++) {
+    if ((have[i] ?? 0) !== (need[i] ?? 0)) return (have[i] ?? 0) > (need[i] ?? 0);
+  }
+  return true;
+}
+
+/** The Node floor from `package.json`'s `engines.node` (`>=22.19.0`). */
+export const nodeFloor = (root) => (readJson(join(root, "package.json")).engines?.node ?? ">=22.19.0").replace(/^[^\d]*/, "");
+
+// --- the build ---------------------------------------------------------------------------------------------------
+
+function newestTime(dir, extension) {
+  let newest = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) newest = Math.max(newest, newestTime(full, extension));
+    else if (entry.name.endsWith(extension)) newest = Math.max(newest, statSync(full).mtimeMs);
+  }
+  return newest;
+}
+
+/** True when `dist/` is missing, or something it is built from changed after the last build this launcher made. */
+export function isBuildStale(root) {
+  const stamp = join(root, STAMP);
+  if (!existsSync(stamp) || !existsSync(join(root, "dist", "cli.js"))) return true;
+  let newest = newestTime(join(root, "src"), ".ts");
+  for (const file of SOURCE_FILES) if (existsSync(join(root, file))) newest = Math.max(newest, statSync(join(root, file)).mtimeMs);
+  return newest > statSync(stamp).mtimeMs;
+}
+
+/** Runs a command to completion without printing; on failure throws with the first `lines` lines it said. */
+function runQuiet(command, args, options, what, lines = 15) {
+  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  if (result.error || result.status !== 0) {
+    const said = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().split("\n").slice(0, lines).join("\n");
+    throw new Error(`${what} failed${result.error ? `: ${result.error.message}` : ""}${said ? `\n${said}` : ""}`);
+  }
+}
+
+/** Installs dependencies when `node_modules` is missing, or when `force` says the lockfile moved. Returns true when it did. */
+export function ensureDependencies(root, force = false) {
+  if (!force && existsSync(join(root, "node_modules", "typescript"))) return false;
+  const args = ["ci", "--no-audit", "--no-fund"];
+  if (process.platform === "win32") runQuiet(`npm.cmd ${args.join(" ")}`, [], { cwd: root, shell: true }, "npm ci");
+  else runQuiet("npm", args, { cwd: root }, "npm ci");
+  return true;
+}
+
+/** Compiles with the repo's own TypeScript when the sources changed. Returns `{ rebuilt, seconds }`; throws on a compile error. */
+export function buildIfStale(root) {
+  if (!isBuildStale(root)) return { rebuilt: false, seconds: 0 };
+  const started = Date.now();
+  runQuiet(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "-p", "tsconfig.build.json"], { cwd: root }, "tsc");
+  writeFileSync(join(root, STAMP), `${new Date().toISOString()}\n`);
+  return { rebuilt: true, seconds: Math.round((Date.now() - started) / 1000) };
+}
+
+// --- rg and fd ---------------------------------------------------------------------------------------------------
+
+/** The folder holding this pin's `rg` and `fd`, named for their versions so a moved pin gets a fresh one. */
+export function toolsFolder(root, target, pins) {
+  const key = TOOL_IDS.map((tool) => `${tool}-${pins[tool].version}`).join("_");
+  return join(root, ".cache", "dev-tools", target, key);
+}
+
+/**
+ * Makes sure the pinned `rg` and `fd` are unpacked in one folder and returns it. Archives come from the same cache and
+ * checksum check as the packager, so a release build and a dev run use the same bytes. Does nothing when already done.
+ */
+export async function ensureTools({ root, target, log }) {
+  const pins = parseToolsPin(readJson(join(root, "build", "tools.json")));
+  const folder = toolsFolder(root, target, pins);
+  const binaries = TOOL_IDS.map((tool) => toolBinaryName(tool, target));
+  if (binaries.every((name) => existsSync(join(folder, name)))) return { folder, versions: describeTools(pins) };
+
+  const building = `${folder}.partial`;
+  rmSync(building, { recursive: true, force: true });
+  mkdirSync(building, { recursive: true });
+  for (const tool of TOOL_IDS) {
+    const pin = pins[tool];
+    const file = toolArchiveName(tool, pin.version, target);
+    const archive = await fetchPinned({
+      url: toolDownloadUrl(tool, pin.version, file),
+      file,
+      expected: pin.sha256[file],
+      cacheDir: join(root, ".cache", "tools"),
+      pinFile: "build/tools.json",
+      log,
+    });
+    const work = join(building, `.${tool}-extract`);
+    const unpacked = extractArchive(archive, work);
+    const binary = toolBinaryName(tool, target);
+    if (!existsSync(join(unpacked, binary))) throw new Error(`${file} has no ${binary}`);
+    copyFileSync(join(unpacked, binary), join(building, binary));
+    if (!target.startsWith("windows-")) chmodSync(join(building, binary), 0o755);
+    rmSync(work, { recursive: true, force: true });
+  }
+  rmSync(folder, { recursive: true, force: true });
+  renameSync(building, folder);
+  return { folder, versions: describeTools(pins) };
+}
+
+const describeTools = (pins) => TOOL_IDS.map((tool) => `${tool} ${pins[tool].version}`).join(", ");
+
+// --- first-time setup, remembered --------------------------------------------------------------------------------
+
+const SETUP_FILE = (root) => join(root, ".cache", "dev-setup.json");
+
+/** A short hash of the lockfile. The setup record holds it, so a lockfile that moved since is noticed and `npm ci` runs again. */
+export function lockHash(root) {
+  return createHash("sha256").update(readFileSync(join(root, "package-lock.json"))).digest("hex").slice(0, 16);
+}
+
+export function readSetup(root) {
+  try {
+    return readJson(SETUP_FILE(root));
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeSetup(root, record) {
+  mkdirSync(join(root, ".cache"), { recursive: true });
+  writeFileSync(SETUP_FILE(root), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+// --- the environment the app runs in -----------------------------------------------------------------------------
+
+/**
+ * Variables a dev run must not inherit: pi's own levers (`PI_*`) and provider credentials, so a key in the developer's
+ * shell cannot sign the app in and spoil a pristine run. Same rule as `test/support/sandbox.ts`; `GITHUB_TOKEN` and
+ * `GH_TOKEN` stay because git and `gh` still need them.
+ */
+export function isScrubbed(name) {
+  const key = name.toUpperCase();
+  if (key === "GITHUB_TOKEN" || key === "GH_TOKEN") return false;
+  return (
+    key.startsWith("PI_") ||
+    key.endsWith("_API_KEY") ||
+    key.endsWith("_TOKEN") ||
+    key.includes("_ACCESS_KEY") ||
+    key.startsWith("AWS_") ||
+    key.startsWith("GOOGLE_") ||
+    key.startsWith("AZURE_")
+  );
+}
+
+/** Sets `name`, first removing every spelling of it (`Path` and `PATH` are one variable on Windows). */
+function setVar(env, name, value) {
+  for (const key of Object.keys(env)) if (key.toUpperCase() === name.toUpperCase()) delete env[key];
+  env[name] = value;
+}
+
+/**
+ * The app's environment: `base` minus the scrubbed variables, then `set` (the run's own variables, the scenario's last),
+ * then `pathAppend` added after the PATH entries already there, so a copy of `rg` the user has still wins. `HOME` is left
+ * alone so git keeps working. Pure: it reads nothing but its arguments.
+ */
+export function buildChildEnv(base, { set = {}, pathAppend = [] }, platform = process.platform) {
+  const env = {};
+  for (const [key, value] of Object.entries(base)) if (value !== undefined && !isScrubbed(key)) env[key] = value;
+  for (const [key, value] of Object.entries(set)) setVar(env, key, value);
+  if (pathAppend.length > 0) {
+    const win = platform === "win32";
+    const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+    const entries = (env[pathKey] ?? "").split(win ? ";" : ":").filter(Boolean);
+    const seen = new Set(entries.map((entry) => (win ? entry.toLowerCase() : entry)));
+    for (const add of pathAppend) {
+      if (seen.has(win ? add.toLowerCase() : add)) continue;
+      entries.push(add);
+      seen.add(win ? add.toLowerCase() : add);
+    }
+    setVar(env, pathKey, entries.join(win ? ";" : ":"));
+  }
+  return env;
+}
+
+// --- run folders -------------------------------------------------------------------------------------------------
+
+/** `<base>/<scenario>-<UTC time to the millisecond>` with empty `state/` and `workspace/` inside. */
+export function createRunFolder(base, scenario, now = new Date()) {
+  const iso = now.toISOString();
+  const stamp = `${iso.slice(0, 19).replace(/[-:]/g, "").replace("T", "-")}${iso.slice(20, 23)}`;
+  const dir = join(base, `${scenario}-${stamp}`);
+  mkdirSync(join(dir, "state"), { recursive: true });
+  mkdirSync(join(dir, "workspace"), { recursive: true });
+  return { dir, state: join(dir, "state"), workspace: join(dir, "workspace") };
+}
+
+/** Copies the scenario's `seed/` into the state folder and its `workspace/` into the folder the app starts in. */
+export function seedRun(scenarioDir, run) {
+  for (const [from, to] of [["seed", run.state], ["workspace", run.workspace]]) {
+    if (existsSync(join(scenarioDir, from))) cpSync(join(scenarioDir, from), to, { recursive: true });
+  }
+}
+
+/** Deletes all but the newest `keep` run folders under `base`. Best effort: a folder an open window holds is left alone. */
+export function pruneRuns(base, keep = 5) {
+  if (!existsSync(base)) return [];
+  const runs = readdirSync(base, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({ dir: join(base, entry.name), time: statSync(join(base, entry.name)).mtimeMs }))
+    .sort((a, b) => b.time - a.time);
+  const removed = [];
+  for (const old of runs.slice(keep)) {
+    try {
+      rmSync(old.dir, { recursive: true, force: true });
+      removed.push(old.dir);
+    } catch {
+      // still in use; the next run tries again
+    }
+  }
+  return removed;
+}

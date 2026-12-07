@@ -1,0 +1,53 @@
+/**
+ * Scenarios: the starting environments the dev launcher can open. Each is a folder under `scenarios/` holding a
+ * `scenario.json`, plus an optional `seed/` (copied into the state folder) and `workspace/` (copied into the folder the
+ * app starts in).
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const NAME = /^[a-z0-9][a-z0-9-]*$/;
+const KEYS = new Set(["title", "use", "look", "env"]);
+
+/** Checks one scenario's JSON and returns it with defaults filled in. Throws a message naming the first problem. */
+export function parseScenario(name, value) {
+  const where = `scenario "${name}"`;
+  if (!NAME.test(name)) throw new Error(`${where}: the folder name must be lowercase letters, digits and dashes`);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${where}: scenario.json must be an object`);
+  for (const key of Object.keys(value)) if (!KEYS.has(key)) throw new Error(`${where}: unknown key "${key}"`);
+  for (const key of ["title", "use"]) {
+    if (typeof value[key] !== "string" || value[key].trim() === "") throw new Error(`${where}: "${key}" must be a non-empty string`);
+  }
+  const look = value.look ?? [];
+  if (!Array.isArray(look) || look.some((line) => typeof line !== "string")) throw new Error(`${where}: "look" must be a list of strings`);
+  const env = value.env ?? {};
+  if (typeof env !== "object" || env === null || Array.isArray(env) || Object.values(env).some((v) => typeof v !== "string")) {
+    throw new Error(`${where}: "env" must map names to strings`);
+  }
+  return { name, title: value.title.trim(), use: value.use.trim(), look, env };
+}
+
+/** Every scenario under `dir`, sorted by name. A folder without a `scenario.json` is skipped; a broken one throws. */
+export function loadScenarios(dir) {
+  if (!existsSync(dir)) return [];
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const file = join(dir, entry.name, "scenario.json");
+    if (!existsSync(file)) continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(readFileSync(file, "utf8"));
+    } catch (error) {
+      throw new Error(`scenario "${entry.name}": scenario.json is not valid JSON (${error.message})`);
+    }
+    found.push(parseScenario(entry.name, parsed));
+  }
+  return found.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** What `list` prints: one line per scenario, saying what it is and when to pick it. */
+export function listText(scenarios) {
+  if (scenarios.length === 0) return "no scenarios; add scenarios/<name>/scenario.json";
+  return scenarios.map((s) => `${s.name}: ${s.title}. Use when ${s.use}`).join("\n");
+}
