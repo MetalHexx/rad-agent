@@ -28,10 +28,10 @@ Repeat this whenever the built-in extension changes. Check that the header (its 
 - Windows Terminal
 - the classic Windows PowerShell console
 - a high-contrast theme
-- a monochrome session (`NO_COLOR=1` or `TERM=dumb`; the banners honour both, pi's own colours do not)
-- a light terminal theme, where the welcome's dark panel must still be readable. The header's banner has no panel, so on a light theme the cyan end of its gradient fades. That is known and accepted; the grey versions line and the hint under it must still be readable.
+- a monochrome session (`NO_COLOR=1` or `TERM=dumb`; the welcome and the header honour both, drawing no colour at all, though pi's own screens do not)
+- a light terminal theme, where the welcome's dark panel must still be readable. The header's banner has no panel, so on a light theme the cyan end of its gradient fades. That is known and accepted; the grey versions line and the hint under it must still be readable. They use pi's `muted` and `dim` greys, which are faint on a light terminal when pi has fallen back to its dark theme (it does that when the terminal does not report its background), so look closely there.
 
-Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. On the very first launch both banners show, the welcome's window over the header's.
+Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. On the very first launch, in a terminal big enough for both, both banners show, the welcome's window over the header's. The window is centred, so it covers the header's lower rows (the versions and the hint) while it is up; that is expected.
 
 ## How a release happens
 

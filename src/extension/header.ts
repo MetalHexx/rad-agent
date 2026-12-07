@@ -26,25 +26,28 @@ export const HEADER_HINT = "Type /login to sign in.";
 /**
  * Builds the startup header. With room for it, the banner in the brand's colours sits above a grey line of versions
  * and the hint; in a narrower terminal (or under another product name) it is the one-line title, as before. The text
- * uses pi's theme, so it follows the user's terminal theme; only the banner uses brand colours. Plain text is
- * truncated to the width before styling.
+ * uses pi's theme colours, so it follows pi's theme; only the banner uses brand colours. With no colour support
+ * (`NO_COLOR`, `TERM=dumb`) nothing is coloured, pi's own colours included, which pi would otherwise still draw.
+ * Plain text is truncated to the width before styling.
  */
 export function createHeaderComponent(opts: HeaderOptions, theme: HeaderTheme): HeaderComponent {
   const title = `${opts.product.name}  v${opts.version}  (pi ${opts.piVersion})`;
   // Under the art the name is already spelled out, so the line carries only the versions.
   const versions = `v${opts.version}  (pi ${opts.piVersion})`;
   const hint = HEADER_HINT;
-  // The banner's paint depends only on the terminal's colour support, so it is worked out once.
-  const banner = renderBanner(createPainterForTheme(theme));
+  // The terminal's colour support does not change while the header is up, so the paint is worked out once.
+  const paint = createPainterForTheme(theme);
+  const banner = renderBanner(paint);
+  const fg = (color: string, text: string): string => (paint.mode === "none" ? text : theme.fg(color, text));
   return {
     render(width) {
       const w = Math.max(0, width);
       if (bannerFits(opts.product.name, w)) {
         // The versions are pi's grey, not a brand colour: with no panel behind them, a brand "text" colour would
         // vanish on a light terminal theme, and grey is how pi itself shows secondary text.
-        return ["", ...banner, theme.fg("muted", truncate(versions, w)), theme.fg("dim", truncate(hint, w))];
+        return ["", ...banner, fg("muted", truncate(versions, w)), fg("dim", truncate(hint, w))];
       }
-      return ["", theme.bold(theme.fg("accent", truncate(title, w))), theme.fg("dim", truncate(hint, w))];
+      return ["", theme.bold(fg("accent", truncate(title, w))), fg("dim", truncate(hint, w))];
     },
     invalidate() {},
   };

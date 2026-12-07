@@ -18,27 +18,32 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
    `brand.json`; names live in `product.json`. Use brand colours for identity moments (banner, welcome frame) and
    pi's theme for everything else, so the user's own theme still rules their screen.
 4. **Never meaning by colour alone.** It must read with `NO_COLOR=1`, `TERM=dumb`, a high-contrast theme and a
-   screen reader. Bold survives monochrome; colour does not.
+   screen reader. Bold survives monochrome; colour does not. With no colour support, draw none: pi's own theme
+   colours ignore `NO_COLOR`, so code that uses them checks the painter's mode first (the header does).
 5. **Fit every width, and fall back instead of clipping.** Every rendered line is at most `width` columns.
-   Too narrow or too short for the art means the one-line title, never a cut-off picture.
-6. **Light and dark both work.** Text with no panel behind it uses the terminal's own colour, not a brand
-   "text" colour. Where a brand colour fades on a light theme (the banner's cyan end), say so in the docs.
+   A terminal too narrow for the art (the header, the welcome) or too short for it (the welcome, which also
+   checks rows) gets the one-line title, never a cut-off picture.
+6. **Light and dark both work.** Text with no panel behind it uses pi's theme colours (grey, bold), not a
+   brand "text" colour. Pi's themes are chosen by pi, so very faint greys can still be faint on a light terminal. Where a brand colour fades on a light theme (the banner's cyan end), say so in the docs.
    `theme.appearance` is `"dark"` or `"light"` when you need to decide.
-7. **Never block.** One key dismisses anything modal. Typing always works. Mark once-only things (the welcome) when
-   first drawn, not when scheduled.
+7. **Never block.** Nothing waits on the user to start. One key dismisses anything modal (the welcome takes that
+   first key, and typing goes to the editor from the next one). Mark once-only things (the welcome) when first
+   drawn, not when scheduled.
 8. **The name stays available as text.** Art is not searchable and screen readers skip it, so the product name
    also appears as plain text somewhere on screen (the terminal title, the one-line fallback, the welcome's first
-   sentence). Under the art itself, repeating it is not needed.
+   sentence). Under the art itself, repeating it is not needed. Known gap: in a wide terminal after the first
+   launch, the art is the only mention of the name on screen, and a screen reader reads it as punctuation.
 
 ## Where things live
 
 - `src/ui/`: only what pi lacks (the brand painter, the banner). **Imports nothing from pi, not even types**
   (`test/unit/host-boundary.test.ts` enforces it), so it works with any theme.
-- `src/extension/`: wiring. Each piece is a pure `create…Component(deps)` plus a thin `register…(pi, opts)`, so it
-  can be tested without pi.
+- `src/extension/`: wiring. A screen that draws something is a pure `create…Component(deps)` plus a thin
+  `register…(pi, opts)`, so it can be tested without pi.
 - **Extract on the second user.** Code used by one screen stays in that screen. No component kit for one caller.
-- pi-tui is parked: our extension is handed to pi as an inline factory, so importing pi-tui directly would probably
-  load a second copy (pi warns this duplicates classes), and the boundary test forbids it. Test before changing that.
+- pi-tui is parked: our extension is handed to pi as an inline factory, so importing pi-tui directly might
+  load a second copy (pi's packages doc warns that a physical copy of a host-provided package can duplicate classes;
+  whether an inline factory hits that is untested), and the boundary test forbids it. Test before changing that.
 
 ## Before calling it done
 
