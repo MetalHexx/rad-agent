@@ -29,7 +29,7 @@ Repeat this whenever the built-in extension changes. Check that the header (its 
 - the classic Windows PowerShell console
 - a high-contrast theme
 - a monochrome session (`NO_COLOR=1` or `TERM=dumb`; the banners honour both, pi's own colours do not)
-- a light terminal theme, where the welcome's dark panel must still be readable. The header's banner has no panel, so on a light theme the cyan end of its gradient fades. That is known and accepted; the version line and hint under it must still be readable.
+- a light terminal theme, where the welcome's dark panel must still be readable. The header's banner has no panel, so on a light theme the cyan end of its gradient fades. That is known and accepted; the grey versions line and the hint under it must still be readable.
 
 Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. On the very first launch both banners show, the welcome's window over the header's.
 
@@ -95,6 +95,6 @@ The brand colours live in `brand.json` at the repo root: `primary` (orc green), 
 
 UI code never writes a hex value. It asks the painter for a role, so changing a colour is a one-line edit to `brand.json`, and a user-changeable theme can later merge an override over these defaults. The painter uses 24-bit colour when pi's theme says the terminal supports it, falls back to the nearest of 256 colours, and draws no colour at all when `NO_COLOR` is set. Nothing may be carried by colour alone.
 
-The header's banner (a gradient from `accent` at the top to `highlight` at the bottom) and the first-launch welcome use brand colours. Everything else uses pi's active theme colours: the header's version line and hint, and the title bar. The header has no panel, so its text follows the user's terminal theme.
+The header's banner (a gradient from `accent` at the top to `highlight` at the bottom) and the first-launch welcome use brand colours. Everything else uses pi's active theme colours: the header's grey versions line (`v0.1.0  (pi 1.8.0)`, without the name, which the art already spells) and hint, and the title bar. The header has no panel, so its text follows the user's terminal theme.
 
 How the UI is meant to be built, and where shared UI code lives (`src/ui/`, which never imports pi), is in the repo skill `.claude/skills/rad-agent-ux/SKILL.md`.

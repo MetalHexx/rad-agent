@@ -6,6 +6,8 @@ import { BANNER, BANNER_WIDTH } from "../../../src/ui/banner.js";
 import { createFakePi, fakeTheme, fakeThemeWithColour, stripAnsi } from "./fake-pi.js";
 
 const TITLE = `${PRODUCT.name}  v0.1.0  (pi 1.8.0)`;
+/** The line under the banner: the name is already in the art, so it carries only the versions. */
+const VERSIONS = "v0.1.0  (pi 1.8.0)";
 
 function install(mode: "tui" | "rpc" | "print") {
   const fake = createFakePi({ mode });
@@ -43,30 +45,31 @@ describe("header", () => {
       invalidate(): void;
     };
     const component = factory({}, fakeTheme);
-    expect(component.render(100).map(stripAnsi)).toContain(TITLE);
+    expect(component.render(100).map(stripAnsi)).toContain(VERSIONS);
+    expect(component.render(60).map(stripAnsi)).toContain(TITLE);
     expect(() => component.invalidate()).not.toThrow();
   });
 });
 
 describe("header: the banner", () => {
-  it("shows the banner, then the name, versions and a /login hint, when there is room", () => {
+  it("shows the banner, then the versions and a /login hint, when there is room", () => {
     const lines = createHeaderComponent(OPTIONS, fakeThemeWithColour("truecolor")).render(100).map(stripAnsi);
     expect(lines).toHaveLength(1 + BANNER.length + 2);
     expect(lines[0]).toBe("");
     expect(lines.slice(1, 1 + BANNER.length)).toEqual(BANNER.map((row) => row.padEnd(BANNER_WIDTH)));
-    // The art is not searchable text, so the words stay beneath it.
-    expect(lines[1 + BANNER.length]).toBe(TITLE);
+    // The name is in the art, so the line under it is only the versions.
+    expect(lines[1 + BANNER.length]).toBe(VERSIONS);
     expect(lines.at(-1)).toBe(HEADER_HINT);
   });
 
-  it("paints the banner in the brand colours, top accent to bottom highlight, and the words in pi's theme", () => {
+  it("paints the banner in the brand colours, top accent to bottom highlight, and the versions in pi's grey", () => {
     const lines = createHeaderComponent(OPTIONS, fakeThemeWithColour("truecolor")).render(100);
     expect(lines[1]).toContain("38;2;230;63;240");
     expect(lines[BANNER.length]).toContain("38;2;46;230;255");
-    // The version line is bold in the terminal's own colour. A brand colour would vanish on a light theme.
-    const title = lines[1 + BANNER.length]!;
-    expect(title).toBe(fakeTheme.bold(TITLE));
-    expect(title).not.toMatch(/\u001b\[[34]8;/);
+    // The versions are pi's own grey ("muted"), not a brand colour, which would vanish on a light theme.
+    const versions = lines[1 + BANNER.length]!;
+    expect(versions).toBe(fakeTheme.fg("muted", VERSIONS));
+    expect(versions).not.toMatch(/\u001b\[[34]8;/);
   });
 
   it("uses 256 colours when pi's theme says that is all the terminal has", () => {

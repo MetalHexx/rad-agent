@@ -26,8 +26,9 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
    `theme.appearance` is `"dark"` or `"light"` when you need to decide.
 7. **Never block.** One key dismisses anything modal. Typing always works. Mark once-only things (the welcome) when
    first drawn, not when scheduled.
-8. **Words stay as text.** Art is not searchable and screen readers skip it, so the product name and version
-   always appear as plain text next to it.
+8. **The name stays available as text.** Art is not searchable and screen readers skip it, so the product name
+   also appears as plain text somewhere on screen (the terminal title, the one-line fallback, the welcome's first
+   sentence). Under the art itself, repeating it is not needed.
 
 ## Where things live
 
