@@ -12,7 +12,7 @@ Node `.mjs` scripts for packaging, generated files and the bump automation, with
 ## Rules
 
 - Node's own modules only; no dependencies, no shell scripts, no bash-only syntax. These run on Windows, macOS and Linux.
-- Entry scripts fail with one line (`<script>: <message>`) and a non-zero exit. `lib/` functions throw and never exit.
+- Entry scripts print a short message and exit non-zero; `lib/` functions throw and never exit.
 - Keep helpers pure: network and registry data arrive as parameters so unit tests run offline. Never import `dist/` statically; import it dynamically so tests run on a clean checkout.
 - A `lib/*.mjs` that TypeScript tests import gets a `.d.mts` beside it. One that only other scripts import does not.
 - Every downloaded archive is checked against its pinned SHA-256 before use. Pins change only through the bump scripts (`docs/maintaining.md`).

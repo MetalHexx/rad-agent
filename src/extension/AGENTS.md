@@ -4,7 +4,7 @@ The built-in pi extension every build ships: the startup header, the terminal ti
 
 ## Owns
 
-- `index.ts` registers the three pieces; `header.ts`, `title.ts` and `welcome.ts` each pair a pure `create…Component(deps)` with a thin `register…(pi, opts)`.
+- `index.ts` registers the three pieces. `header.ts` and `welcome.ts` each pair a pure `create…Component(deps)` with a thin `register…(pi, opts)`; `title.ts` has `formatTitle` and `registerTitle`.
 - `text.ts`: ASCII-only `truncate` and `wrap`, so a string's length is its width in terminal columns.
 - The welcome's once-only marker, `<state>/builtin/welcome.json`.
 

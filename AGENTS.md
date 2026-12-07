@@ -23,7 +23,7 @@ the skills. Read a module's `AGENTS.md` before editing it.
 - The product name, command and state folder come from `product.json`, colours from `brand.json`. Never hard-code them.
 - Pins belong to the bump automation: do not hand-edit `package-lock.json`, `build/tools.json` or `build/node.json` outside the flows in `docs/maintaining.md`. pi stays exact-pinned; keep runtime dependencies few.
 - GitHub Actions are pinned by commit SHA with the version in a comment. The required check names are load-bearing (`pi-bump.yml` verifies them).
-- Works on Windows, macOS and Linux: `node:path`, no shell-only scripts, LF line endings.
+- Works on Windows, macOS and Linux: `node:path`, no shell-only scripts, LF line endings (`.cmd` files are CRLF).
 - No telemetry. A new automatic network request needs the README's privacy paragraph updated. No secrets in the repo. Scratch files go in a temp folder.
 
 ## Modules

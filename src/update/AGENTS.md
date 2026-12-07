@@ -19,7 +19,7 @@ The launch-time "newer release" notice and `rad-agent update [version]`, which s
 
 ## Pitfalls
 
-- A forced reinstall of the running version renames its folder aside; `src/host/run.ts` loads pi first for that reason.
+- A forced reinstall of the running version renames its folder aside, so when pi runs after the update (`update --all`), `src/host/run.ts` loads pi first.
 - An unpackaged run has no `build.json`, so it neither checks nor can self-update. Test with a packaged build or the `RAD_AGENT_RELEASE_BASE_URL` seam.
 - Extract archives with the system `tar` on Unix and Windows' own `System32\tar.exe`, never one found on PATH (Git Bash's cannot read zip).
 - An install lock older than 15 minutes is a crashed update's and is taken over; a fresh one fails the command with `LockHeldError`.

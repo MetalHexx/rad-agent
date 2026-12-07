@@ -22,7 +22,7 @@ The `rad-agent` command: settles pi's environment, state folder and managed sett
 
 - `import "@earendil-works/..."` anywhere else fails `host-boundary.test.ts`, including `createRequire` and dynamic imports.
 - `update` forwarding mirrors pi 1.8.0's grammar. When a pi bump changes it, `args.ts` and its tests change with it.
-- A forced reinstall of the running version renames its folder, so `run.ts` loads pi before the update runs.
+- When `update --all` or `--extensions` hands over to pi afterwards, `run.ts` loads pi before the update runs: a forced reinstall of the running version renames its folder aside.
 - An unpackaged run (`node dist/cli.js`) has no `build.json`, so no `tools/` on PATH and pi downloads its own `rg` and `fd`. Use the `rad-agent-dev` skill, which provides them.
 - A `bash.exe` on PATH (WSL, WindowsApps) is not Git Bash; `findGitBash` ignores it on purpose.
 
