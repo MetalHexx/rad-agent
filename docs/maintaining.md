@@ -97,4 +97,4 @@ UI code never writes a hex value. It asks the painter for a role, so changing a 
 
 The header's banner (a gradient from `accent` at the top to `highlight` at the bottom) and the first-launch welcome use brand colours. Everything else uses pi's active theme colours: the header's grey versions line (`v0.1.0  (pi 1.8.0)`, without the name, which the art already spells) and hint, and the title bar. The header has no panel, so its text follows the user's terminal theme.
 
-How the UI is meant to be built, and where shared UI code lives (`src/tui-components/`, which never imports pi), is in the repo skill `.claude/skills/rad-agent-ux/SKILL.md`.
+How the UI is meant to be built, and where shared UI code lives (`src/tui-components/`, which never imports pi), is in the repo skill `.claude/skills/rad-agent-ux/SKILL.md`. To try a change by hand in a fresh environment, use `.claude/skills/rad-agent-dev/` (`node .claude/skills/rad-agent-dev/scripts/dev.mjs run pristine`). The repo map for agents is `AGENTS.md`, and `.claude/skills/rad-agent-guides/` says how to keep it lean.
