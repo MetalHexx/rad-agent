@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BANNER } from "../../src/ui/banner.js";
+import { BANNER } from "../../src/tui-components/banner.js";
 import { HEADER_HINT } from "../../src/extension/header.js";
 import { welcomeMarkerPath } from "../../src/extension/welcome.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";

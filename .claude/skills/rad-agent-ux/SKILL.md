@@ -36,7 +36,7 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
 
 ## Where things live
 
-- `src/ui/`: only what pi lacks (the brand painter, the banner). **Imports nothing from pi, not even types**
+- `src/tui-components/`: only what pi lacks (the brand painter, the banner). **Imports nothing from pi, not even types**
   (`test/unit/host-boundary.test.ts` enforces it), so it works with any theme.
 - `src/extension/`: wiring. A screen that draws something is a pure `create…Component(deps)` plus a thin
   `register…(pi, opts)`, so it can be tested without pi.

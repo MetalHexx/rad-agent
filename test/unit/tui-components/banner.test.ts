@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BANNER, BANNER_FOR, BANNER_WIDTH, bannerFits, renderBanner } from "../../../src/ui/banner.js";
-import { createPainter } from "../../../src/ui/brand.js";
+import { BANNER, BANNER_FOR, BANNER_WIDTH, bannerFits, renderBanner } from "../../../src/tui-components/banner.js";
+import { createPainter } from "../../../src/tui-components/brand.js";
 import { stripAnsi } from "../extension/fake-pi.js";
 
 describe("bannerFits", () => {

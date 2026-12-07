@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Product } from "../product.js";
-import { bannerFits, renderBanner } from "../ui/banner.js";
-import { createPainterForTheme, type ThemeColorInfo } from "../ui/brand.js";
+import { bannerFits, renderBanner } from "../tui-components/banner.js";
+import { createPainterForTheme, type ThemeColorInfo } from "../tui-components/brand.js";
 import { truncate } from "./text.js";
 
 interface HeaderTheme extends ThemeColorInfo {

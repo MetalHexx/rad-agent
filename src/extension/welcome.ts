@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Product } from "../product.js";
-import { BANNER_WIDTH, bannerFits, renderBanner } from "../ui/banner.js";
-import { createPainterForTheme, type Painter } from "../ui/brand.js";
+import { BANNER_WIDTH, bannerFits, renderBanner } from "../tui-components/banner.js";
+import { createPainterForTheme, type Painter } from "../tui-components/brand.js";
 import { wrap } from "./text.js";
 
 interface WelcomeComponent {

@@ -9,7 +9,7 @@ import {
   mixRgb,
   parseBrand,
   rgbToAnsi256,
-} from "../../../src/ui/brand.js";
+} from "../../../src/tui-components/brand.js";
 import { stripAnsi } from "../extension/fake-pi.js";
 
 describe("brand.json", () => {

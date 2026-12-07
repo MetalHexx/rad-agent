@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRadAgentExtension } from "../../../src/extension/index.js";
 import { createHeaderComponent, HEADER_HINT } from "../../../src/extension/header.js";
 import { PRODUCT } from "../../../src/product.js";
-import { BANNER, BANNER_WIDTH } from "../../../src/ui/banner.js";
+import { BANNER, BANNER_WIDTH } from "../../../src/tui-components/banner.js";
 import { createFakePi, fakeTheme, fakeThemeWithColour, stripAnsi } from "./fake-pi.js";
 
 const TITLE = `${PRODUCT.name}  v0.1.0  (pi 1.8.0)`;

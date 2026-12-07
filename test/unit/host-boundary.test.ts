@@ -71,8 +71,8 @@ describe("host boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps src/ui free of pi altogether, even type-only, so it works with any theme", () => {
-    const offenders = tsFiles(join(srcDir, "ui"))
+  it("keeps src/tui-components free of pi altogether, even type-only, so it works with any theme", () => {
+    const offenders = tsFiles(join(srcDir, "tui-components"))
       .filter((file) => readFileSync(file, "utf8").includes("@earendil-works/"))
       .map((file) => relative(srcDir, file));
     expect(offenders).toEqual([]);
