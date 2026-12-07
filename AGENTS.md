@@ -1,0 +1,48 @@
+# Rad Agent
+
+A thin, branded distribution of the pi coding agent: a host command that runs pi in-process with a built-in extension,
+plus installers, self-contained builds and release automation. This file routes; detail lives in the module guides and
+the skills. Read a module's `AGENTS.md` before editing it.
+
+## Commands
+
+- `npm ci`: install. Never `npm install`.
+- `npm run typecheck` and `npm test`: types (src and tests) and unit tests.
+- `npm run build`: compile `src/` to `dist/`.
+- `npm run test:integration`: runs against `dist/`, or a packaged build with `RAD_AGENT_BUILD_DIR=<dir>`. `npm run test:e2e` tests the installers.
+- `npm run package -- --targets host`: a self-contained build in `release/`.
+- `npm run render`: regenerate `README.md`, `install.sh` and `install.ps1`. Edit `templates/` and `product.json`, never the generated files. `render:check` fails when they are stale.
+
+## Rules
+
+- **Commits:** Conventional Commits, `type(scope): subject`, imperative, the body says why, one logical change each. Scope is the module (`tui-components`, `host`, `update`, `scripts`, `ci`, `deps`), or the project id when a rad-orc run assigns one (`feat(RAD-AGENT-1): ...`).
+- **No agent attribution** in commits or pull request text: no `Co-Authored-By`, no "Generated with".
+- Commit, push and open pull requests only when asked; offer instead. Never force-push, never merge, never skip checks or hooks.
+- Before a commit: `npm run typecheck` and `npm test`. Add `render:check` when `product.json` or `templates/` changed, and the integration tests when `src/host`, startup or packaging changed.
+- pi is loaded at runtime only by `src/host/pi-runtime.ts`; `src/tui-components` imports nothing from pi. Tests enforce both.
+- The product name, command and state folder come from `product.json`, colours from `brand.json`. Never hard-code them.
+- Pins belong to the bump automation: do not hand-edit `package-lock.json`, `build/tools.json` or `build/node.json` outside the flows in `docs/maintaining.md`. pi stays exact-pinned; keep runtime dependencies few.
+- GitHub Actions are pinned by commit SHA with the version in a comment. The required check names are load-bearing (`pi-bump.yml` verifies them).
+- Works on Windows, macOS and Linux: `node:path`, no shell-only scripts, LF line endings.
+- No telemetry. A new automatic network request needs the README's privacy paragraph updated. No secrets in the repo. Scratch files go in a temp folder.
+
+## Modules
+
+A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` skill) and one line here. A change that contradicts a guide updates it in the same commit.
+
+- [src/host](src/host/AGENTS.md): the `rad-agent` command: sets up pi's environment and state, routes `update`, loads pi.
+- [src/extension](src/extension/AGENTS.md): the built-in pi extension: header, terminal title, first-launch welcome.
+- [src/tui-components](src/tui-components/AGENTS.md): drawing helpers that know nothing of pi: brand colours and the banner.
+- [src/update](src/update/AGENTS.md): the launch-time update check and `rad-agent update`.
+- [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
+- [test](test/AGENTS.md): unit, integration and end-to-end suites, and their support code.
+
+Without a guide: `src/product.ts` (reads `product.json`, names the env vars), `src/layout.ts` (build targets and folder layout), `src/version.ts`, `src/cli.ts` (the entry); `docs/maintaining.md` (releases, bumps, by-eye checks), `templates/`, `build/` (Node and tool pins), `.github/workflows/`.
+
+## Skills
+
+Use the skills in `.claude/skills/` for contribution and developer workflow.
+
+- `rad-agent-dev`: open the app from this checkout in a fresh environment to try a change by hand.
+- `rad-agent-ux`: how the terminal UI is built (header, welcome, colours, where shared UI code lives).
+- `rad-agent-guides`: how to write and keep these `AGENTS.md` files lean. A new skill gets a line here.

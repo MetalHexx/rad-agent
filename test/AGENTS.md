@@ -1,0 +1,30 @@
+# test
+
+Unit, integration and end-to-end suites (vitest, three projects), and the support code they share.
+
+## Owns
+
+- `unit/`: fast, offline, no build needed (`npm test`). Mirrors `src/` (`unit/extension`, `unit/tui-components`, `unit/update`).
+- `integration/`: starts the real app with a stub model (`npm run test:integration`). Runs against `dist/`, or a packaged build when `RAD_AGENT_BUILD_DIR` is set. Sequential, long timeouts.
+- `e2e/`: the real one-line installers against a packager output (`RAD_AGENT_RELEASE_DIR=<dir> npm run test:e2e`).
+- `support/`: `sandbox.ts` (temp home and state), `pty.ts`, `stub-model-server.ts`, `capture-proxy.ts` (proves nothing reaches pi.dev), `synthesize-release.ts`, `release-server.ts`.
+
+## Rules
+
+- Run the app only inside `createSandbox()`: a temp home, the state folder redirected, the update check off, `PI_*` and provider credentials removed. Never touch the real `~/.rad` or `~/.pi`.
+- Test behaviour, never the wording of markdown docs. No test reads a `.md` file.
+- Take names from `product.json` through `PRODUCT` and `envName()`, not literals, so a rename stays cheap.
+- Use a stub model, not a real provider. Network-using tests are gated by `RAD_AGENT_TEST_NETWORK=1`.
+- Code that reads `NO_COLOR` or `TERM` stubs them with `vi.stubEnv`, so a developer's shell cannot change the result.
+- Unit tests must not need `dist/`. Clean up temp folders in `afterEach`.
+
+## Pitfalls
+
+- Pty tests (`tui.integration.test.ts`) run only where a pty exists: Linux (`script`) and macOS (`python3`). They are skipped on Windows, so a Windows-only green proves nothing about the TUI. Run them on Linux (WSL works).
+- Unset `RAD_AGENT_BUILD_DIR` tests `dist/cli.js` after a build; it carries no bundled `rg` or `fd`, so the no-download check runs only with a packaged build.
+- The first-launch welcome covers the header's lower rows, so a first-launch test cannot expect the hint; check it on the second launch.
+- Wait for a screen's own text with `waitForOutput`, not a fixed delay; the product name alone is not proof, because the terminal title carries it too.
+
+## Tests
+
+Run one file with `npx vitest run test/unit/<file>`. `npm run typecheck` covers the tests too.
