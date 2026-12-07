@@ -161,6 +161,37 @@ describe.skipIf(skipReason !== undefined)(`windows installer${skipReason ? ` (sk
     expect(await readdir(join(sandbox.installDir, "versions"))).toEqual([manifest.version]);
   });
 
+  // These fake the CPU through the environment, which only works from an x64 machine: on an Arm machine Windows sets
+  // PROCESSOR_ARCHITEW6432 to ARM64 for the installer's process whatever the test passes in (the windows-arm64 runner
+  // reported arm64 for every value). The release served here holds only this machine's archive, so a run that reports
+  // another CPU stops once it has said which one it found (at the checksum list or at the download, depending on the
+  // release), and installs nothing.
+  const fakesCpu = process.arch === "x64";
+
+  it.skipIf(!fakesCpu)("reads the CPU from PROCESSOR_ARCHITECTURE, not from a .NET call that some sessions answer with nothing", async () => {
+    const result = await install({ env: { PROCESSOR_ARCHITECTURE: "ARM64", PROCESSOR_ARCHITEW6432: undefined } });
+
+    expect(result.out).toContain("Detected windows-arm64.");
+    expect(result.out).toContain("Nothing was installed.");
+    expect(result.code).not.toBe(0);
+    expect(existsSync(join(sandbox.installDir, "versions"))).toBe(false);
+  });
+
+  it.skipIf(!fakesCpu)("prefers PROCESSOR_ARCHITEW6432, which an emulated shell on an Arm machine sets to the real CPU", async () => {
+    const result = await install({ env: { PROCESSOR_ARCHITECTURE: "AMD64", PROCESSOR_ARCHITEW6432: "ARM64" } });
+
+    expect(result.out).toContain("Detected windows-arm64.");
+    expect(result.code).not.toBe(0);
+  });
+
+  it.skipIf(!fakesCpu)("stops with a plain message on a CPU it has no build for", async () => {
+    const result = await install({ env: { PROCESSOR_ARCHITECTURE: "x86", PROCESSOR_ARCHITEW6432: undefined } });
+
+    expect(result.out).toContain("Unsupported CPU architecture: x86");
+    expect(result.code).not.toBe(0);
+    expect(existsSync(join(sandbox.installDir, "versions"))).toBe(false);
+  });
+
   it.skipIf(!hasPwsh)("installs the same way under pwsh", async () => {
     await installOk({ host: "pwsh" });
 
