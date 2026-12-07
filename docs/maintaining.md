@@ -1,0 +1,100 @@
+# Maintaining Rad Agent
+
+## One-time setup
+
+The automation in `.github/workflows/pi-bump.yml` needs the repository configured as follows. `pi-bump.yml` fails with a pointer to this page when the token or the required checks are missing.
+
+1. **Bot token.** Create a secret named `RAD_AGENT_BOT_TOKEN`: a fine-grained personal access token or a GitHub App token scoped to this repository only, with **Contents**, **Pull requests** and **Workflows** read and write. A token is needed because pushes, pull requests and merges made with `GITHUB_TOKEN` do not trigger workflows: CI would not run on a bump PR, and its merge would not trigger `release.yml`.
+2. **Auto-merge.** Enable "Allow auto-merge" in the repository settings.
+3. **Required checks on `main`.** Add branch protection or a ruleset on `main` requiring exactly these seven checks:
+   - `gate / package`
+   - `gate / test (linux-x64)`
+   - `gate / test (linux-arm64)`
+   - `gate / test (darwin-arm64)`
+   - `gate / test (darwin-x64)`
+   - `gate / test (windows-x64)`
+   - `gate / test (windows-arm64)`
+
+   Without them `gh pr merge --auto` could merge immediately, and a failing bump would land on `main`. `pi-bump.yml` refuses to run until it finds all seven.
+4. **Tag ruleset.** Add a tag ruleset on `v*` that restricts **updates and deletions** but allows creation, or lists GitHub Actions as a bypass actor. `release.yml` creates tags automatically with `GITHUB_TOKEN`.
+5. **2FA.** Require two-factor authentication for maintainers.
+
+## Before the first release: check the terminal experience by eye
+
+Repeat this whenever the built-in extension changes. Check that the header (its banner and the lines under it), the title (including after `/new` and `/reload`), the welcome and the update notice read correctly in:
+
+- macOS Terminal
+- a common Linux terminal (GNOME Terminal or Konsole)
+- Windows Terminal
+- the classic Windows PowerShell console
+- a high-contrast theme
+- a monochrome session (`NO_COLOR=1` or `TERM=dumb`; the welcome and the header honour both, drawing no colour at all, though pi's own screens do not)
+- a light terminal theme, where the welcome's dark panel must still be readable. The header's banner has no panel, so on a light theme the cyan end of its gradient fades. That is known and accepted; the grey versions line and the hint under it must still be readable. They use pi's `muted` and `dim` greys, which are faint on a light terminal when pi has fallen back to its dark theme (it does that when the terminal does not report its background), so look closely there.
+
+Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. On the very first launch, in a terminal big enough for both, both banners show, the welcome's window over the header's. The window is centred, so it covers the header's lower rows (the versions and the hint) while it is up; that is expected.
+
+## How a release happens
+
+A release is created by either of two triggers, both handled by `release.yml`:
+
+- **Push a `v<version>` tag.** The tag must match `version` in `package.json`.
+- **Merge a version bump to `main`.** A push to `main` that changes `package.json` creates the `v<version>` tag if it does not exist yet, then continues as for a pushed tag.
+
+Either way the full matrix runs on the tagged commit, the updater is exercised from the previously published release, and only then is the GitHub release created. You can also run the workflow by hand with `workflow_dispatch`.
+
+### The first live run of the upgrade check
+
+The first release has no earlier release, so `upgrade-from-published` is skipped and the release publishes without it. The check first runs for real on the **second** release, after that release's tag already exists, so a fault in it would hold the release back at the last step.
+
+- **Rehearse before the second release.** Download the first release's assets into a folder and run the installer end-to-end suite against it: `RAD_AGENT_RELEASE_DIR=<folder> npm run test:e2e`. It exercises the same install-then-update path as the job, with the assets you give it.
+- **If it fails on the day and the build is fine,** fix the workflow on `main` and run `release.yml` by hand (`workflow_dispatch`). A tag that was never released is picked up again, not recreated.
+- **To release past a broken check,** run `release.yml` by hand from a branch where that job's `if:` is `false`. The `publish` job accepts a skipped upgrade check. Use this only when the check, not the build, is at fault, and put the fix on `main` straight afterwards.
+
+## How a bump flows
+
+One automation keeps three pins current: pi, and the ripgrep (`rg`) and fd builds that every release bundles (see "Moving the tools pin" below). The bundled tools are what stops pi from downloading them, unpinned and unchecked, on first launch, so they stay close to upstream the same way pi does.
+
+1. **Schedule.** `pi-bump.yml` runs daily. For pi it looks for the highest stable, non-deprecated release newer than the current pin that has been public for at least three days, and applies the same three-day cutoff to every transitive dependency npm re-resolves. For each tool it looks for the highest stable GitHub release newer than the pin, public for at least three days, with an archive for all six targets (a release still uploading its files is passed over). If nothing qualifies, the run ends.
+2. **Pull request.** One pull request carries everything that qualified: the exact pi pin and lockfile, the tools' new versions and SHA-256 checksums in `build/tools.json`, and Rad Agent's next patch version, labelled `pi-bump`. When pi moves, the eligible tools move with it, on `bump/pi-<version>`. A tools-only bump is `bump/tools-<tool>-<version>`. Older open bump pull requests are closed as superseded.
+3. **Pinning.** Each tool archive is downloaded for every target and hashed, and must match the SHA-256 digest GitHub lists for that asset.
+4. **Matrix.** CI runs the full build-and-test matrix on the pull request. The packaged-build tests check that `rg` and `fd` run and report the pinned versions, and that a first launch downloads nothing.
+5. **Auto-merge.** When all seven required checks pass, the pull request squash-merges itself.
+6. **Auto-tag and release.** The merge changes `package.json` on `main`, so `release.yml` tags `v<version>` and publishes the release.
+
+If CI fails, `pi-bump-failed.yml` adds the `needs-human` label and comments with the run link. The pull request stays unmerged and users stay on the current pins. To resolve it, either push a fix to the bump branch, or close the pull request to decline it. A closed bump is never reopened automatically; the next higher release is picked up as usual.
+
+### Retrying a closed bump
+
+Run `pi-bump.yml` from the Actions tab with `retry_version` set to the pi version (`1.9.0`), or for a tools-only bump to its key (`tools-rg-16.0.1`, or `tools-rg-16.0.1-fd-10.6.0`). Delete the stale bump branch first if it still exists. Closed pull requests stay listed by branch name after the branch is deleted, so deleting the branch alone does not retry the bump.
+
+### Moving the tools pin
+
+`build/tools.json` holds, for `rg` and `fd`, a version and the SHA-256 of each target's archive. The automation rewrites it. To move it by hand, run `node scripts/pin-tools.mjs rg=<version> fd=<version>` (name only the tool you are moving; set `GH_TOKEN` to avoid GitHub's anonymous rate limit). It downloads every target, records the checksums and fails, writing nothing, if a download does not match GitHub's digest or a target has no archive. Then run the full test matrix.
+
+Linux builds use the static musl archives so they run on any distribution. Each build puts the binaries in `tools/` and their licence files in `tools/licenses/`, and the host appends `tools/` to PATH after the existing entries, so a copy the user already has on PATH wins. A run from an unpackaged checkout has no `tools/` folder, so pi downloads its own as it always did.
+
+## Rolling back a bad release
+
+Users can go back with `rad-agent update <previous-version>`. Maintainers can publish a fixed patch release, or move the "latest" marker back to the previous release with `gh release edit <previous-tag> --latest`.
+
+## Moving the Node pin
+
+The Node version bundled into releases is pinned in `build/node.json`, with the SHA-256 of each archive. Move it by hand: set `version`, replace every checksum with the one published in `SHASUMS256.txt` for that Node release, then run the full test matrix.
+
+## Renaming the product
+
+`product.json` is the one definition. Run `npm run render` after changing it to regenerate the README and both installers. The GitHub workflows are not generated: also update the archive names in the `build-and-test.yml` matrix, the launcher name in the upgrade step of `release.yml`, and the default command in `scripts/release-notes.mjs`. The state folder needs its one-time migration as well. The banner, which the header and the welcome both draw, is static art for the name "Rad Agent" (`src/tui-components/banner.ts`). After a rename both fall back to a one-line title on their own, until you regenerate the banner (the file header says how) and update `BANNER_FOR`.
+
+## Terminal title
+
+The terminal title is `Rad Agent - <folder>`, or `Rad Agent - <session name> - <folder>` for a named session. This follows pi's own `<name> - <folder>` convention, so several open terminals stay distinguishable. It is a deliberate reading of "set the terminal title to Rad Agent". To make the title exactly the product name, change `formatTitle` in `src/extension/title.ts`.
+
+## Brand colours
+
+The brand colours live in `brand.json` at the repo root: `primary` (orc green), `accent` (neon magenta), `highlight` (cyan), `secondary` (violet), `background` (deep indigo) and `panel` (navy), taken from the Rad Orc logo, plus `text` (near-white), which is the body text colour on a panel so it stays readable on a light terminal theme. `src/tui-components/brand.ts` loads them and offers `createPainter(mode)` (and `createPainterForTheme(theme)`, which picks the mode from pi's theme), which paints text, backgrounds and gradients by role. `src/tui-components/banner.ts` draws the banner with the painter.
+
+UI code never writes a hex value. It asks the painter for a role, so changing a colour is a one-line edit to `brand.json`, and a user-changeable theme can later merge an override over these defaults. The painter uses 24-bit colour when pi's theme says the terminal supports it, falls back to the nearest of 256 colours, and draws no colour at all when `NO_COLOR` is set. Nothing may be carried by colour alone.
+
+The header's banner (a gradient from `accent` at the top to `highlight` at the bottom) and the first-launch welcome use brand colours. Everything else uses pi's active theme colours: the header's grey versions line (`v0.1.0  (pi 1.8.0)`, without the name, which the art already spells) and hint, and the title bar. The header has no panel, so its text follows the user's terminal theme.
+
+How the UI is meant to be built, and where shared UI code lives (`src/tui-components/`, which never imports pi), is in the repo skill `.claude/skills/rad-agent-ux/SKILL.md`. To try a change by hand in a fresh environment, use `.claude/skills/rad-agent-dev/` (`node .claude/skills/rad-agent-dev/scripts/dev.mjs run pristine`). The repo map for agents is `AGENTS.md`, and `.claude/skills/rad-agent-guides/` says how to keep it lean.
