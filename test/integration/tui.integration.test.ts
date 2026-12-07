@@ -62,8 +62,9 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     // The welcome's own words, since the header's banner is on screen too and the art alone would not prove the window drew.
     expect(pty.output()).toContain(WELCOME_INTRO);
     // Both banners show on first launch: the header's sits above the window. The pty is 120 columns wide, so it fits.
+    // Only its top rows are asserted: the window is centred and covers the header's lower rows (the version line
+    // and the hint), so those are checked on the second launch, where the header is alone.
     expect(pty.output()).toContain(BANNER[0]!.trimEnd());
-    expect(pty.output()).toContain(HEADER_HINT);
     expect(existsSync(MARKER(sandbox)), "the marker is written once the window is drawn").toBe(true);
 
     // While the window is up it takes the keys. One key closes it, and the editor takes the next ones.
