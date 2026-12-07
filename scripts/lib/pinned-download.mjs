@@ -12,10 +12,13 @@ import { pipeline } from "node:stream/promises";
 /** Windows' own `tar.exe` reads zip files; Git Bash's `tar` and PowerShell's `Expand-Archive` do not do it reliably. */
 export const windowsTar = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
+/** Runs a tool to completion. On failure throws with what the tool said (its last few lines), so the cause is not lost. */
 function runChecked(command, args) {
-  const result = spawnSync(command, args, { stdio: "inherit" });
+  const result = spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (result.error || result.status !== 0) {
-    throw new Error(`${command} ${args.join(" ")} failed${result.error ? `: ${result.error.message}` : ` (exit ${result.status})`}`);
+    const said = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().split("\n").slice(-5).join("\n");
+    const how = result.error ? `: ${result.error.message}` : ` (exit ${result.status})`;
+    throw new Error(`${command} ${args.join(" ")} failed${how}${said ? `\n${said}` : ""}`);
   }
 }
 
@@ -40,7 +43,13 @@ export async function fetchPinned({ url, file, expected, cacheDir, pinFile, log 
 
   mkdirSync(dirname(cached), { recursive: true });
   log(`downloading ${url}`);
-  const response = await fetch(url);
+  let response;
+  try {
+    response = await fetch(url);
+  } catch (error) {
+    // Node's own message is just "fetch failed"; the cause says why.
+    throw new Error(`download of ${url} failed: ${error.cause?.message ?? error.message}`);
+  }
   if (!response.ok || !response.body) throw new Error(`download of ${url} failed: HTTP ${response.status}`);
   await pipeline(Readable.fromWeb(response.body), createWriteStream(cached));
   const actual = await sha256File(cached);
