@@ -86,8 +86,16 @@ describe("host boundary", () => {
 
   it("keeps recognition to reading files: nothing that recognises a folder can start a process", () => {
     const recognition = ["location", "recognize", "bindings", "identity", "tree"].map((name) => join(srcDir, "registry", `${name}.ts`));
-    const spawning = /child_process|["']\.\/run\.js["']/;
-    const offenders = recognition.filter((file) => spawning.test(readFileSync(file, "utf8"))).map((file) => relative(srcDir, file));
+    // An allow-list, so a new import of anything that can reach a process (`./run.js`, `./bind.js`, `./credentials.js`,
+    // `node:child_process`) is caught however it is reached.
+    const allowed = new Set(["node:fs", "node:path", "./location.js", "./identity.js", "./model.js", "./tree.js", "./bindings.js", "./recognize.js"]);
+    const specifier = /(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\(\s*)["']([^"']+)["']/g;
+    const offenders = recognition.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(specifier)]
+        .map((match) => match[1]!)
+        .filter((name) => !allowed.has(name))
+        .map((name) => `${relative(srcDir, file)} imports ${name}`),
+    );
     expect(offenders).toEqual([]);
   });
 

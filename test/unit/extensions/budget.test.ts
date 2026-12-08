@@ -13,7 +13,8 @@ import { createFakePi } from "./fake-pi.js";
  * What the repo registry adds to every request when it is connected, in tokens at four characters each: the tool
  * definitions, one snippet line and the habit bullets, and the largest orientation section.
  *
- * Measured when this was written: connected 1,335 tokens (911 for tools, snippets and bullets plus a 424-token
+ * Measured when this was written, give or take a token or two (the figure moves with the length of the temp folder's
+ * name): connected about 1,335 tokens (911 for tools, snippets and bullets plus a 424-token
  * registered section); with habits in the section instead, 1,221 (662 plus 559). The largest awareness block is 424
  * tokens, or 559 with habits. The tool figure includes the provider's `{ type: "function", function: ... }` framing,
  * which a stub model confirmed at 665 tokens for the same five tools. The ceilings are planning estimates the measurement confirmed. Never raise one to

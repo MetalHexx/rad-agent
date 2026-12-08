@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { damagedCopyNotice, refreshNotice, refreshProblemWords, settingsNotice } from "../../../src/registry/notices.js";
 import type { Registry } from "../../../src/registry/model.js";
 import type { RefreshOutcome, RefreshProblem } from "../../../src/registry/refresh.js";
+import { REFRESH_PROBLEMS } from "../../../src/registry/store.js";
 import { generateRegistry, toRegistry, type RegistryDocument } from "../../support/registry-fixtures.js";
 
-const PROBLEMS: RefreshProblem[] = ["unreachable", "access", "not-found", "bad-response", "invalid", "too-new", "write"];
+const PROBLEMS: readonly RefreshProblem[] = REFRESH_PROBLEMS;
 
 function withRepos(base: RegistryDocument, domain: string, names: string[]): RegistryDocument {
   const repos = { ...(base.repos as Record<string, Record<string, unknown>>) };

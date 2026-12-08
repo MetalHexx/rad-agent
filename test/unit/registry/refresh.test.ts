@@ -63,16 +63,21 @@ describe("a first refresh", () => {
 describe("the credential it was given", () => {
   it("is never written to the state folder, whether the refresh worked or failed", async () => {
     const token = "tok-123-not-for-disk";
+    // Scanned after each refresh: a later write can overwrite a file, and a leak it hid would go unseen at the end.
+    const scan = (outcome: RefreshOutcome): void => {
+      for (const name of readdirSync(dir)) expect(readFileSync(join(dir, name), "utf8"), name).not.toContain(token);
+      expect(JSON.stringify(outcome)).not.toContain(token);
+    };
     const worked = source({ commit: SHA1, content: doc(2) });
-    await refreshRegistry({ files, source: { ...worked.source, token }, now: NOW });
-    const refused = source({ commit: SHA2, content: new Response("no", { status: 500 }) });
-    const outcome = await refreshRegistry({ files, source: { ...refused.source, token }, now: NOW });
-    expect(outcome.kind).toBe("failed");
+    const first = await refreshRegistry({ files, source: { ...worked.source, token }, now: NOW });
+    expect(first.kind).toBe("updated");
+    expect(readdirSync(dir)).toContain("registry.json");
+    scan(first);
 
-    const written = readdirSync(dir);
-    expect(written).toContain("registry.json");
-    for (const name of written) expect(readFileSync(join(dir, name), "utf8")).not.toContain(token);
-    expect(JSON.stringify(outcome)).not.toContain(token);
+    const refused = source({ commit: SHA2, content: new Response("no", { status: 500 }) });
+    const second = await refreshRegistry({ files, source: { ...refused.source, token }, now: NOW });
+    expect(second.kind).toBe("failed");
+    scan(second);
   });
 });
 

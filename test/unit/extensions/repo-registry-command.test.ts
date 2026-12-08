@@ -292,7 +292,7 @@ describe("status", () => {
       expect(h.select.mock.calls[1]).toEqual(["Bind pay-api", ["An existing folder", "Clone it", "Cancel"]]);
       expect(h.confirm).toHaveBeenCalledOnce();
       expect(readJson("registry.local.json")).toEqual({ bindings: { "pay-api": { path: folder, boundAt: "2026-12-08T10:00:00.000Z" } } });
-      expect(h.notices()).toEqual([[`Bound pay-api to ${folder}.`, "info"]]);
+      expect(h.notices()).toEqual([[`Bound pay-api to "${folder}".`, "info"]]);
     });
 
     it("binds nothing when the person says no, and reports it as an error", async () => {

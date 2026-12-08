@@ -189,7 +189,7 @@ describe("cloning", () => {
     const target = join(temp, "code", "pay-api");
 
     const result = await flow({ repo: "pay-api", clone: true }, f, git.run);
-    expect(result).toEqual({ ok: true, text: `Cloned pay-api to ${target} and bound it.` });
+    expect(result).toEqual({ ok: true, text: `Cloned pay-api to "${target}" and bound it.` });
     expect(f.select).toHaveBeenCalledWith(`Clone pay-api to ${target}?`, [`Clone to ${target}`, "Clone somewhere else", "Cancel"]);
     const [clone] = git.clones();
     expect(clone).toMatchObject({ file: "git", args: ["clone", "--", REMOTE, target] });

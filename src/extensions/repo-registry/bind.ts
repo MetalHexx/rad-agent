@@ -61,7 +61,7 @@ async function bindFolder(session: RegistrySession, index: RegistryIndex, entry:
 
   const name = sanitizeRegistryText(entry.name, MAX_NAME);
   if ((await ui.confirm(`Bind ${name}?`, `Record ${root} as where ${name} lives on this machine.`)) !== true) return no(DECLINED);
-  return record(session, entry.name, verified.root, o.now, `Bound ${name} to ${root}.`);
+  return record(session, entry.name, verified.root, o.now, `Bound ${name} to "${root}".`);
 }
 
 async function cloneAndBind(
@@ -97,19 +97,19 @@ async function cloneAndBind(
   if (shownTarget === undefined) return no(UNSAFE);
 
   const cloned = await cloneRepo({ remote: entry.remote, target, env: o.env, ...(o.run ? { run: o.run } : {}) });
-  if (!cloned.ok) return no(`Couldn't clone ${name} to ${shownTarget}: ${cloned.problem}.`);
+  if (!cloned.ok) return no(`Couldn't clone ${name} to "${shownTarget}": ${cloned.problem}.`);
 
   const verified = verifyBindingPath(index, entry.name, target);
-  if (!verified.ok) return no(`Cloned ${name} to ${shownTarget}, but it can't be bound (${verified.problem}); nothing was bound.`);
+  if (!verified.ok) return no(`Cloned ${name} to "${shownTarget}", but it can't be bound (${verified.problem}); nothing was bound.`);
   const root = safeDisplayPath(verified.root);
   if (root === undefined) return no("The cloned folder's path can't be shown safely; nothing was bound.");
-  return record(session, entry.name, verified.root, o.now, `Cloned ${name} to ${root} and bound it.`);
+  return record(session, entry.name, verified.root, o.now, `Cloned ${name} to "${root}" and bound it.`);
 }
 
 function refusal(verified: { problem: string; mainCheckout?: string }): string {
   if (verified.mainCheckout === undefined) return `Can't bind that folder: ${verified.problem}.`;
   const shown = safeDisplayPath(verified.mainCheckout);
-  const offer = shown ? `Bind the main checkout instead: ${shown}` : "Bind its main checkout instead; its path can't be shown safely.";
+  const offer = shown ? `Bind the main checkout instead: "${shown}"` : "Bind its main checkout instead; its path can't be shown safely.";
   return `That folder is a worktree, and worktrees are never bound. ${offer}`;
 }
 
