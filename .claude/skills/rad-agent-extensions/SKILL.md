@@ -23,8 +23,9 @@ cheap and stable, and degrade quietly when anything is wrong.
 
 Both live in `builtinDir(stateDir, name)` (`<state>/builtin/<name>/`), through `src/settings`:
 
-- Declare a `SettingsSpec`: per key a description, a default, a JSON Schema fragment and an `accepts` check that
-  agrees with it. `loadSettings(dir, spec)` gives values, where each came from, and problems.
+- Declare a `SettingsSpec`: per key a description (editor-hover prose), an `expects` phrase that completes "must be
+  ..." in a problem line (defaults to the description), a default, a JSON Schema fragment and an `accepts` check
+  that agrees with it. `loadSettings(dir, spec)` gives values, where each came from, and problems.
 - Keep `settings.schema.json` current with `ensureSchemaCopy(dir, settingsSchema(title, spec))`, so editors
   validate and complete the person's file.
 - Give each extension one section in `docs/settings.md`.

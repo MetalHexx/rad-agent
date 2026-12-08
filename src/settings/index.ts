@@ -3,8 +3,10 @@ import { join } from "node:path";
 
 /** One setting a built-in extension declares: its schema fragment and the runtime check that must agree with it. */
 export interface SettingSpec {
-  /** Shown by editors through the schema. */
+  /** Shown by editors through the schema; free prose. */
   description: string;
+  /** The phrase after "must be" in a problem line, such as "a whole number from 0 to 100". Defaults to `description`. */
+  expects?: string;
   /** `undefined` means "no default: the key is unset". */
   default: unknown;
   /** The key's JSON Schema fragment (type, enum, minimum...). */
@@ -72,23 +74,23 @@ export function resolveSettings(spec: SettingsSpec, layers: readonly SettingsLay
     values[key] = value;
     from[key] = source;
     for (const where of rejected) {
-      problems.push(`${where}: "${key}" must be ${entry.description}; using ${describeValue(value)}`);
+      problems.push(`${where}: "${key}" must be ${entry.expects ?? entry.description}; using ${describeValue(value)}`);
     }
   }
   return { values, from, problems };
 }
 
-function readObject(file: string): { values: Record<string, unknown>; missing: boolean } | undefined {
+function readObject(file: string): { values: Record<string, unknown> } | undefined {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { values: {}, missing: true } : undefined;
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { values: {} } : undefined;
   }
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-    return { values: parsed as Record<string, unknown>, missing: false };
+    return { values: parsed as Record<string, unknown> };
   } catch {
     return undefined;
   }

@@ -19,7 +19,7 @@ the skills. Read a module's `AGENTS.md` before editing it.
 - **No agent attribution** in commits or pull request text: no `Co-Authored-By`, no "Generated with".
 - Commit, push and open pull requests only when asked; offer instead. Never force-push, never merge, never skip checks or hooks.
 - Before a commit: `npm run typecheck` and `npm test`. Add `render:check` when `product.json` or `templates/` changed, and the integration tests when `src/host`, startup or packaging changed.
-- pi is loaded at runtime only by `src/host/pi-runtime.ts`; `src/tui-components` imports nothing from pi. Tests enforce both.
+- pi is loaded at runtime only by `src/host/pi-runtime.ts`; `src/tui-components` and `src/settings` import nothing from pi. Tests enforce both.
 - The product name, command and state folder come from `product.json`, colours from `brand.json`. Never hard-code them.
 - Pins belong to the bump automation: do not hand-edit `package-lock.json`, `build/tools.json` or `build/node.json` outside the flows in `docs/maintaining.md`. pi stays exact-pinned; keep runtime dependencies few.
 - GitHub Actions are pinned by commit SHA with the version in a comment. The required check names are load-bearing (`pi-bump.yml` verifies them).

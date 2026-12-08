@@ -62,6 +62,14 @@ describe("resolveSettings", () => {
     expect(result.problems[0]).toBe('settings.json: "limit" must be a whole number from 0 to 100; using 20');
   });
 
+  it("words a problem with `expects` when the description is free prose", () => {
+    const spec: SettingsSpec = {
+      limit: { ...SPEC.limit!, description: "How many items to list.", expects: "a whole number from 0 to 100" },
+    };
+    const result = resolveSettings(spec, [{ name: "person", values: { limit: 500 } }]);
+    expect(result.problems).toEqual(['settings.json: "limit" must be a whole number from 0 to 100; using 20']);
+  });
+
   it("leaves a key with no default unset, and ignores unknown keys and $schema", () => {
     const result = resolveSettings(SPEC, [{ name: "person", values: { $schema: "./x", other: 1 } }]);
     expect(result.values).toEqual({ limit: 20, mode: undefined });
