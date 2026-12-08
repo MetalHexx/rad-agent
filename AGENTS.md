@@ -33,6 +33,7 @@ A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` sk
 - [src/host](src/host/AGENTS.md): the `rad-agent` command: sets up pi's environment and state, routes `update`, loads pi.
 - [src/extensions](src/extensions/AGENTS.md): the built-in pi extensions, one folder each: branding (header, terminal title) and welcome.
 - [src/tui-components](src/tui-components/AGENTS.md): drawing helpers that know nothing of pi: brand colours and the banner.
+- [src/settings](src/settings/AGENTS.md): the shared, pi-free settings resolver for the built-ins' own folders.
 - [src/update](src/update/AGENTS.md): the launch-time update check and `rad-agent update`.
 - [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
 - [test](test/AGENTS.md): unit, integration and end-to-end suites, and their support code.
@@ -45,4 +46,5 @@ Use the skills in `.claude/skills/` for contribution and developer workflow.
 
 - `rad-agent-dev`: open the app from this checkout in a fresh environment to try a change by hand.
 - `rad-agent-ux`: how the terminal UI is built (header, welcome, colours, where shared UI code lives).
+- `rad-agent-extensions`: how to build a built-in extension: folder, shell over pi-free logic, settings, prompt budget and tests.
 - `rad-agent-guides`: how to write and keep these `AGENTS.md` files lean. A new skill gets a line here.

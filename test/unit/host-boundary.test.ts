@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -12,6 +12,9 @@ function tsFiles(dir: string): string[] {
     return entry.name.endsWith(".ts") ? [full] : [];
   });
 }
+
+/** Folders that must not mention pi at all, so they work with any host and any theme. */
+const PI_FREE_DIRS = ["tui-components", "settings"];
 
 const PI = String.raw`["']@earendil-works\/`;
 
@@ -71,12 +74,15 @@ describe("host boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps src/tui-components free of pi altogether, even type-only, so it works with any theme", () => {
-    const offenders = tsFiles(join(srcDir, "tui-components"))
-      .filter((file) => readFileSync(file, "utf8").includes("@earendil-works/"))
-      .map((file) => relative(srcDir, file));
-    expect(offenders).toEqual([]);
-  });
+  for (const name of PI_FREE_DIRS) {
+    it(`keeps src/${name} free of pi altogether, even type-only`, () => {
+      const dir = join(srcDir, name);
+      const offenders = (existsSync(dir) ? tsFiles(dir) : [])
+        .filter((file) => readFileSync(file, "utf8").includes("@earendil-works/"))
+        .map((file) => relative(srcDir, file));
+      expect(offenders).toEqual([]);
+    });
+  }
 
   it("never imports undici statically, so the launch path does not pay to load it", () => {
     const staticImport = /(?:^|\n)\s*(?:import|export)(?!\s+type\b)[^;]*?from\s+["']undici["']|(?:^|\n)\s*import\s+["']undici["']/;
