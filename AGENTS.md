@@ -34,6 +34,7 @@ A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` sk
 - [src/extensions](src/extensions/AGENTS.md): the built-in pi extensions, one folder each: branding (header, terminal title) and welcome.
 - [src/tui-components](src/tui-components/AGENTS.md): drawing helpers that know nothing of pi: brand colours and the banner.
 - [src/settings](src/settings/AGENTS.md): the shared, pi-free settings resolver for the built-ins' own folders.
+- [src/registry](src/registry/AGENTS.md): the repo registry's pi-free logic: model, recognition, impact, answers, refresh and bindings.
 - [src/update](src/update/AGENTS.md): the launch-time update check and `rad-agent update`.
 - [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
 - [test](test/AGENTS.md): unit, integration and end-to-end suites, and their support code.
