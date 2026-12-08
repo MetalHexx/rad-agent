@@ -142,7 +142,8 @@ describe("the startup refresh, against a local GitHub API", () => {
 
 // The registry is private, so this test needs the tester's own GitHub access. It is a local check only: CI sets `CI`
 // and never runs it. Locally a "not found" is a real failure (a bad token, a wrong account), so nothing here skips it.
-describe.skipIf(!process.env["RAD_AGENT_TEST_NETWORK"] || process.env["CI"])("the published registry (RAD_AGENT_TEST_NETWORK=1, not in CI)", () => {
+const inCi = !["", "0", "false"].includes(process.env["CI"] ?? "");
+describe.skipIf(!process.env["RAD_AGENT_TEST_NETWORK"] || inCi)("the published registry (RAD_AGENT_TEST_NETWORK=1, not in CI)", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "rr-network-"));

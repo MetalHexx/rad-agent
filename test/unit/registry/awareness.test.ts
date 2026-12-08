@@ -133,6 +133,13 @@ describe("awarenessSection: habits", () => {
     for (const habit of HABITS) expect(habit).not.toMatch(/\d/);
   });
 
+  it("teaches the agent to ask where a repo is, and not to search the disk or clone unasked", () => {
+    const habit = HABITS.find((line) => line.includes("repo_registry_bind"));
+    expect(habit).toContain("no recorded location on this machine");
+    expect(habit).toContain("ask the person where it is");
+    expect(habit).toContain("do not search their disk or clone unasked");
+  });
+
   it("ends every standing's section with the habits when asked, and leaves them out otherwise", () => {
     const acme = index(impactRegistry);
     const standings: Standing[] = [

@@ -219,7 +219,7 @@ export function showAnswer(ctx: AnswerContext, input: { repo: string }): string 
     next:
       status.kind === "bound"
         ? "repo_registry_impact to see what a change to this repo can reach"
-        : "repo_registry_bind to put this repo on this machine",
+        : "repo_registry_bind to record where this repo is, or to clone it",
   });
 }
 

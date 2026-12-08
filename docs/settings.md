@@ -35,7 +35,7 @@ To read a registry repo you can access, the extension borrows a GitHub credentia
 
 ### Connect
 
-Run `/repo-registry` and give the registry's `owner/name`. It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo.
+Run `/repo-registry` and give the registry's `owner/name`. It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo. Its "Set up repos" action only says that guided setup is not built yet. The status says "Repo setup not done" until the first repo is bound.
 
 At startup, in interactive and RPC sessions, the extension asks GitHub whether the published branch changed and downloads it when it did. `PI_OFFLINE=1` and `--offline` stop that.
 

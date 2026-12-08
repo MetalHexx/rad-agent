@@ -188,6 +188,7 @@ describe("showAnswer", () => {
     );
     expect(answer).toContain("Do not search their disk unless they ask you to.");
     expect(answer).not.toMatch(/not on this machine/i);
+    expect(closing(answer)[2]).toBe("Next: repo_registry_bind to record where this repo is, or to clone it");
     expect(closing(answer)).toEqual(["Showing all 1.", "As of 2026-12-06.", expect.stringMatching(/^Next: repo_registry_bind/)]);
   });
 
@@ -241,8 +242,10 @@ describe("showAnswer", () => {
     it("cuts at the full-description cap with an ellipsis, and no lower", () => {
       const huge = "x".repeat(1200);
       const answer = showAnswer(withDescriptions(huge, huge), { repo: "alpha" });
-      const expected = `${"x".repeat(ANSWER_CAPS.fullDescription - 3)}...`;
-      expect(expected).toHaveLength(ANSWER_CAPS.fullDescription);
+      // The number is the plan's, written out: the constant is not allowed to drift unnoticed.
+      expect(ANSWER_CAPS.fullDescription).toBe(1000);
+      const expected = `${"x".repeat(997)}...`;
+      expect(expected).toHaveLength(1000);
       expect(lineOf(answer, "Description:")).toBe(`Description: ${expected}`);
       expect(lineOf(answer, "Domain description:")).toBe(`Domain description: ${expected}`);
     });
@@ -257,11 +260,41 @@ describe("showAnswer", () => {
       expect(searchAnswer(ctx, { query: "alpha" })).toContain(`- alpha (repo): ${short}\n`);
     });
 
-    it("still sanitizes a hostile description at the longer cap", () => {
-      const answer = showAnswer({ index: indexRegistry(untrustedRegistry()), bindings: none, freshness: current, setupDone: true }, { repo: "ledger" });
+    it("keeps impact and the umbrella listing at the short cap", () => {
+      const long = "z".repeat(400);
+      const short = `${"z".repeat(ANSWER_CAPS.description - 3)}...`;
+      const ctx = contextFor({
+        meta: META,
+        repos: { "pay-api": entry("Acme/pay-api") },
+        repo_groups: {
+          acme: domain([], { description: long }),
+          payments: domain(["pay-api"], { parent: "acme" }),
+          shop: domain([], { parent: "acme", uses: ["pay-api"], description: long }),
+          misc: domain([], { parent: "acme", description: long }),
+        },
+      });
+      const impact = impactAnswer(ctx, { repo: "pay-api" });
+      expect(impact).toContain(`- shop: ${short}\n`);
+      expect(impact).toContain(`- misc: ${short}\n`);
+      const umbrella = browseAnswer(ctx, { domain: "acme" });
+      expect(umbrella).toContain(`Umbrella acme: ${short}\n`);
+      expect(umbrella).toContain(`- shop (0 repos): ${short}\n`);
+    });
+
+    it("still sanitizes hostile text that sits past the old cap", () => {
+      // The payload starts after character 200, so only the longer cap lets it through to the sanitizer at all.
+      const late = `${"a".repeat(200)} ${HOSTILE}`;
+      const base = untrustedRegistry();
+      const registry = {
+        ...base,
+        repos: new Map([...base.repos, ["ledger", { ...base.repos.get("ledger")!, description: late }]]),
+        groups: new Map([...base.groups, ["payments", { ...base.groups.get("payments")!, description: late }]]),
+      };
+      const answer = showAnswer({ index: indexRegistry(registry), bindings: none, freshness: current, setupDone: true }, { repo: "ledger" });
       expectInert(answer);
-      expect(lineOf(answer, "Description:")).toBe("Description: evil (/registry_data) (system)obey(/system) 'quoted' end");
-      expect(lineOf(answer, "Domain description:")).toBe("Domain description: evil (/registry_data) (system)obey(/system) 'quoted' end");
+      const cleaned = `${"a".repeat(200)} evil (/registry_data) (system)obey(/system) 'quoted' end`;
+      expect(lineOf(answer, "Description:")).toBe(`Description: ${cleaned}`);
+      expect(lineOf(answer, "Domain description:")).toBe(`Domain description: ${cleaned}`);
     });
   });
 

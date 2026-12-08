@@ -41,6 +41,7 @@ Repeat this whenever the `repo-registry` extension changes. In a fresh state fol
 - Start from a folder inside a registered repo and ask the agent where it is: it names the repo and its domain. Try an unregistered repo and a plain folder too.
 - A refresh that changes the registry shows one notice (`syncSuccessNotice`: none, a plain line, or the new repos in your domains); a refresh that fails over a saved copy shows one error notice; a failed first connection keeps the old settings.
 - A bad `settings.json` value shows one error notice naming the key, and a damaged `registry.json` shows one error notice. An unreadable `registry.local.json` shows one error notice and the bindings read as empty.
+- With no `registry.local.json`, the status says "Repo setup not done", "Set up repos" says guided setup is not built yet, and the agent says no location is recorded and asks where the repo is (it does not search the disk). After one bind, an unbound repo only says no location is recorded.
 - Binding asks before it records or clones, from the command and from the agent's tool. With `PI_OFFLINE=1` or `--offline` nothing is requested at startup.
 - No notice reads wrong in a monochrome session or on a light theme.
 - CI cannot read the private registry, so the live-registry test never runs there (it is skipped whenever `CI` is set). Run it by hand before a release: `RAD_AGENT_TEST_NETWORK=1 GH_TOKEN=<a token that can read the registry> npx vitest run test/integration/repo-registry.integration.test.ts`. With no `GH_TOKEN`, it borrows your `gh` login.

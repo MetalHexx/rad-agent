@@ -219,7 +219,7 @@ describe("status", () => {
       await h.run();
       expect(h.notices()).toEqual([
         [
-          "Guided repo setup is not built yet. For now, tell the agent the folder where a repo lives and it will bind it, or ask it to clone the repo.",
+          "Guided repo setup is not built yet. For now, tell the agent the folder where a repo lives and it will offer to bind it, or ask it to clone the repo.",
           "info",
         ],
       ]);

@@ -29,7 +29,7 @@ const WIDTH = 76;
 const ASK = "Repo registry on GitHub (owner/name)";
 const ACTIONS = ["Refresh now", "Change registry", "Set up repos", "Bind a repo", "Close"] as const;
 const SETUP_LATER =
-  "Guided repo setup is not built yet. For now, tell the agent the folder where a repo lives and it will bind it, or ask it to clone the repo.";
+  "Guided repo setup is not built yet. For now, tell the agent the folder where a repo lives and it will offer to bind it, or ask it to clone the repo.";
 const registrySetting = repoRegistrySettingsSpec["registry"]!;
 
 /** `/repo-registry`: sets up a registry when none is connected, otherwise shows its status and what can be done. */

@@ -14,7 +14,7 @@ Unit, integration and end-to-end suites (vitest, three projects), and the suppor
 - Run the app only inside `createSandbox()`: a temp home, the state folder redirected, the update check off, `PI_*` and provider credentials removed. Never touch the real `~/.rad` or `~/.pi`.
 - Test behaviour, never the wording of the repo's own markdown docs. Nothing asserts on `AGENTS.md`, a skill or `docs/`.
 - Take names from `product.json` through `PRODUCT` and `envName()`, not literals, so a rename stays cheap.
-- Use a stub model, not a real provider. Network-using tests are gated by `RAD_AGENT_TEST_NETWORK=1`.
+- Use a stub model, not a real provider. Network-using tests are gated by `RAD_AGENT_TEST_NETWORK=1`, and the live registry test is also skipped whenever `CI` is set.
 - Code that reads `NO_COLOR` or `TERM` stubs them with `vi.stubEnv`, so a developer's shell cannot change the result.
 - Unit tests must not need `dist/`. Clean up temp folders in `afterEach`.
 
