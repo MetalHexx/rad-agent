@@ -39,3 +39,13 @@ export function releasesBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   if (override) return override.replace(/\/+$/, "");
   return `https://github.com/${PRODUCT.repository}/releases`;
 }
+
+/** Overrides the GitHub API the repo registry talks to. Only a test seam: credentials are never sent to it. */
+export const ENV_GITHUB_API_URL: string = envName("GITHUB_API_URL");
+
+/** Base URL of the GitHub API (or the `<PREFIX>_GITHUB_API_URL` override), without a trailing slash. */
+export function githubApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env[ENV_GITHUB_API_URL];
+  if (override) return override.replace(/\/+$/, "");
+  return "https://api.github.com";
+}

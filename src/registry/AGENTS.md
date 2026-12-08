@@ -1,6 +1,6 @@
 # src/registry
 
-The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. Refresh and the bindings writer join it in later tasks.
+The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. The sync half (settings, store, credentials, GitHub fetch, refresh, notices) lives here too; the bindings writer joins it in a later task.
 
 ## Owns
 
@@ -13,6 +13,11 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `impact.ts`: `computeImpact`, the registry README's three tiers for a repo (declared, same domain, other groups under the root).
 - `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown.
 - `answers.ts`: the four bounded answers (`browseAnswer`, `showAnswer`, `impactAnswer`, `searchAnswer`) and `notAvailableAnswer`.
+- `settings.ts`: `REPO_REGISTRY`, `repoRegistrySettingsSpec`, `loadRepoRegistrySettings`.
+- `store.ts`: the files in `<state>/builtin/repo-registry/` (`registry.json`, `registry.sync.json`, `registry.local.json`) and their atomic reads and writes.
+- `run.ts`: `RunCommand` and `runCommand`, the only way this folder spawns a process; `neutralCwd`.
+- `credentials.ts`: `borrowGitHubToken`. `github.ts`: `fetchPublishedCommit`, `fetchRegistryText`, `RegistryFetchError`.
+- `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `refreshProblemWords`.
 - `awareness.ts`: `awarenessSection`, the system-prompt paragraph by standing, and the fixed `HABITS`.
 
 ## Rules
@@ -29,6 +34,11 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Answer and section sizes come from `ANSWER_CAPS` and `siblingLimit`, never from the registry. A new answer needs a cap and a test on a large registry.
 - Impact is the registry README's rule and nothing more: do not add filters or ranking of our own.
 
+- Network: only `github.ts` talks to GitHub, through an injectable `fetch`. `registry.json` is the exact bytes served, swapped in only after they parse; the commit lives only in `registry.sync.json`. Refresh and the fetchers never throw past their contract.
+- Credentials: `Authorization` goes only when `apiBase` is `GITHUB_API`, so the `<PREFIX>_GITHUB_API_URL` test seam never sees a token. A 401 to a request that carried a token is retried once anonymously (a stale token must not break a public registry). A token is never logged, written, or put in a notice, answer or error message. `borrowGitHubToken` caches nothing.
+- Processes: every `git`/`gh` call goes through `RunCommand` with `cwd: neutralCwd()`, never a repo folder (a repo-local `credential.helper` is a shell command). No shell, and `git credential fill` gets `GIT_ASKPASS=""` and `GIT_TERMINAL_PROMPT=0`. On POSIX the child has no controlling terminal; pi's TUI owns the terminal.
+- A refresh `detail` is for logs and tests; notices and answers use only `refreshProblemWords` and validated names and dates.
+
 ## Pitfalls
 
 - Dangling `members`, `uses` and `parent` names are legal; skip them where used.
@@ -36,4 +46,4 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 
 ## Tests
 
-`test/unit/registry/*.test.ts`, on temp folders built by `test/support/registry-fixtures.ts`; no git needed. `untrustedRegistry()` skips `parseRegistry` so a test can feed hostile strings to the renderers; use it for any new rendered field.
+`test/unit/registry/*.test.ts`, on temp folders built by `test/support/registry-fixtures.ts`; no git needed. Inject `RunCommand` and `fetch`: no test touches the network or runs real `gh`/`git` credential commands (`run.test.ts` spawns `process.execPath`). `untrustedRegistry()` skips `parseRegistry` so a test can feed hostile strings to the renderers; use it for any new rendered field.
