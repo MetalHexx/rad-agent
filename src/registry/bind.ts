@@ -3,13 +3,13 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { readBindings, type BindingsFile } from "./bindings.js";
 import { remoteIdentity } from "./identity.js";
 import { findGitLocation, type GitLocation } from "./location.js";
+import { REMOTE } from "./model.js";
 import { gitEnv, neutralCwd, runCommand, type RunCommand } from "./run.js";
 import { sanitizeRegistryText } from "./text.js";
 import type { RegistryIndex } from "./tree.js";
 
 const CLONE_TIMEOUT_MS = 10 * 60 * 1000;
 const CONFIG_TIMEOUT_MS = 5000;
-const REMOTE = /^(?:https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+|git@github\.com:[A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/i;
 const SIGN_IN = /Permission denied|Host key verification failed/i;
 
 export type VerifyResult = { ok: true; root: string } | { ok: false; problem: string; mainCheckout?: string };

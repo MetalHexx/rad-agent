@@ -147,12 +147,13 @@ async function connect(o: RepoRegistryCommandOptions, ctx: ExtensionCommandConte
     say(ctx, { level: "error", text: "Repo registry settings.json could not be written; the registry was not connected." });
     return;
   }
-  ensureSchemaCopy(dir, settingsSchema(`${o.product.name} repo registry settings`, repoRegistrySettingsSpec));
+  const schemaProblem = ensureSchemaCopy(dir, settingsSchema(`${o.product.name} repo registry settings`, repoRegistrySettingsSpec));
 
   applyRefresh(session, outcome, o.now(), true);
   session.settings.registry = registry;
   const stats = session.index ? statsSentence(session.index) : "no copy yet";
   say(ctx, { level: "info", text: `Connected to ${registry}: ${stats}. Run /reload to give the agent the registry.` });
+  if (schemaProblem !== undefined) say(ctx, { level: "error", text: `Repo registry ${schemaProblem}` });
 }
 
 async function bindARepo(o: RepoRegistryCommandOptions, ctx: ExtensionCommandContext): Promise<void> {

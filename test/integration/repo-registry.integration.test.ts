@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +12,8 @@ import { refreshRegistry } from "../../src/registry/refresh.js";
 import { readCopy, registryFiles } from "../../src/registry/store.js";
 import { indexRegistry } from "../../src/registry/tree.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
-import { REPO_ROOT, runOnce } from "../support/rad-agent-process.js";
+import { ENV_GITHUB_API_URL } from "../../src/product.js";
+import { REPO_ROOT, runOnce, startRpc } from "../support/rad-agent-process.js";
 import { makeGitRepo } from "../support/registry-fixtures.js";
 import { createSandbox, type Sandbox } from "../support/sandbox.js";
 import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
@@ -87,6 +90,53 @@ describe("repo registry", () => {
     expect(request.toolNames.filter((name) => name.startsWith("repo_registry_"))).toEqual([]);
     expect(JSON.stringify(request.messages)).not.toContain("<repo_registry>");
     expect(reachedPiDev(proxy), `proxy saw: ${proxy.hosts.join(", ")}`).toBe(false);
+  });
+});
+
+describe("the startup refresh, against a local GitHub API", () => {
+  let sandbox: Sandbox;
+  let api: Server;
+  let requests: string[];
+  let apiUrl: string;
+
+  beforeEach(async () => {
+    sandbox = await createSandbox();
+    requests = [];
+    api = createServer((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.statusCode = 404;
+      res.end("{}");
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    const dir = join(sandbox.stateDir, "builtin", "repo-registry");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "settings.json"), JSON.stringify({ registry: "example/registry" }));
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => api.close(() => resolve()));
+    await sandbox.dispose();
+  });
+
+  async function startUp(extra: string[]): Promise<void> {
+    const rpc = startRpc(["--mode", "rpc", "--no-session", ...extra], sandbox, { [ENV_GITHUB_API_URL]: apiUrl });
+    try {
+      await rpc.waitFor((r) => r.type === "extension_ui_request" && r.method === "setTitle", 60_000);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    } finally {
+      await rpc.close();
+    }
+  }
+
+  it("asks the registry's host for the published commit at startup", async () => {
+    await startUp([]);
+    expect(requests).toEqual(["GET /repos/example/registry/commits/published"]);
+  });
+
+  it("makes no request under --offline, so the host hands the extension pi's live environment", async () => {
+    await startUp(["--offline"]);
+    expect(requests).toEqual([]);
   });
 });
 

@@ -5,7 +5,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 ## Owns
 
 - `branding/index.ts`: `createBrandingExtension` registers the header and the title, and keeps the title's re-assert timers (`TITLE_REASSERT_DELAYS_MS`).
-- `welcome/index.ts`: `createWelcomeExtension` and `noUsableProvider`, which reads pi's startup snapshot (`ctx.model`, `ctx.modelRegistry.getAvailable()`).
+- `welcome/index.ts`: `createWelcomeExtension` and `noUsableProvider`, which reads pi's startup snapshot: `ctx.model` (when nothing is chosen pi reports a placeholder with provider, id and api all `"unknown"`, never `undefined`) and `ctx.modelRegistry.getAvailable()`.
 - `repo-registry/index.ts`: `createRepoRegistryExtension`: settings and tools at load, the copy, standing and fixed prompt section at each `session_start`, and the background refresh with its notices. `session.ts` is the `RegistrySession` the tools read at call time; `tools.ts` defines the four read-only query tools and `repo_registry_bind`; `bind.ts` is the confirm-first bind and clone flow both the tool and `command.ts` (`/repo-registry`: setup, status, refresh, change, bind) share. The tool set is fixed at load, so a registry connected by the command needs a `/reload`. The logic is in `src/registry`.
 - The host lists each factory in `src/host/run.ts` as a built-in (`builtin:branding`, `builtin:welcome`, `builtin:repo-registry`); `-builtin:welcome` switches one off. A name must not collide with pi's own built-ins.
 
@@ -39,4 +39,4 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 ## Tests
 
-`test/unit/extensions/` with `fake-pi.ts` (a fake pi and fake themes; it has a usable provider by default, so welcome tests pass `model: undefined, available: []`). The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only). `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry. The by-eye checklist is in `docs/maintaining.md`.
+`test/unit/extensions/` with `fake-pi.ts` (a fake pi and fake themes; it has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`). `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty. The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only). `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry. The by-eye checklist is in `docs/maintaining.md`.

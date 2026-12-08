@@ -1,6 +1,6 @@
-import { PRODUCT } from "../product.js";
+import { GITHUB_API, PRODUCT } from "../product.js";
 
-export const GITHUB_API = "https://api.github.com";
+export { GITHUB_API };
 
 export type FetchLike = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
 

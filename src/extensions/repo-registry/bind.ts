@@ -21,7 +21,7 @@ interface BindEnv {
   run?: RunCommand;
 }
 
-const MAX_NAME = 80;
+const MAX_NAME = 200;
 const UNSAFE = "That path has characters that can't be shown safely; nothing was done.";
 const DECLINED = "The person declined; nothing was bound.";
 const CLONE_ELSEWHERE = "Clone somewhere else";

@@ -86,7 +86,7 @@ export function createQueryTools(session: RegistrySession): ToolDefinition[] {
       name: "repo_registry_show",
       label: "Repo registry: show",
       description:
-        "Use when you need to read or work in another repo. It returns what the registry says about that repo: its description, owning domain, what it uses, and whether it is on this machine and where.",
+        "Use when you need to read or work in another repo. It returns what the registry says about that repo: its description, owning domain, and whether it is on this machine and where.",
       snippet: "Show one repo from the registry and where it lives on this machine.",
       habits: [3, 4],
       parameters: {

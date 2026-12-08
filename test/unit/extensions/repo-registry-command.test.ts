@@ -148,6 +148,20 @@ describe("setup", () => {
     }
   });
 
+  it("connects, then says so in one more error line when the schema copy cannot be written", async () => {
+    seed({});
+    mkdirSync(join(dir, "settings.schema.json"));
+    const h = harness();
+    typing(h, "Acme/registry");
+    await h.run();
+
+    expect(readJson("settings.json")["registry"]).toBe("Acme/registry");
+    expect(h.notices()).toEqual([
+      [expect.stringContaining("Connected to Acme/registry"), "info"],
+      [expect.stringContaining("settings.schema.json could not be written"), "error"],
+    ]);
+  });
+
   it("does nothing when the person cancels", async () => {
     const h = harness();
     await h.run();

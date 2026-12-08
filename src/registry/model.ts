@@ -43,10 +43,10 @@ const SOURCE_SHA = /^[0-9a-f]{40}$/;
 const GENERATED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 const GITHUB = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/([A-Za-z0-9._-]{1,100})$/;
-const REMOTE = /^(?:https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+|git@github\.com:[A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/i;
+export const REMOTE = /^(?:https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+|git@github\.com:[A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/i;
 const OWNER_TEAM = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/[a-z0-9](?:[a-z0-9_:-]*[a-z0-9])?$/;
-// Git ref names cannot hold whitespace or control characters; `<`, `>` and `"` are refused because the branch is printed.
-const BRANCH = /^[^\u0000-\u0020\u007f<>"]{0,255}$/;
+// Git ref names cannot hold whitespace or control characters. Nothing else is refused: the branch is sanitized where it is printed.
+const BRANCH = /^[^\u0000- \u007f]{0,255}$/;
 const MAX_KEY_IN_DETAIL = 40;
 
 class Invalid extends Error {}

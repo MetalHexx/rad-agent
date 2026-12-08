@@ -7,14 +7,19 @@ export interface WelcomeExtensionOptions {
   product: Product;
 }
 
+/** pi's stand-in when it has chosen no model: provider, id and api all "unknown" (pi's own `isUnknownModel`). */
+function isPlaceholderModel(model: ExtensionContext["model"]): boolean {
+  return model === undefined || (model.provider === "unknown" && model.id === "unknown" && model.api === "unknown");
+}
+
 /**
- * True only when pi chose no model and its availability snapshot is empty. pi picks the session model only from
- * providers with configured auth, so this is pi's own verdict on whether anything is signed in. A throw means
- * "don't show".
+ * True only when pi chose no model (it reports a placeholder, not `undefined`) and its availability snapshot is
+ * empty. pi picks the session model only from providers with configured auth, so this is pi's own verdict on
+ * whether anything is signed in. A throw means "don't show".
  */
 export function noUsableProvider(ctx: Pick<ExtensionContext, "model" | "modelRegistry">): boolean {
   try {
-    return ctx.model === undefined && ctx.modelRegistry.getAvailable().length === 0;
+    return isPlaceholderModel(ctx.model) && ctx.modelRegistry.getAvailable().length === 0;
   } catch {
     return false;
   }

@@ -22,7 +22,7 @@ Unit, integration and end-to-end suites (vitest, three projects), and the suppor
 
 - Pty tests (`tui.integration.test.ts`) run only where a pty exists: Linux (`script`) and macOS (`python3`). They are skipped on Windows, so a Windows-only green proves nothing about the TUI. Run them on Linux (WSL works).
 - Unset `RAD_AGENT_BUILD_DIR` tests `dist/cli.js` after a build; it carries no bundled `rg` or `fd`, so the no-download check runs only with a packaged build.
-- The welcome shows only while no model provider is set up, and it covers the header's lower rows, so a no-provider test cannot expect the hint; launch again with a provider (the stub `models.json` and flags) to check the header. In the unit tests, `createFakePi` has a usable provider by default; pass `model: undefined, available: []` for none.
+- The welcome shows only while no model provider is set up, and it covers the header's lower rows, so a no-provider test cannot expect the hint; launch again with a provider (the stub `models.json` and flags) to check the header. In the unit tests, `createFakePi` has a usable provider by default; pass `model: PI_NO_MODEL, available: []` for none (real pi reports a placeholder model, never `undefined`).
 - Wait for a screen's own text with `waitForOutput`, not a fixed delay; the product name alone is not proof, because the terminal title carries it too.
 
 ## Tests

@@ -150,12 +150,14 @@ describe("parseRegistry", () => {
     expect(keyed.detail.length).toBeLessThan(120);
   });
 
-  it("rejects a default_branch that is unsafe to print", () => {
-    for (const branch of ["<b>", 'a"b', "a\nb", "a b", "a\u001b[31m"]) {
+  it("rejects a default_branch with whitespace or control characters, and keeps one with printable punctuation", () => {
+    for (const branch of ["a\nb", "a b", "a\u001b[31m"]) {
       const result = parseEdited((doc) => (doc.repos["rad-agent"].default_branch = branch));
       expect(result).toMatchObject({ ok: false, reason: "invalid" });
       if (!result.ok) expect(result.detail).toContain("repos.rad-agent.default_branch");
     }
-    expect(parseEdited((doc) => (doc.repos["rad-agent"].default_branch = "release/1.x")).ok).toBe(true);
+    for (const branch of ["release/1.x", "<b>", 'a"b']) {
+      expect(parseEdited((doc) => (doc.repos["rad-agent"].default_branch = branch)).ok, branch).toBe(true);
+    }
   });
 });

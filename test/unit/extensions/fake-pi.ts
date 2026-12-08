@@ -12,6 +12,9 @@ export const fakeThemeWithColour = (mode: "truecolor" | "256color") => ({ ...fak
 
 export const stripAnsi = (text: string): string => text.replace(/\u001b\[[0-9;]*m/g, "");
 
+/** What real pi reports as `ctx.model` when it has chosen no model: a placeholder, never `undefined`. */
+export const PI_NO_MODEL = { provider: "unknown", id: "unknown", api: "unknown", name: "unknown" };
+
 const DEFAULT_MODEL = { provider: "stub", id: "stub-model" };
 const DEFAULT_AVAILABLE: unknown[] = [{}];
 
@@ -19,7 +22,7 @@ export interface FakeOptions {
   mode?: "tui" | "rpc" | "json" | "print";
   cwd?: string;
   sessionName?: string;
-  /** pi's chosen model. Defaults to a stub model, so a provider is usable; pass `undefined` for none. */
+  /** pi's chosen model. Defaults to a stub model, so a provider is usable; pass `PI_NO_MODEL` for none. */
   model?: unknown;
   /** What `modelRegistry.getAvailable()` returns. Defaults to one entry; pass `[]` for no usable provider. */
   available?: unknown[];

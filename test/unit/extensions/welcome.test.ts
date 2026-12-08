@@ -4,7 +4,7 @@ import { BANNER } from "../../../src/tui-components/banner.js";
 import { createWelcomeExtension, noUsableProvider } from "../../../src/extensions/welcome/index.js";
 import { createWelcomeComponent, WELCOME_OVERLAY_OPTIONS } from "../../../src/tui-components/welcome.js";
 import { PRODUCT } from "../../../src/product.js";
-import { createFakePi, fakeTheme, stripAnsi, type FakeOptions } from "./fake-pi.js";
+import { createFakePi, fakeTheme, PI_NO_MODEL, stripAnsi, type FakeOptions } from "./fake-pi.js";
 
 beforeEach(() => {
   vi.stubEnv("NO_COLOR", "");
@@ -19,7 +19,7 @@ type Built = { render(width: number): string[]; handleInput(data: string): void 
 
 /** Starts with no usable model provider unless the test says otherwise. */
 function launch(mode: "tui" | "rpc" | "print" | "json", reason: string, opts: FakeOptions = {}) {
-  const fake = createFakePi({ mode, model: undefined, available: [], ...opts });
+  const fake = createFakePi({ mode, model: PI_NO_MODEL, available: [], ...opts });
   createWelcomeExtension({ product: PRODUCT })(fake.pi);
   return fake.emit("session_start", { reason }).then(() => fake);
 }
@@ -51,9 +51,11 @@ describe("welcome: when it shows", () => {
 
   it("shows only when there is no model and nothing available", async () => {
     const cases: [string, FakeOptions, boolean][] = [
-      ["no model, nothing available", { model: undefined, available: [] }, true],
-      ["a model, nothing available", { model: { id: "m" }, available: [] }, false],
-      ["no model, something available", { model: undefined, available: [{}] }, false],
+      ["no model, nothing available", { model: PI_NO_MODEL, available: [] }, true],
+      ["a missing model, nothing available", { model: undefined, available: [] }, true],
+      ["a real model, nothing available", { model: { provider: "stub", id: "stub-model", api: "openai-completions" }, available: [] }, false],
+      ["a model with only some fields unknown, nothing available", { model: { provider: "unknown", id: "m", api: "unknown" }, available: [] }, false],
+      ["no model, something available", { model: PI_NO_MODEL, available: [{}] }, false],
       ["a model and something available", { model: { id: "m" }, available: [{}] }, false],
     ];
     for (const [name, opts, shows] of cases) {
@@ -67,9 +69,9 @@ describe("welcome: when it shows", () => {
     const throws = () => {
       throw new Error("stale");
     };
-    expect(noUsableProvider({ model: undefined, modelRegistry: none } as never)).toBe(true);
+    expect(noUsableProvider({ model: PI_NO_MODEL, modelRegistry: none } as never)).toBe(true);
     expect(noUsableProvider({ get model() { return throws(); }, modelRegistry: none } as never)).toBe(false);
-    expect(noUsableProvider({ model: undefined, modelRegistry: { getAvailable: throws } } as never)).toBe(false);
+    expect(noUsableProvider({ model: PI_NO_MODEL, modelRegistry: { getAvailable: throws } } as never)).toBe(false);
   });
 
   it("does not show on reload, or in print, json and rpc modes", async () => {
@@ -86,7 +88,7 @@ describe("welcome: when it shows", () => {
   });
 
   it("does not throw when the overlay request is rejected", async () => {
-    const fake = createFakePi({ mode: "tui", model: undefined, available: [] });
+    const fake = createFakePi({ mode: "tui", model: PI_NO_MODEL, available: [] });
     fake.custom.mockImplementation(() => Promise.reject(new Error("stale")));
     createWelcomeExtension({ product: PRODUCT })(fake.pi);
     await fake.emit("session_start", { reason: "startup" });
@@ -94,7 +96,7 @@ describe("welcome: when it shows", () => {
   });
 
   it("is dismissed by any key, once, and is not awaited", async () => {
-    const fake = createFakePi({ mode: "tui", model: undefined, available: [] });
+    const fake = createFakePi({ mode: "tui", model: PI_NO_MODEL, available: [] });
     let resolveCustom: () => void = () => {};
     fake.custom.mockImplementation(() => new Promise<void>((resolve) => (resolveCustom = resolve)));
     createWelcomeExtension({ product: PRODUCT })(fake.pi);

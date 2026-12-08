@@ -105,5 +105,5 @@ export function settingsNotice(problems: string[]): Notice | undefined {
 
 /** Said when the local copy cannot be read back. */
 export function damagedCopyNotice(): Notice {
-  return notice("error", "Repo registry copy is damaged; it will be fetched again.");
+  return notice("error", "Repo registry copy is damaged; the next refresh will replace it.");
 }

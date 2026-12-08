@@ -109,6 +109,15 @@ describe("load", () => {
     expect(schema.title).toBe(`${PRODUCT.name} repo registry settings`);
   });
 
+  it("adds a schema copy that cannot be written to the one startup settings notice", async () => {
+    seed();
+    mkdirSync(join(registryDir, "settings.schema.json"));
+    const t = setup();
+    await t.start();
+    expect(t.notify).toHaveBeenCalledWith(expect.stringContaining("settings.schema.json could not be written"), "error");
+    expect(t.notify.mock.calls.filter(([, level]) => level === "error")).toHaveLength(1);
+  });
+
   it("registers the four query tools and the bind tool, with fixed text", () => {
     seed({ copy: SMALL });
     const t = setup();

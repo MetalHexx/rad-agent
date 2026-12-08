@@ -41,7 +41,8 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
   return (pi) => {
     const dir = builtinDir(o.stateDir, REPO_REGISTRY);
     const { settings, problems } = loadRepoRegistrySettings(dir);
-    ensureSchemaCopy(dir, settingsSchema(`${o.product.name} repo registry settings`, repoRegistrySettingsSpec));
+    const schemaProblem = ensureSchemaCopy(dir, settingsSchema(`${o.product.name} repo registry settings`, repoRegistrySettingsSpec));
+    if (schemaProblem !== undefined) problems.push(schemaProblem);
 
     const session = createRegistrySession(settings, registryFiles(dir));
     // The tool set is fixed at load, so a registry the command connects later takes effect only after a reload.
