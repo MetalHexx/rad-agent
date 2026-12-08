@@ -160,11 +160,11 @@ export function browseAnswer(ctx: AnswerContext, input: { domain?: string; page?
 /** Where a repo is on this machine; `path` is `undefined` when it has none or cannot be shown whole. */
 function locationLine(status: BindingStatus, path: string | undefined): string {
   if (status.kind === "bound") {
-    return path === undefined ? "On this machine, at a path that cannot be shown here." : `On this machine: ${path}`;
+    return path === undefined ? "On this machine, at a path that cannot be shown here." : `On this machine: "${path}"`;
   }
   if (status.kind === "stale") {
     const why = status.why === "missing" ? "it is gone" : "it holds a different repo";
-    return `Bound to ${path ?? "a folder on this machine"}, but ${why}. Offer to bind it again with repo_registry_bind.`;
+    return `Bound to ${path === undefined ? "a folder on this machine" : `"${path}"`}, but ${why}. Offer to bind it again with repo_registry_bind.`;
   }
   return "Not on this machine. Offer to clone it with repo_registry_bind.";
 }

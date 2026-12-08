@@ -74,7 +74,7 @@ describe("awarenessSection: registered", () => {
     const location = findGitLocation(makeWorktree(main, join(temp, "wt")))!;
     const text = awarenessSection(acme, registered("pay-api", location), opts);
     expect(text).toContain("You're in a worktree of pay-api.");
-    expect(text).toContain(`Its main checkout is at ${main}. Work here, not there.`);
+    expect(text).toContain(`Its main checkout is at "${main}". Work here, not there.`);
   });
 
   it("leaves out a main checkout path that cannot be shown whole", () => {

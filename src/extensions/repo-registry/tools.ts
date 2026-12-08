@@ -11,7 +11,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 
 /** The answer context for the session's current copy, or `undefined` while there is none. */
-export function answerContext(session: RegistrySession): AnswerContext | undefined {
+function answerContext(session: RegistrySession): AnswerContext | undefined {
   if (!session.index) return undefined;
   return {
     index: session.index,

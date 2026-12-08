@@ -70,6 +70,24 @@ describe("computeImpact", () => {
     expect(computeImpact(index(smallRegistries.deployable), "ledger")!.owner).toBeUndefined();
   });
 
+  it("does not count a group as a declared user of a repo it lists itself, even through a sibling deployable", () => {
+    const base = smallRegistries.uses;
+    const document: RegistryDocument = {
+      ...base,
+      repo_groups: {
+        acme: { kind: "domain", description: "Umbrella", members: [] },
+        // payments owns pay-api and says it uses a release train that also lists pay-api: it still owns the repo.
+        payments: { kind: "domain", description: "Payments", members: ["pay-api", "ledger"], parent: "acme", uses: ["train"] },
+        train: { kind: "deployable", description: "Release train", members: ["pay-api", "web"], parent: "acme" },
+        storefront: { kind: "domain", description: "Storefront", members: ["web"], parent: "acme", uses: ["pay-api"] },
+      },
+    };
+    const tiers = computeImpact(index(document), "pay-api")!;
+    expect(tiers.owner?.name).toBe("payments");
+    expect(names(tiers.declared)).toEqual(["storefront"]);
+    expect(names(tiers.otherGroups)).toEqual([]);
+  });
+
   it("counts a group that names the repo and an ancestor group of its owner", () => {
     const small = computeImpact(index(smallRegistries.uses), "pay-api")!;
     expect(names(small.declared)).toEqual(["storefront"]);

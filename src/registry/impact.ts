@@ -6,7 +6,7 @@ export interface ImpactTiers {
   repo: RepoEntry;
   /** The domain that lists the repo; a repo with no owner has only `declared`. */
   owner?: GroupEntry;
-  /** Tier 1: groups whose `uses` names the repo, or a group that contains it. */
+  /** Tier 1: groups whose `uses` names the repo, or a group that contains it. A group that lists the repo itself owns it, so it is not a user of it. */
   declared: GroupEntry[];
   /** Tier 2: the owner domain's other repos, unfiltered. */
   sameDomain: string[];
@@ -41,8 +41,9 @@ export function computeImpact(index: RegistryIndex, repoName: string): ImpactTie
     }
     return found;
   };
+  const owns = (group: GroupEntry): boolean => group.members.some((member) => index.repo(member)?.name === repo.name);
   const declared = [...index.registry.groups.values()]
-    .filter((group) => kept(group) && group.uses.some(reachesRepo))
+    .filter((group) => kept(group) && !owns(group) && group.uses.some(reachesRepo))
     .sort((a, b) => byName(a.name, b.name));
 
   const tiers: ImpactTiers = { repo, declared, sameDomain: [], otherGroups: [], inSandbox };

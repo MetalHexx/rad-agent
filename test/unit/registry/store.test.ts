@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readCopy, readSyncState, registryFiles, writeCopy, writeSyncState } from "../../../src/registry/store.js";
+import { readCopy, readSyncState, REFRESH_PROBLEMS, registryFiles, writeCopy, writeSyncState } from "../../../src/registry/store.js";
 import { generateRegistry } from "../../support/registry-fixtures.js";
 
 let dir: string;
@@ -35,6 +35,14 @@ describe("sync state", () => {
     expect(readSyncState(files)).toEqual({});
     writeFileSync(files.sync, "[1]");
     expect(readSyncState(files)).toEqual({});
+  });
+
+  it("reads back every problem a refresh can record", () => {
+    const files = registryFiles(dir);
+    for (const problem of REFRESH_PROBLEMS) {
+      writeFileSync(files.sync, JSON.stringify({ lastRefresh: { at: "t", ok: false, problem } }));
+      expect(readSyncState(files).lastRefresh?.problem).toBe(problem);
+    }
   });
 
   it("drops fields of the wrong type or an unknown problem", () => {

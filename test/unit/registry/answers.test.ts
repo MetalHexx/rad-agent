@@ -184,17 +184,17 @@ describe("showAnswer", () => {
   it("says where a bound repo is", () => {
     const folder = makeGitRepo(join(temp, "pay-api"), { origin: "https://github.com/acme/pay-api" });
     const answer = showAnswer(contextFor(impactRegistry, bindingFor(folder)), { repo: "pay-api" });
-    expect(answer).toContain(`On this machine: ${folder}`);
+    expect(answer).toContain(`On this machine: "${folder}"`);
     expect(closing(answer)[2]).toMatch(/^Next: repo_registry_impact/);
   });
 
   it("reports a stale binding and offers to bind again", () => {
     const gone = showAnswer(contextFor(impactRegistry, bindingFor(join(temp, "gone"))), { repo: "pay-api" });
-    expect(gone).toContain(`Bound to ${join(temp, "gone")}, but it is gone. Offer to bind it again with repo_registry_bind.`);
+    expect(gone).toContain(`Bound to "${join(temp, "gone")}", but it is gone. Offer to bind it again with repo_registry_bind.`);
 
     const other = makeGitRepo(join(temp, "other"), { origin: "https://github.com/acme/web" });
     const different = showAnswer(contextFor(impactRegistry, bindingFor(other)), { repo: "pay-api" });
-    expect(different).toContain(`Bound to ${other}, but it holds a different repo. Offer to bind it again with repo_registry_bind.`);
+    expect(different).toContain(`Bound to "${other}", but it holds a different repo. Offer to bind it again with repo_registry_bind.`);
   });
 
   it("leaves out a path it cannot show whole", () => {

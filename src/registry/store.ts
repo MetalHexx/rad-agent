@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseRegistry, type Registry } from "./model.js";
-import type { RefreshProblem } from "./refresh.js";
 
 export interface RegistryFiles {
   dir: string;
@@ -22,6 +21,10 @@ export function registryFiles(dir: string): RegistryFiles {
   };
 }
 
+/** Every way a refresh can fail. The type and the sync-file reader both come from this list. */
+export const REFRESH_PROBLEMS = ["unreachable", "access", "not-found", "bad-response", "invalid", "too-new", "write"] as const;
+export type RefreshProblem = (typeof REFRESH_PROBLEMS)[number];
+
 export interface LastRefresh {
   /** ISO time. */
   at: string;
@@ -35,15 +38,14 @@ export interface SyncState {
   lastRefresh?: LastRefresh;
 }
 
-const PROBLEMS: readonly string[] = ["unreachable", "access", "not-found", "bad-response", "invalid", "too-new", "write"];
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 function readLastRefresh(value: unknown): LastRefresh | undefined {
   if (!isRecord(value) || typeof value.at !== "string" || typeof value.ok !== "boolean") return undefined;
   const last: LastRefresh = { at: value.at, ok: value.ok };
-  if (typeof value.problem === "string" && PROBLEMS.includes(value.problem)) last.problem = value.problem as RefreshProblem;
+  const problem = REFRESH_PROBLEMS.find((known) => known === value.problem);
+  if (problem) last.problem = problem;
   return last;
 }
 

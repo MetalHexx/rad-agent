@@ -84,6 +84,13 @@ describe("host boundary", () => {
     });
   }
 
+  it("keeps recognition to reading files: nothing that recognises a folder can start a process", () => {
+    const recognition = ["location", "recognize", "bindings", "identity", "tree"].map((name) => join(srcDir, "registry", `${name}.ts`));
+    const spawning = /child_process|["']\.\/run\.js["']/;
+    const offenders = recognition.filter((file) => spawning.test(readFileSync(file, "utf8"))).map((file) => relative(srcDir, file));
+    expect(offenders).toEqual([]);
+  });
+
   it("never imports undici statically, so the launch path does not pay to load it", () => {
     const staticImport = /(?:^|\n)\s*(?:import|export)(?!\s+type\b)[^;]*?from\s+["']undici["']|(?:^|\n)\s*import\s+["']undici["']/;
     const offenders = tsFiles(srcDir)

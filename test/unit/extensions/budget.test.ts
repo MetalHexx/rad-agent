@@ -13,9 +13,10 @@ import { createFakePi } from "./fake-pi.js";
  * What the repo registry adds to every request when it is connected, in tokens at four characters each: the tool
  * definitions, one snippet line and the habit bullets, and the largest orientation section.
  *
- * Measured when this was written: connected 1,299 tokens (875 for tools, snippets and bullets plus a 424-token
- * registered section); with habits in the section instead, 1,185 (626 plus 559). The largest awareness block is 424
- * tokens, or 559 with habits. The ceilings are planning estimates the measurement confirmed. Never raise one to
+ * Measured when this was written: connected 1,335 tokens (911 for tools, snippets and bullets plus a 424-token
+ * registered section); with habits in the section instead, 1,221 (662 plus 559). The largest awareness block is 424
+ * tokens, or 559 with habits. The tool figure includes the provider's `{ type: "function", function: ... }` framing,
+ * which a stub model confirmed at 665 tokens for the same five tools. The ceilings are planning estimates the measurement confirmed. Never raise one to
  * make this pass: shorten the text.
  */
 const CONNECTED_CEILING_TOKENS = 1400;
@@ -105,10 +106,15 @@ async function sectionAt(cwd: string, customPrompt?: string): Promise<string> {
   return `<repo_registry>\n${section}\n</repo_registry>`;
 }
 
-/** Definitions always reach the model; the snippet line and the bullets only when pi builds its own prompt. */
+/**
+ * Definitions always reach the model; the snippet line and the bullets only when pi builds its own prompt. A
+ * definition is measured as a provider sends it, `{ type: "function", function: { ... } }`, so the framing counts.
+ */
 function toolTokens(withSnippets: boolean): number {
   const tools = [...load(folders.elsewhere).tools.values()] as ToolDef[];
-  let total = tools.reduce((sum, def) => sum + tokens(JSON.stringify({ name: def.name, description: def.description, parameters: def.parameters })), 0);
+  const wire = (def: ToolDef): string =>
+    JSON.stringify({ type: "function", function: { name: def.name, description: def.description, parameters: def.parameters } });
+  let total = tools.reduce((sum, def) => sum + tokens(wire(def)), 0);
   if (!withSnippets) return total;
   total += tools.reduce((sum, def) => sum + tokens(`- ${def.name}: ${def.promptSnippet ?? ""}`), 0);
   const bullets = new Set(tools.flatMap((def) => def.promptGuidelines ?? []));

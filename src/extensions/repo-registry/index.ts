@@ -140,7 +140,6 @@ function buildSession(
   delete session.index;
   delete session.unavailable;
   delete session.freshness;
-  delete session.standing;
   delete session.sections;
   delete session.section;
 
@@ -176,11 +175,11 @@ function buildSession(
   }
 
   if (index) {
-    session.standing = findStanding(index, ctx.cwd, session.bindings);
+    const standing = findStanding(index, ctx.cwd, session.bindings);
     const limit = session.settings.domainSiblingLimit;
     session.sections = {
-      plain: awarenessSection(index, session.standing, { siblingLimit: limit, includeHabits: false }),
-      withHabits: awarenessSection(index, session.standing, { siblingLimit: limit, includeHabits: true }),
+      plain: awarenessSection(index, standing, { siblingLimit: limit, includeHabits: false }),
+      withHabits: awarenessSection(index, standing, { siblingLimit: limit, includeHabits: true }),
     };
   }
 }

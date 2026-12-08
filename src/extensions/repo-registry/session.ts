@@ -3,7 +3,6 @@ import type { RefreshOutcome } from "../../registry/refresh.js";
 import { indexRegistry } from "../../registry/tree.js";
 import type { Freshness } from "../../registry/answers.js";
 import type { BindingsFile } from "../../registry/bindings.js";
-import type { Standing } from "../../registry/recognize.js";
 import type { RepoRegistrySettings } from "../../registry/settings.js";
 import type { LastRefresh, RegistryFiles } from "../../registry/store.js";
 import type { RegistryIndex } from "../../registry/tree.js";
@@ -23,7 +22,6 @@ export interface RegistrySession {
   /** Undefined while there is no copy. */
   freshness?: Freshness;
   bindings: BindingsFile;
-  standing?: Standing;
   /** Both variants, built at session start from one index snapshot. */
   sections?: { plain: string; withHabits: string };
   /** The variant chosen at the first `before_agent_start`, then fixed. */

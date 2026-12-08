@@ -1,8 +1,8 @@
 import { fetchPublishedCommit, fetchRegistryText, RegistryFetchError, type GitHubSource } from "./github.js";
 import { parseRegistry, type Registry } from "./model.js";
-import { readCopy, readSyncState, writeCopy, writeSyncState, type RegistryFiles, type SyncState } from "./store.js";
+import { readCopy, readSyncState, writeCopy, writeSyncState, type RefreshProblem, type RegistryFiles, type SyncState } from "./store.js";
 
-export type RefreshProblem = "unreachable" | "access" | "not-found" | "bad-response" | "invalid" | "too-new" | "write";
+export type { RefreshProblem };
 
 export type RefreshOutcome =
   | { kind: "unchanged"; registry?: Registry }

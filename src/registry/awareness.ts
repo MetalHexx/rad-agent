@@ -53,7 +53,7 @@ function registeredLines(index: RegistryIndex, standing: Extract<Standing, { kin
   if (standing.location.worktree) {
     const main = standing.location.mainCheckout === undefined ? undefined : safeDisplayPath(standing.location.mainCheckout);
     lines.push(
-      `You're in a worktree of ${repo}. ${main === undefined ? "Its main checkout is elsewhere on this machine." : `Its main checkout is at ${main}.`} Work here, not there.`,
+      `You're in a worktree of ${repo}. ${main === undefined ? "Its main checkout is elsewhere on this machine." : `Its main checkout is at "${main}".`} Work here, not there.`,
     );
   }
 

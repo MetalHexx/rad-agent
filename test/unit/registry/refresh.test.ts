@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -57,6 +57,22 @@ describe("a first refresh", () => {
     expect(readFileSync(files.registry, "utf8")).toBe(text);
     expect(readFileSync(files.registry, "utf8")).not.toContain(SHA1);
     expect(readSyncState(files)).toEqual({ publishedCommit: SHA1, fetchedAt: NOW.toISOString(), lastRefresh: { at: NOW.toISOString(), ok: true } });
+  });
+});
+
+describe("the credential it was given", () => {
+  it("is never written to the state folder, whether the refresh worked or failed", async () => {
+    const token = "tok-123-not-for-disk";
+    const worked = source({ commit: SHA1, content: doc(2) });
+    await refreshRegistry({ files, source: { ...worked.source, token }, now: NOW });
+    const refused = source({ commit: SHA2, content: new Response("no", { status: 500 }) });
+    const outcome = await refreshRegistry({ files, source: { ...refused.source, token }, now: NOW });
+    expect(outcome.kind).toBe("failed");
+
+    const written = readdirSync(dir);
+    expect(written).toContain("registry.json");
+    for (const name of written) expect(readFileSync(join(dir, name), "utf8")).not.toContain(token);
+    expect(JSON.stringify(outcome)).not.toContain(token);
   });
 });
 
