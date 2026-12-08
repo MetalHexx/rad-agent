@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { readBindings, type BindingsFile } from "./bindings.js";
 import { remoteIdentity } from "./identity.js";
 import { findGitLocation, type GitLocation } from "./location.js";
-import { neutralCwd, runCommand, type RunCommand } from "./run.js";
+import { gitEnv, neutralCwd, runCommand, type RunCommand } from "./run.js";
 import { sanitizeRegistryText } from "./text.js";
 import type { RegistryIndex } from "./tree.js";
 
@@ -44,13 +44,15 @@ export function verifyBindingPath(index: RegistryIndex, repo: string, path: stri
 }
 
 /**
- * Records `repo` at `path`, replacing any earlier binding. An unreadable existing file is returned as a problem and
+ * Records `repo` at `path`, replacing any earlier binding, whatever its letter case. An unreadable existing file is returned as a problem and
  * left untouched. The write is atomic. Returns a problem, or `undefined`.
  */
 export function writeBinding(file: string, repo: string, path: string, now: Date): string | undefined {
   const read = readBindings(file);
   if (!read.ok) return read.problem;
-  const content: BindingsFile = { bindings: { ...read.file.bindings, [repo]: { path, boundAt: now.toISOString() } } };
+  const lower = repo.toLowerCase();
+  const kept = Object.entries(read.file.bindings).filter(([name]) => name.toLowerCase() !== lower);
+  const content: BindingsFile = { bindings: { ...Object.fromEntries(kept), [repo]: { path, boundAt: now.toISOString() } } };
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
@@ -118,7 +120,8 @@ async function hasOwnSsh(env: NodeJS.ProcessEnv, run: RunCommand): Promise<boole
 
 /**
  * Clones a GitHub remote into `target` without ever prompting on the terminal: askpass and credential prompts are
- * off, and `ssh` runs in BatchMode unless the person has chosen their own ssh command. Never throws; failures come
+ * off, and `ssh` runs in BatchMode unless the person has chosen their own ssh command. `target` must be absolute, so
+ * a clone can never land in the neutral folder git runs from. Never throws; failures come
  * back as plain problems.
  */
 export async function cloneRepo(o: {
@@ -129,10 +132,12 @@ export async function cloneRepo(o: {
 }): Promise<{ ok: true } | { ok: false; problem: string }> {
   const run = o.run ?? runCommand;
   if (!REMOTE.test(o.remote)) return { ok: false, problem: "that isn't a GitHub repo address" };
+  if (!isAbsolute(o.target)) return { ok: false, problem: "that folder must be an absolute path" };
   if (nonEmptyDirectory(o.target)) return { ok: false, problem: "that folder already exists and isn't empty" };
 
-  const env: NodeJS.ProcessEnv = { ...o.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "" };
-  if (!(await hasOwnSsh(o.env, run))) env.GIT_SSH_COMMAND = "ssh -o BatchMode=yes";
+  const base = gitEnv(o.env);
+  const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "" };
+  if (!(await hasOwnSsh(base, run))) env.GIT_SSH_COMMAND = "ssh -o BatchMode=yes";
 
   const result = await run("git", ["clone", "--", o.remote, o.target], { cwd: neutralCwd(), env, timeoutMs: CLONE_TIMEOUT_MS });
   if (result.missing) return { ok: false, problem: "git isn't installed; install git to clone" };

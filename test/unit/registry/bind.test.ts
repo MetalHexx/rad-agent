@@ -64,6 +64,14 @@ describe("writeBinding", () => {
     expect(readdirSync(dirname(file))).toEqual(["bindings.json"]);
   });
 
+  it("replaces an entry whose name differs only in case, leaving one", () => {
+    const file = join(temp, "bindings.json");
+    expect(writeBinding(file, "rad-agent", "/old", now)).toBeUndefined();
+    expect(writeBinding(file, "Rad-Agent", "/new", now)).toBeUndefined();
+    const read = readBindings(file);
+    expect(read.ok && Object.keys(read.file.bindings)).toEqual(["Rad-Agent"]);
+  });
+
   it("leaves an unparseable file untouched and returns a problem", () => {
     const file = join(temp, "bindings.json");
     writeFileSync(file, "{ my own notes");
@@ -164,6 +172,18 @@ describe("cloneRepo", () => {
     expect(await cloneRepo({ remote: "--upload-pack=x", target: join(temp, "t"), env: {}, run })).toMatchObject({ ok: false });
     expect(await cloneRepo({ remote, target: full, env: {}, run })).toMatchObject({ ok: false });
     expect(calls).toEqual([]);
+  });
+
+  it("never lets a GIT_DIR or config injection reach git, and refuses a relative target", async () => {
+    const { run, calls } = fake();
+    const env = { PATH: "x", GIT_DIR: "/evil/.git", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.sshCommand", GIT_CONFIG_VALUE_0: "evil" };
+    expect(await cloneRepo({ remote, target: join(temp, "ok"), env, run })).toEqual({ ok: true });
+    for (const call of calls) {
+      expect(Object.keys(call.opts.env ?? {}).filter((name) => /^GIT_(DIR|CONFIG)/.test(name))).toEqual([]);
+    }
+    const before = calls.length;
+    expect(await cloneRepo({ remote, target: "relative/dir", env: {}, run })).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(before);
   });
 
   it("accepts an existing empty target and the ssh remote form", async () => {

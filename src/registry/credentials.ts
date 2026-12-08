@@ -1,4 +1,4 @@
-import { neutralCwd, runCommand, type RunCommand } from "./run.js";
+import { gitEnv, neutralCwd, runCommand, type RunCommand } from "./run.js";
 
 const TIMEOUT_MS = 5000;
 const CREDENTIAL_REQUEST = "protocol=https\nhost=github.com\n\n";
@@ -26,7 +26,7 @@ async function fromGitCredential(env: NodeJS.ProcessEnv, run: RunCommand): Promi
   const result = await run("git", ["credential", "fill"], {
     cwd: neutralCwd(),
     input: CREDENTIAL_REQUEST,
-    env: { ...env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "" },
+    env: { ...gitEnv(env), GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "" },
     timeoutMs: TIMEOUT_MS,
   });
   if (result.code !== 0) return undefined;

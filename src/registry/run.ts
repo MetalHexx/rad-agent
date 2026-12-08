@@ -25,6 +25,35 @@ export function neutralCwd(): string {
   return tmpdir();
 }
 
+const GIT_LOCATORS = new Set([
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_COMMON_DIR",
+  "GIT_INDEX_FILE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_NAMESPACE",
+  "GIT_CEILING_DIRECTORIES",
+  "GIT_CONFIG",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_COUNT",
+]);
+
+/**
+ * A copy of `env` for a git call: without the variables that point git at a repo or inject configuration. A
+ * `GIT_DIR` would otherwise defeat the neutral cwd and let that repo's own config (a `credential.helper` shell
+ * command, say) run.
+ */
+export function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(env)) {
+    const upper = name.toUpperCase();
+    if (GIT_LOCATORS.has(upper) || upper.startsWith("GIT_CONFIG_KEY_") || upper.startsWith("GIT_CONFIG_VALUE_")) continue;
+    copy[name] = value;
+  }
+  return copy;
+}
+
 /**
  * Runs a program with an argument list and no shell. On POSIX the child starts a new session with no controlling
  * terminal, so `ssh` and credential helpers cannot open `/dev/tty` and garble pi's TUI. Never rejects: a missing

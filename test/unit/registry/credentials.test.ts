@@ -66,4 +66,12 @@ describe("borrowGitHubToken", () => {
     const { run } = fake({ git: ok("protocol=https\nhost=github.com\n") });
     expect(await borrowGitHubToken({}, run)).toBeUndefined();
   });
+
+  it("keeps GIT_DIR and config injection out of the git credential call", async () => {
+    const { run, calls } = fake({ gh: { code: 1, stdout: "", stderr: "" }, git: ok("password=p\n") });
+    await borrowGitHubToken({ GIT_DIR: "/evil/.git", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "credential.helper", KEEP: "1" }, run);
+    const env = calls.find((call) => call.file === "git")!.opts.env!;
+    expect(env).toMatchObject({ KEEP: "1", GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "" });
+    expect(Object.keys(env).filter((name) => /^GIT_(DIR|CONFIG)/.test(name))).toEqual([]);
+  });
 });

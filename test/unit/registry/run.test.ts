@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { neutralCwd, runCommand } from "../../../src/registry/run.js";
+import { gitEnv, neutralCwd, runCommand } from "../../../src/registry/run.js";
 
 const node = (script: string, input?: string, timeoutMs = 10_000) =>
   runCommand(process.execPath, ["-e", script], { cwd: tmpdir(), input, timeoutMs });
@@ -35,5 +35,31 @@ describe("runCommand", () => {
       timeoutMs: 10_000,
     });
     expect(result.stdout).toBe("yes");
+  });
+});
+
+describe("gitEnv", () => {
+  it("drops the variables that point git at a repo or inject config, and keeps the rest", () => {
+    const env = {
+      PATH: "x",
+      HOME: "/h",
+      GIT_DIR: "/evil/.git",
+      GIT_WORK_TREE: "/evil",
+      GIT_COMMON_DIR: "c",
+      GIT_INDEX_FILE: "i",
+      GIT_OBJECT_DIRECTORY: "o",
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: "a",
+      GIT_NAMESPACE: "n",
+      GIT_CEILING_DIRECTORIES: "c",
+      GIT_CONFIG: "f",
+      GIT_CONFIG_PARAMETERS: "p",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "credential.helper",
+      GIT_CONFIG_VALUE_0: "!evil",
+      GIT_SSH_COMMAND: "ssh -i key",
+      GIT_ASKPASS: "ask",
+    };
+    expect(gitEnv(env)).toEqual({ PATH: "x", HOME: "/h", GIT_SSH_COMMAND: "ssh -i key", GIT_ASKPASS: "ask" });
+    expect(env.GIT_DIR).toBe("/evil/.git");
   });
 });
