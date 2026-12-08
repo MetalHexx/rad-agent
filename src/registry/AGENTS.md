@@ -1,6 +1,6 @@
 # src/registry
 
-The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. The sync half (settings, store, credentials, GitHub fetch, refresh, notices) lives here too; the bindings writer joins it in a later task.
+The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. The sync half (settings, store, credentials, GitHub fetch, refresh, notices) lives here too; the bindings writer and cloner (`bind.ts`) join it.
 
 ## Owns
 
@@ -9,6 +9,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `identity.ts`: `remoteIdentity`, a remote URL to lower-case `owner/name`.
 - `location.ts`: `findGitLocation`, the git root, worktree, main checkout and remotes of a folder, from files alone.
 - `bindings.ts`: the read side of the bindings file: `readBindings`, `bindingStatus`.
+- `bind.ts`: the write side of bindings: `verifyBindingPath`, `writeBinding`, `defaultCloneParent`, `cloneRepo`.
 - `recognize.ts`: `findStanding`, registered, unregistered, bound-folder or elsewhere.
 - `impact.ts`: `computeImpact`, the registry README's three tiers for a repo (declared, same domain, other groups under the root).
 - `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown.
@@ -37,6 +38,8 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Network: only `github.ts` talks to GitHub, through an injectable `fetch`. `registry.json` is the exact bytes served, swapped in only after they parse; the commit lives only in `registry.sync.json`. Refresh and the fetchers never throw past their contract.
 - Credentials: `Authorization` goes only when `apiBase` is `GITHUB_API`, so the `<PREFIX>_GITHUB_API_URL` test seam never sees a token. A 401 to a request that carried a token is retried once anonymously (a stale token must not break a public registry). A token is never logged, written, or put in a notice, answer or error message. `borrowGitHubToken` caches nothing.
 - Processes: every `git`/`gh` call goes through `RunCommand` with `cwd: neutralCwd()`, never a repo folder (a repo-local `credential.helper` is a shell command). No shell, and `git credential fill` gets `GIT_ASKPASS=""` and `GIT_TERMINAL_PROMPT=0`. On POSIX the child has no controlling terminal; pi's TUI owns the terminal.
+- Bindings: a folder is bound only after `verifyBindingPath` finds the repo's `github` in its remotes; a worktree is refused (the problem carries `mainCheckout` to offer instead) and its problems are fixed words that echo nothing from the folder. `writeBinding` never overwrites a file it cannot parse, and writes through a temp file and `renameSync`.
+- Cloning: `cloneRepo` takes only a GitHub remote in the registry's own format, refuses a non-empty target, and runs `git clone -- <remote> <target>` from `neutralCwd()` with prompts off (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS=""`). `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` is set only when the person has no `GIT_SSH_COMMAND`, `GIT_SSH` or global `core.sshCommand` of their own; overriding those would break their clone. The 10-minute timeout is the backstop.
 - A refresh `detail` is for logs and tests; notices and answers use only `refreshProblemWords` and validated names and dates.
 
 ## Pitfalls
