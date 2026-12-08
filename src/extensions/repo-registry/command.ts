@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { Product } from "../../product.js";
 import { statsSentence } from "../../registry/awareness.js";
@@ -27,7 +27,9 @@ export interface RepoRegistryCommandOptions {
 
 const WIDTH = 76;
 const ASK = "Repo registry on GitHub (owner/name)";
-const ACTIONS = ["Refresh now", "Change registry", "Bind a repo", "Close"] as const;
+const ACTIONS = ["Refresh now", "Change registry", "Set up repos", "Bind a repo", "Close"] as const;
+const SETUP_LATER =
+  "Guided repo setup is not built yet. For now, tell the agent the folder where a repo lives and it will bind it, or ask it to clone the repo.";
 const registrySetting = repoRegistrySettingsSpec["registry"]!;
 
 /** `/repo-registry`: sets up a registry when none is connected, otherwise shows its status and what can be done. */
@@ -58,6 +60,7 @@ async function status(o: RepoRegistryCommandOptions, ctx: ExtensionCommandContex
   const choice = await ctx.ui.select(statusTitle(o.session, registry), [...ACTIONS]);
   if (choice === "Refresh now") await refreshNow(o, ctx);
   else if (choice === "Change registry") await connect(o, ctx, registry);
+  else if (choice === "Set up repos") say(ctx, { level: "info", text: SETUP_LATER });
   else if (choice === "Bind a repo") await bindARepo(o, ctx);
 }
 
@@ -74,7 +77,9 @@ function statusTitle(session: RegistrySession, registry: string): string {
   const last = session.lastRefresh ?? readSyncState(session.files).lastRefresh;
   lines.push(`Last refresh: ${last === undefined ? "not run yet" : last.ok ? `worked at ${clock(last.at)}` : `failed: ${last.problem ? refreshProblemWords(last.problem) : "unknown problem"}`}`);
   const bound = Object.keys(session.bindings.bindings).length;
-  lines.push(`${bound} ${bound === 1 ? "repo" : "repos"} bound on this machine`);
+  // The bindings file is only written by the first bind, so a missing one means setup never happened.
+  if (!existsSync(session.files.local)) lines.push("Repo setup not done: no repos bound on this machine");
+  else lines.push(`${bound} ${bound === 1 ? "repo" : "repos"} bound on this machine`);
   return lines.map((line) => sanitizeRegistryText(line, WIDTH)).join("\n");
 }
 

@@ -192,8 +192,44 @@ describe("status", () => {
     expect(lines[2]).toContain("0123456");
     expect(lines[3]).toMatch(/^Last refresh: worked at \d\d:\d\d$/);
     expect(lines[4]).toBe("1 repo bound on this machine");
-    expect(h.select.mock.calls[0]![1]).toEqual(["Refresh now", "Change registry", "Bind a repo", "Close"]);
+    expect(h.select.mock.calls[0]![1]).toEqual(["Refresh now", "Change registry", "Set up repos", "Bind a repo", "Close"]);
     expect(h.urls).toEqual([]);
+  });
+
+  it("says repo setup is not done while no bindings file exists, and counts bound repos once it does", async () => {
+    seed(connected);
+    const before = harness();
+    before.select.mockResolvedValueOnce("Close");
+    await before.run();
+    expect(titleOf(before).split("\n")[4]).toBe("Repo setup not done: no repos bound on this machine");
+
+    // An empty file is a person who has bound something and removed it: setup happened, so it is a count.
+    writeFileSync(join(dir, "registry.local.json"), json({ bindings: {} }));
+    const after = harness();
+    after.select.mockResolvedValueOnce("Close");
+    await after.run();
+    expect(titleOf(after).split("\n")[4]).toBe("0 repos bound on this machine");
+  });
+
+  describe("set up repos", () => {
+    it("says guided setup is not built yet and does nothing else", async () => {
+      seed(connected);
+      const h = harness();
+      h.select.mockResolvedValueOnce("Set up repos");
+      await h.run();
+      expect(h.notices()).toEqual([
+        [
+          "Guided repo setup is not built yet. For now, tell the agent the folder where a repo lives and it will bind it, or ask it to clone the repo.",
+          "info",
+        ],
+      ]);
+      expect(h.select).toHaveBeenCalledOnce();
+      expect(h.input).not.toHaveBeenCalled();
+      expect(h.confirm).not.toHaveBeenCalled();
+      expect(h.urls).toEqual([]);
+      expect(h.clones).toEqual([]);
+      expect(existsSync(join(dir, "registry.local.json"))).toBe(false);
+    });
   });
 
   it("says why there is no copy, and what the last refresh did", async () => {
@@ -204,7 +240,7 @@ describe("status", () => {
       "Repo registry: Acme/registry",
       "No copy yet",
       "Last refresh: not run yet",
-      "0 repos bound on this machine",
+      "Repo setup not done: no repos bound on this machine",
     ]);
 
     rmSync(root, { recursive: true, force: true });

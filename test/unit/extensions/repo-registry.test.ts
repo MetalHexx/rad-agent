@@ -199,6 +199,21 @@ describe("the tools", () => {
     expect(await t.call("repo_registry_browse", { page: "x" })).toContain("payments");
   });
 
+  it("tell the agent repo setup is not done until the bindings file exists, read at call time", async () => {
+    seed({ copy: SMALL });
+    const t = setup({ content: SMALL }, { cwd: root, mode: "print" });
+    await t.start();
+    const before = await t.call("repo_registry_show", { repo: "pay-api" });
+    expect(before).toContain("repo setup has not been done on this machine");
+    expect(before).not.toMatch(/not on this machine/i);
+
+    // The first bind writes the file; the same session's next answer must notice without a restart.
+    writeFileSync(join(registryDir, "registry.local.json"), text({ bindings: {} }));
+    const after = await t.call("repo_registry_show", { repo: "pay-api" });
+    expect(after).toContain("No location is recorded for this repo on this machine.");
+    expect(after).not.toContain("setup has not been done");
+  });
+
   it("say the last refresh failed when the sync state records it", async () => {
     seed({ copy: SMALL, sync: { lastRefresh: { at: "2026-12-07T00:00:00.000Z", ok: false, problem: "unreachable" } } });
     const t = setup({ content: SMALL }, { cwd: root, mode: "print" });

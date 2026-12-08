@@ -269,7 +269,7 @@ describe("the bind tool", () => {
   it("declares its contract", () => {
     const def = tool();
     expect(def.name).toBe("repo_registry_bind");
-    expect(def.description).toMatch(/^Use when a repo the registry knows is missing on this machine, or its binding is stale/);
+    expect(def.description).toMatch(/^Use when a repo the registry knows has no recorded location on this machine, or its binding is stale/);
     expect(def.description).toMatch(/always asked first/);
     expect(def.annotations).toEqual({ readOnlyHint: false, destructiveHint: false });
     expect(def.parameters).toMatchObject({ required: ["repo"], additionalProperties: false });

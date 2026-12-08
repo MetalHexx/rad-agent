@@ -12,6 +12,8 @@ export const ANSWER_CAPS = {
   searchResults: 8,
   impactPerTier: 15,
   description: 160,
+  /** Cap for one repo's own answer (`show`), where the agent needs the whole description to act on it. */
+  fullDescription: 1000,
 } as const;
 
 /** How current the registry copy is. `copyDate` is `YYYY-MM-DD`, from the copy's `meta.generated_at`. */
@@ -21,6 +23,11 @@ export interface AnswerContext {
   index: RegistryIndex;
   bindings: BindingsFile;
   freshness: Freshness;
+  /**
+   * Whether `registry.local.json` exists. It is only written by the first bind, so without it no repo has ever been
+   * bound on this machine and setup has not been done; with it, a repo without an entry just has no recorded location.
+   */
+  setupDone: boolean;
 }
 
 // Identifiers are cut no lower than the maximum `parseRegistry` accepts, so a shown name can always be looked up
@@ -33,6 +40,7 @@ const MAX_REASON = 120;
 
 const name = (text: string): string => sanitizeRegistryText(text, MAX_NAME);
 const description = (text: string): string => sanitizeRegistryText(text, ANSWER_CAPS.description);
+const fullDescription = (text: string): string => sanitizeRegistryText(text, ANSWER_CAPS.fullDescription);
 const free = (text: string): string => sanitizeRegistryText(text, MAX_FREE);
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -157,8 +165,19 @@ export function browseAnswer(ctx: AnswerContext, input: { domain?: string; page?
   return umbrella ? browseUmbrella(ctx, group, input.page) : browseDomain(ctx, group, input.page);
 }
 
+/** Said when no folder is recorded for a repo and the bindings file does not exist: setup never happened. */
+const SETUP_NOT_DONE =
+  "No location is recorded for this repo, and repo setup has not been done on this machine (no repo has a recorded location). " +
+  "Say so, and offer help: the person can give you the folder and you bind it with repo_registry_bind, or you can clone it. " +
+  "The guided setup, 'Set up repos' in /repo-registry, is not built yet. Ask where; do not search their disk unless they ask you to.";
+
+/** Said when the bindings file exists but has no entry for this repo. */
+const NO_LOCATION =
+  "No location is recorded for this repo on this machine. Ask the person where it is, or offer to clone it with repo_registry_bind. " +
+  "Do not search their disk unless they ask you to.";
+
 /** Where a repo is on this machine; `path` is `undefined` when it has none or cannot be shown whole. */
-function locationLine(status: BindingStatus, path: string | undefined): string {
+function locationLine(status: BindingStatus, path: string | undefined, setupDone: boolean): string {
   if (status.kind === "bound") {
     return path === undefined ? "On this machine, at a path that cannot be shown here." : `On this machine: "${path}"`;
   }
@@ -166,7 +185,7 @@ function locationLine(status: BindingStatus, path: string | undefined): string {
     const why = status.why === "missing" ? "it is gone" : "it holds a different repo";
     return `Bound to ${path === undefined ? "a folder on this machine" : `"${path}"`}, but ${why}. Offer to bind it again with repo_registry_bind.`;
   }
-  return "Not on this machine. Offer to clone it with repo_registry_bind.";
+  return setupDone ? NO_LOCATION : SETUP_NOT_DONE;
 }
 
 /** One repo: its registry entry, its owner domain, and where it is on this machine. */
@@ -178,12 +197,12 @@ export function showAnswer(ctx: AnswerContext, input: { repo: string }): string 
   const data = [
     `Repo: ${name(repo.name)}`,
     `GitHub: ${sanitizeRegistryText(repo.github, MAX_GITHUB)}`,
-    `Description: ${description(repo.description)}`,
+    `Description: ${fullDescription(repo.description)}`,
     `Default branch: ${free(repo.defaultBranch)}`,
     `Remote: ${sanitizeRegistryText(repo.remote, MAX_LONG_IDENTIFIER)}`,
   ];
   if (owner) {
-    data.push(`Owner domain: ${name(owner.name)} (${free(owner.lifecycle)})`, `Domain description: ${description(owner.description)}`);
+    data.push(`Owner domain: ${name(owner.name)} (${free(owner.lifecycle)})`, `Domain description: ${fullDescription(owner.description)}`);
     if (owner.ownerTeam !== undefined) data.push(`Owner team: ${sanitizeRegistryText(owner.ownerTeam, MAX_LONG_IDENTIFIER)}`);
   } else {
     data.push("Owner domain: none; no domain lists this repo.");
@@ -191,7 +210,7 @@ export function showAnswer(ctx: AnswerContext, input: { repo: string }): string 
 
   const status = bindingStatus(index, repo.name, ctx.bindings);
   const path = status.kind === "unbound" ? undefined : safeDisplayPath(status.path);
-  const place = locationLine(status, path);
+  const place = locationLine(status, path, ctx.setupDone);
   return compose(ctx, {
     data,
     after: [place],

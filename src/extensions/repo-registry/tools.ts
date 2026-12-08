@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { browseAnswer, impactAnswer, notAvailableAnswer, searchAnswer, showAnswer, type AnswerContext } from "../../registry/answers.js";
 import { HABITS } from "../../registry/awareness.js";
@@ -17,6 +18,8 @@ function answerContext(session: RegistrySession): AnswerContext | undefined {
     index: session.index,
     bindings: session.bindings,
     freshness: session.freshness ?? { kind: "current", copyDate: copyDateOf(session.index) },
+    // Read at call time, so the answer changes the moment the first bind writes the file.
+    setupDone: existsSync(session.files.local),
   };
 }
 
@@ -150,7 +153,7 @@ export function createBindTool(session: RegistrySession, o: { env: NodeJS.Proces
     name: "repo_registry_bind",
     label: "Repo registry: bind",
     description:
-      "Use when a repo the registry knows is missing on this machine, or its binding is stale, and you need it here. Pass path to record a folder that already holds the repo, or clone: true to clone it. The person is always asked first; nothing is recorded or cloned without their yes.",
+      "Use when a repo the registry knows has no recorded location on this machine, or its binding is stale, and you need it here. Pass path to record a folder that already holds the repo, or clone: true to clone it. The person is always asked first; nothing is recorded or cloned without their yes.",
     promptSnippet: "Bind a registry repo to a folder on this machine, or clone it, after the person confirms.",
     parameters: {
       type: "object",
