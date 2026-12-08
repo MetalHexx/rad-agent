@@ -27,8 +27,8 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
    brand "text" colour. Pi's themes are chosen by pi, so very faint greys can still be faint on a light terminal. Where a brand colour fades on a light theme (the banner's cyan end), say so in the docs.
    `theme.appearance` is `"dark"` or `"light"` when you need to decide.
 7. **Never block.** Nothing waits on the user to start. One key dismisses anything modal (the welcome takes that
-   first key, and typing goes to the editor from the next one). Mark once-only things (the welcome) when first
-   drawn, not when scheduled.
+   first key, and typing goes to the editor from the next one). The welcome follows sign-in state, not a marker
+   file: it shows only while no model provider is usable.
 8. **The name stays available as text.** Art is not searchable and screen readers skip it, so the product name
    also appears as plain text somewhere on screen (the terminal title, the one-line fallback, the welcome's first
    sentence). Under the art itself, repeating it is not needed. Known gap: in a wide terminal after the first
@@ -36,12 +36,13 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
 
 ## Where things live
 
-- `src/tui-components/`: only what pi lacks (the brand painter, the banner). **Imports nothing from pi, not even types**
+- `src/tui-components/`: what pi lacks (the brand painter, the banner) and the screens themselves: every
+  `create…Component(deps)`, plus `formatTitle`. **Imports nothing from pi, not even types**
   (`test/unit/host-boundary.test.ts` enforces it), so it works with any theme.
-- `src/extension/`: wiring. A screen that draws something is a pure `create…Component(deps)` plus a thin
-  `register…(pi, opts)`, so it can be tested without pi.
+- `src/extensions/<name>/`: one folder per built-in, a thin shell that wires a screen into pi. Screens
+  (`create…Component`) live in `src/tui-components/`, so they can be tested without pi.
 - **Extract on the second user.** Code used by one screen stays in that screen. No component kit for one caller.
-- pi-tui is parked: our extension is handed to pi as an inline factory, so importing pi-tui directly might
+- pi-tui is parked: our extensions are handed to pi as an inline factory, so importing pi-tui directly might
   load a second copy (pi's packages doc warns that a physical copy of a host-provided package can duplicate classes;
   whether an inline factory hits that is untested), and the boundary test forbids it. Test before changing that.
 

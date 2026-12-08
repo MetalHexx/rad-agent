@@ -2,9 +2,12 @@ import { existsSync } from "node:fs";
 import { enableCompileCache } from "node:module";
 import { join } from "node:path";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
-import { createRadAgentExtension } from "../extension/index.js";
+import { createBrandingExtension } from "../extensions/branding/index.js";
+import { createRepoRegistryExtension } from "../extensions/repo-registry/index.js";
+import { createWelcomeExtension } from "../extensions/welcome/index.js";
 import { findInstallRoot, findRunningBuild, installLayout } from "../layout.js";
-import { PRODUCT, releasesBaseUrl, resolveStateDir } from "../product.js";
+import { PRODUCT, githubApiBaseUrl, releasesBaseUrl, resolveStateDir } from "../product.js";
+import { REPO_REGISTRY } from "../registry/settings.js";
 import { createUpdateNoticeExtension, isOn } from "../update/notice.js";
 import { VERSION } from "../version.js";
 import { routeArgs } from "./args.js";
@@ -64,9 +67,20 @@ export async function run(argv: string[]): Promise<void> {
 
   const extensionFactories = (piVersion: string): InlineExtension[] => [
     {
-      name: PRODUCT.command,
+      name: "branding",
       builtin: true,
-      factory: createRadAgentExtension({ product: PRODUCT, version: VERSION, piVersion, stateDir }),
+      factory: createBrandingExtension({ product: PRODUCT, version: VERSION, piVersion }),
+    },
+    { name: "welcome", builtin: true, factory: createWelcomeExtension({ product: PRODUCT }) },
+    {
+      name: REPO_REGISTRY,
+      builtin: true,
+      factory: createRepoRegistryExtension({
+        product: PRODUCT,
+        stateDir,
+        env: process.env,
+        githubApi: githubApiBaseUrl(process.env),
+      }),
     },
     {
       name: `${PRODUCT.command}-notices`,

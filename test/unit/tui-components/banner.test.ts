@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BANNER, BANNER_FOR, BANNER_WIDTH, bannerFits, renderBanner } from "../../../src/tui-components/banner.js";
 import { createPainter } from "../../../src/tui-components/brand.js";
-import { stripAnsi } from "../extension/fake-pi.js";
+import { stripAnsi } from "../extensions/fake-pi.js";
 
 describe("bannerFits", () => {
   it("needs the product to have the name the art spells", () => {

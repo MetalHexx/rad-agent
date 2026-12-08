@@ -1,10 +1,8 @@
-import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BANNER } from "../../src/tui-components/banner.js";
-import { HEADER_HINT } from "../../src/extension/header.js";
-import { welcomeMarkerPath } from "../../src/extension/welcome.js";
+import { HEADER_HINT } from "../../src/tui-components/header.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
 import { mergeEnv, piBundledCli, radAgentCommand } from "../support/rad-agent-process.js";
 import { ptyAvailable, startPty, type PtySession } from "../support/pty.js";
@@ -23,7 +21,6 @@ const WELCOME_INTRO = "is a coding agent for the whole team";
 const TYPED = "typed-after-welcome";
 /** What pi prints when it cannot find rg or fd and goes to fetch them. */
 const DOWNLOAD_NOTICE = /(?:fd|ripgrep|rg) not found|Downloading/i;
-const MARKER = (sandbox: Sandbox): string => welcomeMarkerPath(sandbox.stateDir);
 
 /** Lets the interactive session run past init, then quits the way a user does: Ctrl+C twice. */
 async function quit(pty: PtySession): Promise<void> {
@@ -52,21 +49,18 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     await sandbox.dispose();
   });
 
-  it("shows the welcome once, any key dismisses it, and nothing contacts pi.dev", async () => {
-    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
+  it("shows the welcome while no provider is set up, any key dismisses it, and nothing contacts pi.dev", async () => {
+    // No models.json and no stub flags: pi has no model, so nothing is signed in.
     const env = mergeEnv(sandbox.env, proxyEnv(proxy));
-    pty = startPty([...radAgentCommand(), ...STUB_ARGS], env, sandbox.cwd);
+    pty = startPty([...radAgentCommand()], env, sandbox.cwd);
 
     // The window itself, not the product name: the terminal title carries the name too.
     await pty.waitForOutput(WELCOME_PROMPT, 60_000);
     // The welcome's own words, since the header's banner is on screen too and the art alone would not prove the window drew.
     expect(pty.output()).toContain(WELCOME_INTRO);
-    // The header's banner and the welcome's both contain this row, so it cannot say which one drew: the welcome-only
-    // line above proves the window, and the second launch proves the header's banner on its own. It is still worth
-    // asserting here, because the window is centred and covers the header's lower rows (the versions and the hint),
-    // so a banner row is what stays visible. Those lower rows are checked on the second launch.
+    // The window is centred and covers the header's lower rows (the versions and the hint), so a banner row is what
+    // stays visible. The header on its own is checked on the second launch.
     expect(pty.output()).toContain(BANNER[0]!.trimEnd());
-    expect(existsSync(MARKER(sandbox)), "the marker is written once the window is drawn").toBe(true);
 
     // While the window is up it takes the keys. One key closes it, and the editor takes the next ones.
     pty.write("x");
@@ -79,7 +73,8 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     // A packaged build carries rg and fd, so pi has nothing to look for or fetch. (Unpackaged, it still downloads them.)
     if (process.env.RAD_AGENT_BUILD_DIR) expect(pty.output()).not.toMatch(DOWNLOAD_NOTICE);
 
-    // A second launch against the same state folder shows the header, and no welcome.
+    // A second launch with a usable provider shows the header, and no welcome.
+    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
     pty = startPty([...radAgentCommand(), ...STUB_ARGS], env, sandbox.cwd);
     await pty.waitForOutput(HEADER_HINT, 60_000);
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
@@ -94,8 +89,6 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
   it.skipIf(!process.env.RAD_AGENT_BUILD_DIR)("shows an update notice from a cached newer release without any network", async () => {
     await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
     await mkdir(join(sandbox.stateDir, "host"), { recursive: true });
-    await mkdir(join(sandbox.stateDir, "builtin"), { recursive: true });
-    await writeFile(MARKER(sandbox), "{}");
     const cached = { checkedAt: new Date().toISOString(), latest: { version: "99.0.0", pi: "1.8.0" } };
     await writeFile(join(sandbox.stateDir, "host", "update-check.json"), JSON.stringify(cached));
     const env = mergeEnv(sandbox.env, {

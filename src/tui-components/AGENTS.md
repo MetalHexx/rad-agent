@@ -1,11 +1,15 @@
 # src/tui-components
 
-Drawing helpers that pi lacks and that know nothing of pi: the brand painter and the banner.
+Drawing helpers and screens that know nothing of pi: the brand painter, the banner, and the header and welcome screens the built-in extensions in `src/extensions` put on show.
 
 ## Owns
 
 - `brand.ts`: loads `brand.json`, picks the colour mode (24-bit, 256 or none), and paints text, backgrounds and gradients by role.
 - `banner.ts`: the static "Rad Agent" art, `bannerFits` (name and width check) and `renderBanner` (gradient, indented).
+- `header.ts`: `createHeaderComponent`, the startup header, with its structural `HeaderTheme` and `HEADER_HINT`.
+- `welcome.ts`: `createWelcomeComponent`, the sign-in window, and `WELCOME_OVERLAY_OPTIONS` (where pi places it).
+- `title.ts`: `formatTitle`, the terminal title text.
+- `text.ts`: ASCII-only `truncate` and `wrap`, so a string's length is its width in terminal columns.
 
 ## Rules
 
@@ -13,14 +17,15 @@ Drawing helpers that pi lacks and that know nothing of pi: the brand painter and
 - Ask the painter for a role (`accent`, `highlight`, ...). Never write a hex value; a colour change is a one-line edit to `brand.json`.
 - `NO_COLOR` (set, not empty) and `TERM=dumb` mean no colour at all. Meaning is never carried by colour alone.
 - Pure and cheap: no I/O beyond reading `brand.json` once, and no state between calls.
-- Extract a helper here only when a second screen needs it; code used by one screen stays in that screen.
+- pi-free screens for the built-ins live here; a helper used by one screen stays in that screen's file.
 
 ## Pitfalls
 
+- The welcome is centred over the header's lower rows (versions and hint) while it is up. That is expected; the header alone shows after one key.
 - `brand.json` is read from `../../brand.json`, which resolves from both `src/tui-components` and `dist/tui-components`. Moving these files breaks one of the two; the build stages `brand.json` next to `dist`.
 - The banner is 66 columns by 6 rows, plain ASCII, in the product's name only. Regenerating it needs figlet in a scratch folder (the file header says how); update `BANNER_FOR` after a rename.
 - The banner's cyan end fades on a light terminal theme, which is accepted. Text with no panel behind it should use pi's grey, not a brand colour.
 
 ## Tests
 
-`test/unit/tui-components/{brand,banner}.test.ts`; both run without a build. Header and welcome tests in `test/unit/extension/` cover how the screens use them.
+`test/unit/tui-components/{brand,banner}.test.ts`; both run without a build. Header and welcome render tests are in `test/unit/extensions/`, next to the shells that use them.

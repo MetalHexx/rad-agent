@@ -1,14 +1,33 @@
-import { basename } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Product } from "../product.js";
+import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { Product } from "../../product.js";
+import { createHeaderComponent } from "../../tui-components/header.js";
+import { formatTitle } from "../../tui-components/title.js";
+
+export interface BrandingOptions {
+  product: Product;
+  /** Rad Agent version. */
+  version: string;
+  /** The pinned pi version, supplied by the host. */
+  piVersion: string;
+}
 
 /** pi rewrites the title after `session_start` handlers, and again after a slow startup package check on Windows. */
 export const TITLE_REASSERT_DELAYS_MS = [0, 1_000, 5_000, 15_000, 30_000, 60_000];
 
-/** `<name> - <session> - <folder>`, or `<name> - <folder>` for an unnamed session. */
-export function formatTitle(productName: string, sessionName: string | undefined, cwd: string): string {
-  const folder = basename(cwd);
-  return sessionName ? `${productName} - ${sessionName} - ${folder}` : `${productName} - ${folder}`;
+/** The `branding` built-in: the product's startup header and terminal title. Type-only against pi. */
+export function createBrandingExtension(opts: BrandingOptions): ExtensionFactory {
+  return (pi) => {
+    registerHeader(pi, opts);
+    registerTitle(pi, opts);
+  };
+}
+
+/** Replaces pi's startup header with the product's, on every TUI session start (pi resets extension UI on reload). */
+function registerHeader(pi: ExtensionAPI, opts: BrandingOptions): void {
+  pi.on("session_start", (_event, ctx) => {
+    if (ctx.mode !== "tui") return;
+    ctx.ui.setHeader((_tui, theme) => createHeaderComponent(opts, theme));
+  });
 }
 
 /**
@@ -16,7 +35,7 @@ export function formatTitle(productName: string, sessionName: string | undefined
  * `session_shutdown`, because a timer firing against an invalidated instance would throw inside pi's
  * fatal `uncaughtException` handler.
  */
-export function registerTitle(pi: ExtensionAPI, opts: { product: Product }): void {
+function registerTitle(pi: ExtensionAPI, opts: { product: Product }): void {
   let timers: NodeJS.Timeout[] = [];
   let shutDown = false;
 

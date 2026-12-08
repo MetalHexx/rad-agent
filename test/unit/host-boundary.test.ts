@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -12,6 +12,9 @@ function tsFiles(dir: string): string[] {
     return entry.name.endsWith(".ts") ? [full] : [];
   });
 }
+
+/** Folders that must not mention pi at all, so they work with any host and any theme. */
+const PI_FREE_DIRS = ["tui-components", "settings", "registry"];
 
 const PI = String.raw`["']@earendil-works\/`;
 
@@ -71,10 +74,28 @@ describe("host boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps src/tui-components free of pi altogether, even type-only, so it works with any theme", () => {
-    const offenders = tsFiles(join(srcDir, "tui-components"))
-      .filter((file) => readFileSync(file, "utf8").includes("@earendil-works/"))
-      .map((file) => relative(srcDir, file));
+  for (const name of PI_FREE_DIRS) {
+    it(`keeps src/${name} free of pi altogether, even type-only`, () => {
+      const dir = join(srcDir, name);
+      const offenders = (existsSync(dir) ? tsFiles(dir) : [])
+        .filter((file) => readFileSync(file, "utf8").includes("@earendil-works/"))
+        .map((file) => relative(srcDir, file));
+      expect(offenders).toEqual([]);
+    });
+  }
+
+  it("keeps recognition to reading files: nothing that recognises a folder can start a process", () => {
+    const recognition = ["location", "recognize", "bindings", "identity", "tree"].map((name) => join(srcDir, "registry", `${name}.ts`));
+    // An allow-list, so a new import of anything that can reach a process (`./run.js`, `./bind.js`, `./credentials.js`,
+    // `node:child_process`) is caught however it is reached.
+    const allowed = new Set(["node:fs", "node:path", "./location.js", "./identity.js", "./model.js", "./tree.js", "./bindings.js", "./recognize.js"]);
+    const specifier = /(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\(\s*)["']([^"']+)["']/g;
+    const offenders = recognition.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(specifier)]
+        .map((match) => match[1]!)
+        .filter((name) => !allowed.has(name))
+        .map((name) => `${relative(srcDir, file)} imports ${name}`),
+    );
     expect(offenders).toEqual([]);
   });
 

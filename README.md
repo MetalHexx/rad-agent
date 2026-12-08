@@ -2,6 +2,10 @@
 
 <!-- Generated from templates/README.md.tmpl by scripts/render.mjs. Edit the template, then run npm run render. -->
 
+<p align="center">
+  <img src="assets/banner.png" alt="The Rad Agent banner" width="640">
+</p>
+
 ## What Rad Agent is
 
 Rad Agent is a coding agent for the whole team, built on the [pi coding agent](https://github.com/earendil-works/pi). It runs pi's terminal interface under its own name, on a pinned version of pi. It keeps its settings and data in its own folder, `~/.rad` (set `RAD_AGENT_HOME` to move it). It never touches a personal `~/.pi`, so your own pi setup stays as it is.
@@ -63,11 +67,15 @@ Until Git Bash is found, Rad Agent shows a warning each time it starts on Window
 
 ## Sign in
 
-The first time you start Rad Agent, a welcome screen explains the options. Any key dismisses it. To sign in, type `/login` and pick a provider. There are three ways, and each is billed differently:
+Until a model provider is set up, a welcome screen explains the options when Rad Agent starts. Any key dismisses it. To sign in, type `/login` and pick a provider. There are three ways, and each is billed differently:
 
 - **GitHub Copilot** (`/login github-copilot`): draws on your Copilot plan's allowances.
 - **Claude Pro or Max** (`/login anthropic`): choose the Claude subscription sign-in. In third-party tools like Rad Agent, it is billed per token as extra usage, not from your plan's limits. pi warns about this as well.
 - **An API key** (`/login`, then pick the provider): paste the key. It is billed to that key.
+
+## Repo registry
+
+If your team keeps a repo registry on GitHub, type `/repo-registry` and give its `owner/name`. Rad Agent downloads it, and after a `/reload` the agent knows which repo it is in, what the repo's domain holds, and what a change may affect. It offers to clone or bind a repo you do not have yet, and always asks you first. Settings are in [docs/settings.md](docs/settings.md).
 
 ## Update and roll back
 
@@ -123,7 +131,7 @@ Both removals keep your settings and data in `~/.rad` (`%USERPROFILE%\.rad` on W
 
 ## Privacy
 
-Rad Agent has no telemetry. It sends no usage data or analytics anywhere. When it starts, Rad Agent checks GitHub for a new release at most once a day, and pi refreshes its model catalog from pi.dev and checks your installed pi packages for updates. Setting `PI_OFFLINE=1` stops all of these automatic requests at launch. Setting `RAD_AGENT_NO_UPDATE_CHECK=1` stops only the Rad Agent release check. Updates, pi package installs and your model providers add network traffic only when you use them.
+Rad Agent has no telemetry. It sends no usage data or analytics anywhere. When it starts, Rad Agent checks GitHub for a new release at most once a day, and pi refreshes its model catalog from pi.dev and checks your installed pi packages for updates. Setting `PI_OFFLINE=1` stops all of these automatic requests at launch. Setting `RAD_AGENT_NO_UPDATE_CHECK=1` stops only the Rad Agent release check. When a repo registry is connected, Rad Agent also asks GitHub at startup (in interactive and RPC sessions) whether the registry's published branch changed, and downloads it when it did, using GitHub credentials you already have (`GH_TOKEN`, the GitHub CLI or your git credentials); nothing is stored. `PI_OFFLINE=1` and `--offline` stop this too. Updates, pi package installs and your model providers add network traffic only when you use them.
 
 pi searches files with ripgrep (`rg`) and fd. Every Rad Agent release carries both, in the build's `tools` folder next to Node, with their licences in `tools/licenses`. They are pinned and checksummed like the rest of the release, and pi finds them there, so nothing is downloaded for them on first launch. If you already have `rg` or `fd` on your PATH, yours are used instead.
 

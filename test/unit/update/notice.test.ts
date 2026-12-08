@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRODUCT } from "../../../src/product.js";
 import { CHECK_INTERVAL_MS, updateCheckFile } from "../../../src/update/check.js";
 import { createUpdateNoticeExtension, isOn, updateNoticeLine } from "../../../src/update/notice.js";
-import { createFakePi } from "../extension/fake-pi.js";
+import { createFakePi } from "../extensions/fake-pi.js";
 
 const NOW = new Date("2026-01-10T12:00:00.000Z");
 const ago = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();

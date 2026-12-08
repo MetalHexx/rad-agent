@@ -21,7 +21,7 @@ The automation in `.github/workflows/pi-bump.yml` needs the repository configure
 
 ## Before the first release: check the terminal experience by eye
 
-Repeat this whenever the built-in extension changes. Check that the header (its banner and the lines under it), the title (including after `/new` and `/reload`), the welcome and the update notice read correctly in:
+Repeat this whenever a built-in extension changes. Check that the header (its banner and the lines under it), the title (including after `/new` and `/reload`), the welcome and the update notice read correctly in:
 
 - macOS Terminal
 - a common Linux terminal (GNOME Terminal or Konsole)
@@ -31,7 +31,20 @@ Repeat this whenever the built-in extension changes. Check that the header (its 
 - a monochrome session (`NO_COLOR=1` or `TERM=dumb`; the welcome and the header honour both, drawing no colour at all, though pi's own screens do not)
 - a light terminal theme, where the welcome's dark panel must still be readable. The header's banner has no panel, so on a light theme the cyan end of its gradient fades. That is known and accepted; the grey versions line and the hint under it must still be readable. They use pi's `muted` and `dim` greys, which are faint on a light terminal when pi has fallen back to its dark theme (it does that when the terminal does not report its background), so look closely there.
 
-Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. On the very first launch, in a terminal big enough for both, both banners show, the welcome's window over the header's. The window is centred, so it covers the header's lower rows (the versions and the hint) while it is up; that is expected.
+Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. The welcome shows while nothing is signed in (no model provider is set up): with a fresh state folder, in a terminal big enough for both, both banners show, the welcome's window over the header's. The window is centred, so it covers the header's lower rows (the versions and the hint) while it is up; that is expected. After `/login` and a restart the welcome is gone and the header alone shows.
+
+### The repo registry, by eye
+
+Repeat this whenever the `repo-registry` extension changes. In a fresh state folder and a terminal that is signed in:
+
+- `/repo-registry` with nothing connected asks for an `owner/name`, downloads the registry, says to run `/reload`, and after the reload the agent has five `repo_registry_*` tools.
+- Start from a folder inside a registered repo and ask the agent where it is: it names the repo and its domain. Try an unregistered repo and a plain folder too.
+- A refresh that changes the registry shows one notice (`syncSuccessNotice`: none, a plain line, or the new repos in your domains); a refresh that fails over a saved copy shows one error notice; a failed first connection keeps the old settings.
+- A bad `settings.json` value shows one error notice naming the key, and a damaged `registry.json` shows one error notice. An unreadable `registry.local.json` shows one error notice and the bindings read as empty.
+- With no `registry.local.json`, the status says "Repo setup not done", "Set up repos" says guided setup is not built yet, and the agent says no location is recorded and asks where the repo is (it does not search the disk). After one bind, an unbound repo only says no location is recorded.
+- Binding asks before it records or clones, from the command and from the agent's tool. With `PI_OFFLINE=1` or `--offline` nothing is requested at startup.
+- No notice reads wrong in a monochrome session or on a light theme.
+- CI cannot read the private registry, so the live-registry test never runs there (it is skipped whenever `CI` is set). Run it by hand before a release: `RAD_AGENT_TEST_NETWORK=1 GH_TOKEN=<a token that can read the registry> npx vitest run test/integration/repo-registry.integration.test.ts`. With no `GH_TOKEN`, it borrows your `gh` login.
 
 ## How a release happens
 
@@ -87,7 +100,7 @@ The Node version bundled into releases is pinned in `build/node.json`, with the 
 
 ## Terminal title
 
-The terminal title is `Rad Agent - <folder>`, or `Rad Agent - <session name> - <folder>` for a named session. This follows pi's own `<name> - <folder>` convention, so several open terminals stay distinguishable. It is a deliberate reading of "set the terminal title to Rad Agent". To make the title exactly the product name, change `formatTitle` in `src/extension/title.ts`.
+The terminal title is `Rad Agent - <folder>`, or `Rad Agent - <session name> - <folder>` for a named session. This follows pi's own `<name> - <folder>` convention, so several open terminals stay distinguishable. It is a deliberate reading of "set the terminal title to Rad Agent". To make the title exactly the product name, change `formatTitle` in `src/tui-components/title.ts`.
 
 ## Brand colours
 
@@ -95,6 +108,6 @@ The brand colours live in `brand.json` at the repo root: `primary` (orc green), 
 
 UI code never writes a hex value. It asks the painter for a role, so changing a colour is a one-line edit to `brand.json`, and a user-changeable theme can later merge an override over these defaults. The painter uses 24-bit colour when pi's theme says the terminal supports it, falls back to the nearest of 256 colours, and draws no colour at all when `NO_COLOR` is set. Nothing may be carried by colour alone.
 
-The header's banner (a gradient from `accent` at the top to `highlight` at the bottom) and the first-launch welcome use brand colours. Everything else uses pi's active theme colours: the header's grey versions line (`v0.1.0  (pi 1.8.0)`, without the name, which the art already spells) and hint, and the title bar. The header has no panel, so its text follows the user's terminal theme.
+The header's banner (a gradient from `accent` at the top to `highlight` at the bottom) and the welcome use brand colours. Everything else uses pi's active theme colours: the header's grey versions line (`v0.1.0  (pi 1.8.0)`, without the name, which the art already spells) and hint, and the title bar. The header has no panel, so its text follows the user's terminal theme.
 
 How the UI is meant to be built, and where shared UI code lives (`src/tui-components/`, which never imports pi), is in the repo skill `.claude/skills/rad-agent-ux/SKILL.md`. To try a change by hand in a fresh environment, use `.claude/skills/rad-agent-dev/` (`node .claude/skills/rad-agent-dev/scripts/dev.mjs run pristine`). The repo map for agents is `AGENTS.md`, and `.claude/skills/rad-agent-guides/` says how to keep it lean.
