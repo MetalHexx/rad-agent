@@ -39,7 +39,7 @@ A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` sk
 - [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
 - [test](test/AGENTS.md): unit, integration and end-to-end suites, and their support code.
 
-Without a guide: `src/product.ts` (reads `product.json`, names the env vars), `src/layout.ts` (build targets and folder layout), `src/version.ts`, `src/cli.ts` (the entry); `docs/maintaining.md` (releases, bumps, by-eye checks), `docs/settings.md` (each built-in's settings, for the person), `templates/`, `build/` (Node and tool pins), `.github/workflows/`.
+Without a guide: `src/product.ts` (reads `product.json`, names the env vars), `src/layout.ts` (build targets and folder layout), `src/version.ts`, `src/cli.ts` (the entry); `docs/maintaining.md` (releases, bumps, by-eye checks), `docs/settings.md` (each built-in's settings, for the person), `assets/` (images the README shows; add new ones here), `templates/`, `build/` (Node and tool pins), `.github/workflows/`.
 
 ## Skills
 

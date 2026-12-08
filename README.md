@@ -2,6 +2,10 @@
 
 <!-- Generated from templates/README.md.tmpl by scripts/render.mjs. Edit the template, then run npm run render. -->
 
+<p align="center">
+  <img src="assets/screenshot-header.png" alt="Rad Agent in a terminal: its banner, the version and the hint to sign in" width="640">
+</p>
+
 ## What Rad Agent is
 
 Rad Agent is a coding agent for the whole team, built on the [pi coding agent](https://github.com/earendil-works/pi). It runs pi's terminal interface under its own name, on a pinned version of pi. It keeps its settings and data in its own folder, `~/.rad` (set `RAD_AGENT_HOME` to move it). It never touches a personal `~/.pi`, so your own pi setup stays as it is.
