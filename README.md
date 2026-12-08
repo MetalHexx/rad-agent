@@ -63,7 +63,7 @@ Until Git Bash is found, Rad Agent shows a warning each time it starts on Window
 
 ## Sign in
 
-The first time you start Rad Agent, a welcome screen explains the options. Any key dismisses it. To sign in, type `/login` and pick a provider. There are three ways, and each is billed differently:
+Until a model provider is set up, a welcome screen explains the options when Rad Agent starts. Any key dismisses it. To sign in, type `/login` and pick a provider. There are three ways, and each is billed differently:
 
 - **GitHub Copilot** (`/login github-copilot`): draws on your Copilot plan's allowances.
 - **Claude Pro or Max** (`/login anthropic`): choose the Claude subscription sign-in. In third-party tools like Rad Agent, it is billed per token as extra usage, not from your plan's limits. pi warns about this as well.

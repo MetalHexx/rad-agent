@@ -1,11 +1,11 @@
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRadAgentExtension } from "../../../src/extension/index.js";
-import { formatTitle, TITLE_REASSERT_DELAYS_MS } from "../../../src/extension/title.js";
+import { createBrandingExtension, TITLE_REASSERT_DELAYS_MS } from "../../../src/extensions/branding/index.js";
+import { formatTitle } from "../../../src/tui-components/title.js";
 import { PRODUCT } from "../../../src/product.js";
 import { createFakePi, type FakeOptions } from "./fake-pi.js";
 
-const factory = createRadAgentExtension({ product: PRODUCT, version: "0.1.0", piVersion: "1.8.0", stateDir: "unused" });
+const factory = createBrandingExtension({ product: PRODUCT, version: "0.1.0", piVersion: "1.8.0" });
 
 function install(opts: FakeOptions = {}) {
   const fake = createFakePi({ mode: "rpc", ...opts });

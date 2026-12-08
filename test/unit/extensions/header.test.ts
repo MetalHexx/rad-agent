@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRadAgentExtension } from "../../../src/extension/index.js";
-import { createHeaderComponent, HEADER_HINT } from "../../../src/extension/header.js";
+import { createBrandingExtension } from "../../../src/extensions/branding/index.js";
+import { createHeaderComponent, HEADER_HINT } from "../../../src/tui-components/header.js";
 import { PRODUCT } from "../../../src/product.js";
 import { BANNER, BANNER_WIDTH } from "../../../src/tui-components/banner.js";
 import { createFakePi, fakeTheme, fakeThemeWithColour, stripAnsi } from "./fake-pi.js";
@@ -11,7 +11,7 @@ const VERSIONS = "v0.1.0  (pi 1.8.0)";
 
 function install(mode: "tui" | "rpc" | "print") {
   const fake = createFakePi({ mode });
-  createRadAgentExtension({ product: PRODUCT, version: "0.1.0", piVersion: "1.8.0", stateDir: "unused" })(fake.pi);
+  createBrandingExtension({ product: PRODUCT, version: "0.1.0", piVersion: "1.8.0" })(fake.pi);
   return fake;
 }
 

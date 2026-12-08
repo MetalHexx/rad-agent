@@ -1,42 +1,26 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPainter } from "../../../src/tui-components/brand.js";
 import { BANNER } from "../../../src/tui-components/banner.js";
-import { createRadAgentExtension } from "../../../src/extension/index.js";
-import {
-  createWelcomeComponent,
-  WELCOME_OVERLAY_OPTIONS,
-  welcomeMarkerPath,
-} from "../../../src/extension/welcome.js";
+import { createWelcomeExtension, noUsableProvider } from "../../../src/extensions/welcome/index.js";
+import { createWelcomeComponent, WELCOME_OVERLAY_OPTIONS } from "../../../src/tui-components/welcome.js";
 import { PRODUCT } from "../../../src/product.js";
-import { createFakePi, fakeTheme, stripAnsi } from "./fake-pi.js";
-
-let stateDir: string;
+import { createFakePi, fakeTheme, stripAnsi, type FakeOptions } from "./fake-pi.js";
 
 beforeEach(() => {
-  stateDir = mkdtempSync(join(tmpdir(), "rad-welcome-"));
   vi.stubEnv("NO_COLOR", "");
   vi.stubEnv("TERM", "xterm-256color");
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  rmSync(stateDir, { recursive: true, force: true });
 });
 
 type Built = { render(width: number): string[]; handleInput(data: string): void };
 
-function launch(mode: "tui" | "rpc" | "print" | "json", reason: string, dir = stateDir) {
-  const fake = createFakePi({ mode });
-  createRadAgentExtension({
-    product: PRODUCT,
-    version: "0.1.0",
-    piVersion: "1.8.0",
-    stateDir: dir,
-    now: () => new Date("2026-01-02T03:04:05.000Z"),
-  })(fake.pi);
+/** Starts with no usable model provider unless the test says otherwise. */
+function launch(mode: "tui" | "rpc" | "print" | "json", reason: string, opts: FakeOptions = {}) {
+  const fake = createFakePi({ mode, model: undefined, available: [], ...opts });
+  createWelcomeExtension({ product: PRODUCT })(fake.pi);
   return fake.emit("session_start", { reason }).then(() => fake);
 }
 
@@ -58,42 +42,37 @@ const words = (lines: string[]) =>
     .replace(/[│╭╮╰╯─]/g, " ")
     .replace(/\s+/g, " ");
 
-describe("welcome: showing it once", () => {
+describe("welcome: when it shows", () => {
   it("asks pi for an overlay with explicit placement", async () => {
     const fake = await launch("tui", "startup");
     expect(fake.custom).toHaveBeenCalledTimes(1);
     expect(fake.custom.mock.calls[0]![1]).toEqual({ overlay: true, overlayOptions: WELCOME_OVERLAY_OPTIONS });
   });
 
-  it("writes the marker when the window is first drawn, and a second launch then shows nothing", async () => {
-    const first = await launch("tui", "startup");
-    expect(existsSync(welcomeMarkerPath(stateDir))).toBe(false);
-
-    const window = build(first);
-    window.render(80);
-    window.render(80);
-    expect(JSON.parse(readFileSync(welcomeMarkerPath(stateDir), "utf8"))).toEqual({
-      shownAt: "2026-01-02T03:04:05.000Z",
-      version: "0.1.0",
-    });
-
-    const second = await launch("tui", "startup");
-    expect(second.custom).not.toHaveBeenCalled();
+  it("shows only when there is no model and nothing available", async () => {
+    const cases: [string, FakeOptions, boolean][] = [
+      ["no model, nothing available", { model: undefined, available: [] }, true],
+      ["a model, nothing available", { model: { id: "m" }, available: [] }, false],
+      ["no model, something available", { model: undefined, available: [{}] }, false],
+      ["a model and something available", { model: { id: "m" }, available: [{}] }, false],
+    ];
+    for (const [name, opts, shows] of cases) {
+      const fake = await launch("tui", "startup", opts);
+      expect(fake.custom.mock.calls.length, name).toBe(shows ? 1 : 0);
+    }
   });
 
-  it("does not use up the welcome when the window is never drawn", async () => {
-    const fake = createFakePi({ mode: "tui" });
-    fake.custom.mockImplementation(() => Promise.reject(new Error("stale")));
-    createRadAgentExtension({ product: PRODUCT, version: "0.1.0", piVersion: "1.8.0", stateDir })(fake.pi);
-    await fake.emit("session_start", { reason: "startup" });
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(existsSync(welcomeMarkerPath(stateDir))).toBe(false);
-
-    const next = await launch("tui", "startup");
-    expect(next.custom).toHaveBeenCalledTimes(1);
+  it("does not show when reading the model or the available list throws", () => {
+    const none = { getAvailable: () => [] };
+    const throws = () => {
+      throw new Error("stale");
+    };
+    expect(noUsableProvider({ model: undefined, modelRegistry: none } as never)).toBe(true);
+    expect(noUsableProvider({ get model() { return throws(); }, modelRegistry: none } as never)).toBe(false);
+    expect(noUsableProvider({ model: undefined, modelRegistry: { getAvailable: throws } } as never)).toBe(false);
   });
 
-  it("does not show on reload, or in print, json and rpc modes, and leaves no marker", async () => {
+  it("does not show on reload, or in print, json and rpc modes", async () => {
     for (const [mode, reason] of [
       ["tui", "reload"],
       ["tui", "new"],
@@ -102,24 +81,23 @@ describe("welcome: showing it once", () => {
       ["rpc", "startup"],
     ] as const) {
       const fake = await launch(mode, reason);
-      expect(fake.custom).not.toHaveBeenCalled();
+      expect(fake.custom, `${mode} ${reason}`).not.toHaveBeenCalled();
     }
-    expect(existsSync(welcomeMarkerPath(stateDir))).toBe(false);
   });
 
-  it("still shows when the marker cannot be written, without throwing", async () => {
-    const blocker = join(stateDir, "file");
-    writeFileSync(blocker, "x");
-    const fake = await launch("tui", "startup", join(blocker, "nested"));
-    expect(fake.custom).toHaveBeenCalledTimes(1);
-    expect(() => build(fake).render(80)).not.toThrow();
+  it("does not throw when the overlay request is rejected", async () => {
+    const fake = createFakePi({ mode: "tui", model: undefined, available: [] });
+    fake.custom.mockImplementation(() => Promise.reject(new Error("stale")));
+    createWelcomeExtension({ product: PRODUCT })(fake.pi);
+    await fake.emit("session_start", { reason: "startup" });
+    await new Promise((resolve) => setImmediate(resolve));
   });
 
   it("is dismissed by any key, once, and is not awaited", async () => {
-    const fake = createFakePi({ mode: "tui" });
+    const fake = createFakePi({ mode: "tui", model: undefined, available: [] });
     let resolveCustom: () => void = () => {};
     fake.custom.mockImplementation(() => new Promise<void>((resolve) => (resolveCustom = resolve)));
-    createRadAgentExtension({ product: PRODUCT, version: "0.1.0", piVersion: "1.8.0", stateDir })(fake.pi);
+    createWelcomeExtension({ product: PRODUCT })(fake.pi);
     await fake.emit("session_start", { reason: "startup" });
 
     const done = vi.fn();

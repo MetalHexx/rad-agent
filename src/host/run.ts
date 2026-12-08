@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { enableCompileCache } from "node:module";
 import { join } from "node:path";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
-import { createRadAgentExtension } from "../extension/index.js";
+import { createBrandingExtension } from "../extensions/branding/index.js";
+import { createWelcomeExtension } from "../extensions/welcome/index.js";
 import { findInstallRoot, findRunningBuild, installLayout } from "../layout.js";
 import { PRODUCT, releasesBaseUrl, resolveStateDir } from "../product.js";
 import { createUpdateNoticeExtension, isOn } from "../update/notice.js";
@@ -64,10 +65,11 @@ export async function run(argv: string[]): Promise<void> {
 
   const extensionFactories = (piVersion: string): InlineExtension[] => [
     {
-      name: PRODUCT.command,
+      name: "branding",
       builtin: true,
-      factory: createRadAgentExtension({ product: PRODUCT, version: VERSION, piVersion, stateDir }),
+      factory: createBrandingExtension({ product: PRODUCT, version: VERSION, piVersion }),
     },
+    { name: "welcome", builtin: true, factory: createWelcomeExtension({ product: PRODUCT }) },
     {
       name: `${PRODUCT.command}-notices`,
       hidden: true,

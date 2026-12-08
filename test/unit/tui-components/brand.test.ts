@@ -10,7 +10,7 @@ import {
   parseBrand,
   rgbToAnsi256,
 } from "../../../src/tui-components/brand.js";
-import { stripAnsi } from "../extension/fake-pi.js";
+import { stripAnsi } from "../extensions/fake-pi.js";
 
 describe("brand.json", () => {
   it("defines every role as a #rrggbb hex", () => {

@@ -4,7 +4,7 @@ Unit, integration and end-to-end suites (vitest, three projects), and the suppor
 
 ## Owns
 
-- `unit/`: fast, offline, no build needed (`npm test`). `extension`, `tui-components` and `update` mirror their `src/` folders; the rest of the files are flat.
+- `unit/`: fast, offline, no build needed (`npm test`). `extensions`, `tui-components` and `update` mirror their `src/` folders; the rest of the files are flat.
 - `integration/`: starts the real app with a stub model (`npm run test:integration`). Runs against `dist/`, or a packaged build when `RAD_AGENT_BUILD_DIR` is set. Sequential, long timeouts.
 - `e2e/`: the real one-line installers against a packager output (`RAD_AGENT_RELEASE_DIR=<dir> npm run test:e2e`).
 - `support/`: `sandbox.ts` (temp home and state), `rad-agent-process.ts` (spawns the app under test), `pty.ts`, `stub-model-server.ts`, `capture-proxy.ts` (proves nothing reaches pi.dev), `synthesize-release.ts`, `release-server.ts`.
@@ -22,7 +22,7 @@ Unit, integration and end-to-end suites (vitest, three projects), and the suppor
 
 - Pty tests (`tui.integration.test.ts`) run only where a pty exists: Linux (`script`) and macOS (`python3`). They are skipped on Windows, so a Windows-only green proves nothing about the TUI. Run them on Linux (WSL works).
 - Unset `RAD_AGENT_BUILD_DIR` tests `dist/cli.js` after a build; it carries no bundled `rg` or `fd`, so the no-download check runs only with a packaged build.
-- The first-launch welcome covers the header's lower rows, so a first-launch test cannot expect the hint; check it on the second launch.
+- The welcome shows only while no model provider is set up, and it covers the header's lower rows, so a no-provider test cannot expect the hint; launch again with a provider (the stub `models.json` and flags) to check the header. In the unit tests, `createFakePi` has a usable provider by default; pass `model: undefined, available: []` for none.
 - Wait for a screen's own text with `waitForOutput`, not a fixed delay; the product name alone is not proof, because the terminal title carries it too.
 
 ## Tests

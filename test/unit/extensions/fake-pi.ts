@@ -12,10 +12,18 @@ export const fakeThemeWithColour = (mode: "truecolor" | "256color") => ({ ...fak
 
 export const stripAnsi = (text: string): string => text.replace(/\u001b\[[0-9;]*m/g, "");
 
+const DEFAULT_MODEL = { provider: "stub", id: "stub-model" };
+const DEFAULT_AVAILABLE: unknown[] = [{}];
+
 export interface FakeOptions {
   mode?: "tui" | "rpc" | "json" | "print";
   cwd?: string;
   sessionName?: string;
+  /** pi's chosen model. Defaults to a stub model, so a provider is usable; pass `undefined` for none. */
+  model?: unknown;
+  /** What `modelRegistry.getAvailable()` returns. Defaults to one entry; pass `[]` for no usable provider. */
+  available?: unknown[];
+  systemPrompt?: { customPrompt?: string };
 }
 
 /** A minimal ExtensionAPI plus ExtensionContext whose getters throw once `invalidate()` is called, as pi's do. */
@@ -23,6 +31,10 @@ export function createFakePi(opts: FakeOptions = {}) {
   const handlers = new Map<string, Handler[]>();
   let stale = false;
   let sessionName = opts.sessionName;
+  const tools = new Map<string, unknown>();
+  const commands = new Map<string, unknown>();
+  const model = "model" in opts ? opts.model : DEFAULT_MODEL;
+  const available = "available" in opts ? opts.available : DEFAULT_AVAILABLE;
 
   const guard = <T>(value: () => T): T => {
     if (stale) throw new Error("This extension ctx is stale after session replacement or reload.");
@@ -33,11 +45,20 @@ export function createFakePi(opts: FakeOptions = {}) {
   const setHeader = vi.fn((_factory: unknown) => guard(() => undefined));
   const custom = vi.fn((_factory: unknown, _options?: unknown) => guard(() => Promise.resolve()));
   const notify = vi.fn((_message: string, _type?: string) => guard(() => undefined));
+  const confirm = vi.fn((..._args: unknown[]) => guard(() => Promise.resolve(false)));
+  const select = vi.fn((..._args: unknown[]) => guard(() => Promise.resolve(undefined as unknown)));
+  const input = vi.fn((..._args: unknown[]) => guard(() => Promise.resolve(undefined as unknown)));
 
   const mode = opts.mode ?? "tui";
   const ctx = {
     get mode() {
       return guard(() => mode);
+    },
+    get model() {
+      return guard(() => model);
+    },
+    get modelRegistry() {
+      return guard(() => ({ getAvailable: () => guard(() => available ?? []) }));
     },
     get hasUI() {
       return guard(() => mode === "tui" || mode === "rpc");
@@ -46,7 +67,7 @@ export function createFakePi(opts: FakeOptions = {}) {
       return guard(() => opts.cwd ?? "/work/my-project");
     },
     get ui() {
-      return guard(() => ({ setTitle, setHeader, custom, notify }));
+      return guard(() => ({ setTitle, setHeader, custom, notify, confirm, select, input }));
     },
   };
 
@@ -55,6 +76,12 @@ export function createFakePi(opts: FakeOptions = {}) {
       handlers.set(name, [...(handlers.get(name) ?? []), handler]);
     },
     getSessionName: () => guard(() => sessionName),
+    registerTool(def: { name: string }) {
+      tools.set(def.name, def);
+    },
+    registerCommand(name: string, options: unknown) {
+      commands.set(name, options);
+    },
   };
 
   return {
@@ -64,14 +91,36 @@ export function createFakePi(opts: FakeOptions = {}) {
     setHeader,
     custom,
     notify,
+    confirm,
+    select,
+    input,
+    tools,
+    commands,
     invalidate: () => {
       stale = true;
     },
     setSessionName: (name: string | undefined) => {
       sessionName = name;
     },
+    /** Dispatches the event to every handler in order and returns the event object they saw. */
     emit: async (type: string, extra: Record<string, unknown> = {}) => {
-      for (const handler of handlers.get(type) ?? []) await handler({ type, ...extra }, ctx);
+      const event: Record<string, unknown> = {
+        type,
+        ...(type === "before_agent_start"
+          ? {
+              systemPromptOptions: {
+                sections: {},
+                customPrompt: opts.systemPrompt?.customPrompt,
+                promptGuidelines: [],
+                toolSnippets: {},
+                toolGuidelines: {},
+              },
+            }
+          : {}),
+        ...extra,
+      };
+      for (const handler of handlers.get(type) ?? []) await handler(event, ctx);
+      return event;
     },
   };
 }

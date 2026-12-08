@@ -1,10 +1,9 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Product } from "../product.js";
-import { bannerFits, renderBanner } from "../tui-components/banner.js";
-import { createPainterForTheme, type ThemeColorInfo } from "../tui-components/brand.js";
+import { bannerFits, renderBanner } from "./banner.js";
+import { createPainterForTheme, type ThemeColorInfo } from "./brand.js";
 import { truncate } from "./text.js";
 
-interface HeaderTheme extends ThemeColorInfo {
+export interface HeaderTheme extends ThemeColorInfo {
   fg(color: string, text: string): string;
   bold(text: string): string;
 }
@@ -51,12 +50,4 @@ export function createHeaderComponent(opts: HeaderOptions, theme: HeaderTheme): 
     },
     invalidate() {},
   };
-}
-
-/** Replaces pi's startup header with the product's, on every TUI session start (pi resets extension UI on reload). */
-export function registerHeader(pi: ExtensionAPI, opts: HeaderOptions): void {
-  pi.on("session_start", (_event, ctx) => {
-    if (ctx.mode !== "tui") return;
-    ctx.ui.setHeader((_tui, theme) => createHeaderComponent(opts, theme));
-  });
 }

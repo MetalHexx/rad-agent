@@ -1,9 +1,6 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Product } from "../product.js";
-import { BANNER_WIDTH, bannerFits, renderBanner } from "../tui-components/banner.js";
-import { createPainterForTheme, type Painter } from "../tui-components/brand.js";
+import { BANNER_WIDTH, bannerFits, renderBanner } from "./banner.js";
+import type { Painter } from "./brand.js";
 import { wrap } from "./text.js";
 
 interface WelcomeComponent {
@@ -12,19 +9,10 @@ interface WelcomeComponent {
   invalidate(): void;
 }
 
-export interface WelcomeOptions {
-  product: Product;
-  version: string;
-  stateDir: string;
-  now?: () => Date;
-}
-
 /** What the window needs from its surroundings. Everything is optional so it can be tested alone. */
 export interface WelcomeSurroundings {
   /** The terminal's height, when known. A short terminal gets a one-line title instead of the banner. */
   rows?: () => number | undefined;
-  /** Called the first time the window is actually drawn. */
-  onShown?: () => void;
 }
 
 /** Where pi puts the window: centred, at most 76 columns, one column clear of the terminal's edges. */
@@ -40,10 +28,6 @@ const MAX_BOX_WIDTH = 76;
 const PADDING = 2;
 /** Below this text width the options stack (command, then description) instead of sitting side by side. */
 const SIDE_BY_SIDE_FROM = 64;
-
-export function welcomeMarkerPath(stateDir: string): string {
-  return join(stateDir, "builtin", "welcome.json");
-}
 
 interface Option {
   command: string;
@@ -126,7 +110,7 @@ function buildLines(product: Product, paint: Painter, boxWidth: number, withBann
 }
 
 /**
- * The first-launch welcome: a framed window in the brand colours with the product banner, a line on what
+ * The welcome: a framed window in the brand colours with the product banner, a line on what
  * the product is, the three ways to sign in, and what each costs. Any key dismisses it.
  */
 export function createWelcomeComponent(
@@ -136,15 +120,8 @@ export function createWelcomeComponent(
   surroundings: WelcomeSurroundings = {},
 ): WelcomeComponent {
   let dismissed = false;
-  let shown = false;
   return {
     render(width) {
-      if (!shown) {
-        shown = true;
-        try {
-          surroundings.onShown?.();
-        } catch {}
-      }
       const boxWidth = Math.min(width, MAX_BOX_WIDTH);
       if (boxWidth < 12) return [`${product.name}`.slice(0, boxWidth), "Press any key".slice(0, boxWidth)];
 
@@ -163,51 +140,4 @@ export function createWelcomeComponent(
     },
     invalidate() {},
   };
-}
-
-/** Writes the marker atomically. Returns false when it could not be written. */
-function writeMarker(file: string, version: string, now: Date): boolean {
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    const temp = `${file}.${process.pid}.tmp`;
-    writeFileSync(temp, `${JSON.stringify({ shownAt: now.toISOString(), version })}\n`);
-    renameSync(temp, file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Shows the welcome once per state folder, on the first interactive startup. */
-export function registerWelcome(pi: ExtensionAPI, opts: WelcomeOptions): void {
-  pi.on("session_start", (event, ctx) => {
-    try {
-      if (event.reason !== "startup" || ctx.mode !== "tui") return;
-      const marker = welcomeMarkerPath(opts.stateDir);
-      if (existsSync(marker)) return;
-      // Not awaited: pi awaits handlers, so awaiting the overlay would stall startup.
-      ctx.ui
-        .custom<void>(
-          (tui, theme, _keybindings, done) => {
-            const paint = createPainterForTheme(theme);
-            return createWelcomeComponent(opts.product, paint, () => done(), {
-              rows: () => {
-                try {
-                  return tui.terminal.rows;
-                } catch {
-                  return undefined;
-                }
-              },
-              // The marker is written when the window is first drawn, so a window that never appears
-              // does not use up the one welcome.
-              onShown: () => {
-                writeMarker(marker, opts.version, (opts.now ?? (() => new Date()))());
-              },
-            });
-          },
-          { overlay: true, overlayOptions: { ...WELCOME_OVERLAY_OPTIONS } },
-        )
-        .catch(() => {});
-    } catch {}
-  });
 }

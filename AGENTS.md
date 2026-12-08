@@ -1,6 +1,6 @@
 # Rad Agent
 
-A thin, branded distribution of the pi coding agent: a host command that runs pi in-process with a built-in extension,
+A thin, branded distribution of the pi coding agent: a host command that runs pi in-process with built-in extensions,
 plus installers, self-contained builds and release automation. This file routes; detail lives in the module guides and
 the skills. Read a module's `AGENTS.md` before editing it.
 
@@ -31,7 +31,7 @@ the skills. Read a module's `AGENTS.md` before editing it.
 A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` skill) and one line here. A change that contradicts a guide updates it in the same commit.
 
 - [src/host](src/host/AGENTS.md): the `rad-agent` command: sets up pi's environment and state, routes `update`, loads pi.
-- [src/extension](src/extension/AGENTS.md): the built-in pi extension: header, terminal title, first-launch welcome.
+- [src/extensions](src/extensions/AGENTS.md): the built-in pi extensions, one folder each: branding (header, terminal title) and welcome.
 - [src/tui-components](src/tui-components/AGENTS.md): drawing helpers that know nothing of pi: brand colours and the banner.
 - [src/update](src/update/AGENTS.md): the launch-time update check and `rad-agent update`.
 - [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
