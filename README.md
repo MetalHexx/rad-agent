@@ -3,7 +3,7 @@
 <!-- Generated from templates/README.md.tmpl by scripts/render.mjs. Edit the template, then run npm run render. -->
 
 <p align="center">
-  <img src="assets/screenshot-header.png" alt="Rad Agent in a terminal: its banner, the version and the hint to sign in" width="640">
+  <img src="assets/banner.png" alt="The Rad Agent banner" width="640">
 </p>
 
 ## What Rad Agent is
