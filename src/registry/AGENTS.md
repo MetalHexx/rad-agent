@@ -1,6 +1,6 @@
 # src/registry
 
-The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. The sync half (settings, store, credentials, GitHub fetch, refresh, notices) lives here too; the bindings writer and cloner (`bind.ts`) join it.
+The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. The sync half (settings, store, credentials, GitHub fetch, refresh, notices) and the bindings writer and cloner (`bind.ts`) live here too. The pi shell that uses all of it is `src/extensions/repo-registry`; the person-facing settings are in `docs/settings.md`.
 
 ## Owns
 
@@ -32,7 +32,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Everything the agent reads is text we render, and none of it is trusted. Every registry string goes through `sanitizeRegistryText` or `quoteRegistryText`: names, `github`, `remote`, `owner_team`, `default_branch`, `kind`, `lifecycle` and descriptions, even where `parseRegistry` already checked the format. Registry content goes inside `dataBlock` (answers); the awareness section quotes descriptions and shows only sanitized names bare. Our own guidance stays outside.
 - Identifiers are capped at their validated maximum (names 200, `github` 140, `remote` and `owner_team` 300) and never lower, so a shown name can always be looked up again; free strings are capped at 100 and descriptions at 160.
 - Paths from the working folder (`mainCheckout`, a binding, a clone target) are as untrusted as the registry. Show one only through `safeDisplayPath`, which returns it whole or not at all; when it returns `undefined`, the text omits the path. The unregistered identity comes from git config and goes through `sanitizeRegistryText`.
-- Answer and section sizes come from `ANSWER_CAPS` and `siblingLimit`, never from the registry. A new answer needs a cap and a test on a large registry.
+- Answer and section sizes come from `ANSWER_CAPS` and `siblingLimit`, never from the registry. A new answer needs a cap and a test on a large registry; `test/unit/extensions/budget.test.ts` holds the prompt-token ceilings for the section and the tool text.
 - Impact is the registry README's rule and nothing more: do not add filters or ranking of our own.
 
 - Network: only `github.ts` talks to GitHub, through an injectable `fetch`. `registry.json` is the exact bytes served, swapped in only after they parse; the commit lives only in `registry.sync.json`. Refresh and the fetchers never throw past their contract.

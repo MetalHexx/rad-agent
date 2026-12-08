@@ -1,6 +1,6 @@
 # src/extensions
 
-The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title) and `welcome` (the sign-in window, shown while no model provider is usable), and `repo-registry` (the repo registry's prompt section, query tools, bind tool and `/repo-registry` command). Each is a thin shell over pi's public extension API.
+The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) and `repo-registry` (the repo registry's prompt section, query tools, bind tool and `/repo-registry` command). Each is a thin shell over pi's public extension API.
 
 ## Owns
 
@@ -19,6 +19,16 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - Per-session state belongs in the factory's closure, not in module scope; pi resets extension UI on reload and `/new`.
 - Keep source strings ASCII.
 
+### repo-registry
+
+- The section is fixed per session: built at `session_start` from one index snapshot, chosen once at the first `before_agent_start` (plain, or with the habits under a `customPrompt`), then never changed. A refresh updates the tools' data, not the section.
+- The tool set is decided at load, from `settings.registry`: connected means five tools, not connected means none. A registry the command connects later needs a `/reload`. Tool text is fixed: no counts, dates or names from the registry.
+- The refresh is never awaited by a handler and never throws; it checks `PI_OFFLINE` and the session's `epoch` when it lands, and starts only for a `startup` in tui or rpc mode.
+- `notify` is guarded and only called for a startup with a UI, and never after `session_shutdown`.
+- Bind confirmation is enforced in code: `repo_registry_bind` does nothing without a UI, and `bind.ts` asks the person before it records or clones. No parameter skips the question.
+- Registry text reaches the agent only from `src/registry/`, sanitized. The shell never formats a registry string itself.
+- `test/unit/extensions/budget.test.ts` holds the token ceilings (connected 1,400, awareness block 600). A text change that breaks one is shortened, never given a bigger ceiling.
+
 ## Pitfalls
 
 - `repo-registry` reads `PI_OFFLINE` inside `session_start`, never at factory time: pi's `main()` sets it after the host built the factories. The refresh is never awaited, never notifies after `session_shutdown`, and its section text is fixed for the session (the prompt cache).
@@ -29,4 +39,4 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 ## Tests
 
-`test/unit/extensions/` with `fake-pi.ts` (a fake pi and fake themes; it has a usable provider by default, so welcome tests pass `model: undefined, available: []`). The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only). The by-eye checklist is in `docs/maintaining.md`.
+`test/unit/extensions/` with `fake-pi.ts` (a fake pi and fake themes; it has a usable provider by default, so welcome tests pass `model: undefined, available: []`). The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only). `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry. The by-eye checklist is in `docs/maintaining.md`.

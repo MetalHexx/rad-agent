@@ -33,6 +33,17 @@ Repeat this whenever a built-in extension changes. Check that the header (its ba
 
 Also confirm that one key dismisses the welcome, that no meaning depends on colour, and that a terminal under about 27 rows or 72 columns shows the one-line title instead of the welcome's banner without clipping anything. The header does the same for width: under 66 columns it shows the one-line title and the hint. The welcome shows while nothing is signed in (no model provider is set up): with a fresh state folder, in a terminal big enough for both, both banners show, the welcome's window over the header's. The window is centred, so it covers the header's lower rows (the versions and the hint) while it is up; that is expected. After `/login` and a restart the welcome is gone and the header alone shows.
 
+### The repo registry, by eye
+
+Repeat this whenever the `repo-registry` extension changes. In a fresh state folder and a terminal that is signed in:
+
+- `/repo-registry` with nothing connected asks for an `owner/name`, downloads the registry, says to run `/reload`, and after the reload the agent has five `repo_registry_*` tools.
+- Start from a folder inside a registered repo and ask the agent where it is: it names the repo and its domain. Try an unregistered repo and a plain folder too.
+- A refresh that changes the registry shows one notice (`syncSuccessNotice`: none, a plain line, or the new repos in your domains); a refresh that fails over a saved copy shows one error notice; a failed first connection keeps the old settings.
+- A bad `settings.json` value shows one error notice naming the key, and a damaged `registry.json` shows one error notice.
+- Binding asks before it records or clones, from the command and from the agent's tool. With `PI_OFFLINE=1` or `--offline` nothing is requested at startup.
+- No notice reads wrong in a monochrome session or on a light theme.
+
 ## How a release happens
 
 A release is created by either of two triggers, both handled by `release.yml`:

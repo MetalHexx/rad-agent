@@ -49,9 +49,17 @@ Both live in `builtinDir(stateDir, name)` (`<state>/builtin/<name>/`), through `
 
 ## Budget
 
-Every addition costs tokens on every turn. A unit test measures each extension's additions (section, tool
-descriptions and schemas, snippets, guidelines) as `ceil(chars / 4)` tokens against a ceiling. Raise the ceiling
-only with a reason in the commit.
+Every addition costs tokens on every turn. `test/unit/extensions/budget.test.ts` measures the additions (tool
+definitions, snippets, guideline bullets and the largest section) as `ceil(chars / 4)` tokens against a ceiling,
+both normally and with a custom system prompt, where snippets and bullets are dropped and the section carries them.
+Never raise a ceiling to make a test pass: shorten the text. A new extension that adds tokens extends that test.
+
+## Worked example
+
+`repo-registry` is the reference: `src/extensions/repo-registry/` is the shell, `src/registry/` the pi-free logic,
+`docs/settings.md` its settings section, and `test/integration/repo-registry.integration.test.ts` the stub-model
+check. Its rules (fixed section, tool set decided at load, refresh never awaited) are in
+`src/extensions/AGENTS.md`.
 
 ## Notices and the network
 
@@ -66,7 +74,8 @@ only with a reason in the commit.
 - The logic is tested pi-free in its own unit test, with plain inputs.
 - An integration check runs against the stub model: `test/support/stub-model-server.ts` records `toolNames` and
   `messages`, so assert on what the model was actually sent.
-- Anything that reaches the network is gated behind `RAD_AGENT_TEST_NETWORK=1`.
+- Anything that reaches the network is gated behind `RAD_AGENT_TEST_NETWORK=1` and skipped without it.
+- The integration test runs against `dist/` (`npm run build` first) with `PI_OFFLINE=1` through the capture proxy, so a run can prove nothing reached pi.dev.
 - Keep source strings ASCII.
 
 ## Checklist
