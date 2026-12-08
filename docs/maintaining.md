@@ -43,7 +43,7 @@ Repeat this whenever the `repo-registry` extension changes. In a fresh state fol
 - A bad `settings.json` value shows one error notice naming the key, and a damaged `registry.json` shows one error notice. An unreadable `registry.local.json` shows one error notice and the bindings read as empty.
 - Binding asks before it records or clones, from the command and from the agent's tool. With `PI_OFFLINE=1` or `--offline` nothing is requested at startup.
 - No notice reads wrong in a monochrome session or on a light theme.
-- CI cannot read the private registry, so the live-registry test skips itself there. Run it by hand before a release: `RAD_AGENT_TEST_NETWORK=1 GH_TOKEN=<a token that can read the registry> npx vitest run test/integration/repo-registry.integration.test.ts`. With no `GH_TOKEN`, it borrows your `gh` login.
+- CI cannot read the private registry, so the live-registry test never runs there (it is skipped whenever `CI` is set). Run it by hand before a release: `RAD_AGENT_TEST_NETWORK=1 GH_TOKEN=<a token that can read the registry> npx vitest run test/integration/repo-registry.integration.test.ts`. With no `GH_TOKEN`, it borrows your `gh` login.
 
 ## How a release happens
 

@@ -140,7 +140,9 @@ describe("the startup refresh, against a local GitHub API", () => {
   });
 });
 
-describe.skipIf(!process.env["RAD_AGENT_TEST_NETWORK"])("the published registry (RAD_AGENT_TEST_NETWORK=1)", () => {
+// The registry is private, so this test needs the tester's own GitHub access. It is a local check only: CI sets `CI`
+// and never runs it. Locally a "not found" is a real failure (a bad token, a wrong account), so nothing here skips it.
+describe.skipIf(!process.env["RAD_AGENT_TEST_NETWORK"] || process.env["CI"])("the published registry (RAD_AGENT_TEST_NETWORK=1, not in CI)", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "rr-network-"));
@@ -148,7 +150,7 @@ describe.skipIf(!process.env["RAD_AGENT_TEST_NETWORK"])("the published registry 
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("recognises this repo as rad-agent, owned by the rad-orc domain", async (context) => {
+  it("recognises this repo as rad-agent, owned by the rad-orc domain", async () => {
     const files = registryFiles(dir);
     const token = await borrowGitHubToken(process.env);
     const outcome = await refreshRegistry({
@@ -156,12 +158,6 @@ describe.skipIf(!process.env["RAD_AGENT_TEST_NETWORK"])("the published registry 
       source: { apiBase: GITHUB_API, repo: "MetalHexx/rad-repo-registry", ...(token ? { token } : {}) },
       now: new Date(),
     });
-    // The registry is private and GitHub answers "not found" to anyone it will not show it to. CI's own job token
-    // is scoped to this repo, so there the answer is a 404 and not a failure of the code under test. Any other
-    // failure (unreachable, a bad response, a copy that does not validate) still fails the test.
-    if (outcome.kind === "failed" && (outcome.problem === "not-found" || outcome.problem === "access")) {
-      context.skip("the credentials in this environment cannot read the private registry; set GH_TOKEN to a token that can");
-    }
     expect(outcome.kind, JSON.stringify(outcome)).toBe("updated");
 
     const copy = readCopy(files);
