@@ -86,6 +86,7 @@ function setup(
 const settle = (net: { urls: string[] }, count: number) => vi.waitFor(() => expect(net.urls.length).toBeGreaterThanOrEqual(count));
 const idle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 const QUERY_TOOLS = ["repo_registry_browse", "repo_registry_show", "repo_registry_impact", "repo_registry_search"];
+const ALL_TOOLS = [...QUERY_TOOLS, "repo_registry_bind"];
 
 describe("load", () => {
   it("registers no tools and sets no section without a registry setting", async () => {
@@ -108,16 +109,18 @@ describe("load", () => {
     expect(schema.title).toBe(`${PRODUCT.name} repo registry settings`);
   });
 
-  it("registers exactly the four query tools with fixed text", () => {
+  it("registers the four query tools and the bind tool, with fixed text", () => {
     seed({ copy: SMALL });
     const t = setup();
-    expect([...t.tools.keys()].sort()).toEqual([...QUERY_TOOLS].sort());
+    expect([...t.tools.keys()].sort()).toEqual([...ALL_TOOLS].sort());
     for (const def of t.tools.values() as Iterable<{ description: string; promptSnippet: string; promptGuidelines: string[]; annotations: unknown }>) {
       expect(def.description).not.toMatch(/\d|pay-api|ledger|payments|acme/i);
-      expect(def.annotations).toEqual({ readOnlyHint: true });
+      expect(def.annotations).toEqual(
+        (def as { name?: string }).name === "repo_registry_bind" ? { readOnlyHint: false, destructiveHint: false } : { readOnlyHint: true },
+      );
       expect(def.promptSnippet).not.toContain("\n");
     }
-    const habits = [...t.tools.values()].flatMap((def) => (def as { promptGuidelines: string[] }).promptGuidelines);
+    const habits = [...t.tools.values()].flatMap((def) => (def as { promptGuidelines?: string[] }).promptGuidelines ?? []);
     expect(new Set(habits)).toEqual(new Set(HABITS));
   });
 });

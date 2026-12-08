@@ -4,17 +4,18 @@ import { awarenessSection } from "../../registry/awareness.js";
 import { readBindings } from "../../registry/bindings.js";
 import { borrowGitHubToken } from "../../registry/credentials.js";
 import type { FetchLike } from "../../registry/github.js";
-import { damagedCopyNotice, refreshNotice, refreshProblemWords, settingsNotice, type Notice } from "../../registry/notices.js";
+import { damagedCopyNotice, refreshNotice, settingsNotice, type Notice } from "../../registry/notices.js";
 import { findStanding } from "../../registry/recognize.js";
-import { refreshRegistry, type RefreshOutcome } from "../../registry/refresh.js";
+import { refreshRegistry } from "../../registry/refresh.js";
 import type { RunCommand } from "../../registry/run.js";
 import { loadRepoRegistrySettings, REPO_REGISTRY, repoRegistrySettingsSpec } from "../../registry/settings.js";
 import { readCopy, readSyncState, registryFiles } from "../../registry/store.js";
 import { indexRegistry } from "../../registry/tree.js";
 import { builtinDir, ensureSchemaCopy, settingsSchema } from "../../settings/index.js";
 import { isOn } from "../../update/notice.js";
-import { copyDateOf, createRegistrySession, type RegistrySession } from "./session.js";
-import { createQueryTools } from "./tools.js";
+import { registerRepoRegistryCommand } from "./command.js";
+import { applyRefresh, copyDateOf, createRegistrySession, nearDomains, type RegistrySession } from "./session.js";
+import { createBindTool, createQueryTools } from "./tools.js";
 
 export interface RepoRegistryExtensionOptions {
   product: Product;
@@ -43,7 +44,21 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
     ensureSchemaCopy(dir, settingsSchema(`${o.product.name} repo registry settings`, repoRegistrySettingsSpec));
 
     const session = createRegistrySession(settings, registryFiles(dir));
-    if (settings.registry) for (const tool of createQueryTools(session)) pi.registerTool(tool);
+    // The tool set is fixed at load, so a registry the command connects later takes effect only after a reload.
+    const connected = settings.registry !== undefined;
+    if (connected) {
+      for (const tool of createQueryTools(session)) pi.registerTool(tool);
+      pi.registerTool(createBindTool(session, { env: o.env, now, ...(o.run ? { run: o.run } : {}) }));
+    }
+    registerRepoRegistryCommand(pi, {
+      product: o.product,
+      session,
+      env: o.env,
+      githubApi: o.githubApi,
+      now,
+      ...(o.fetch ? { fetch: o.fetch } : {}),
+      ...(o.run ? { run: o.run } : {}),
+    });
 
     let shutDown = false;
     let epoch = 0;
@@ -66,7 +81,7 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
         };
 
         notify(settingsNotice(problems));
-        if (!settings.registry) return;
+        if (!connected) return;
 
         buildSession(o, session, ctx, notify);
 
@@ -167,34 +182,4 @@ function buildSession(
       withHabits: awarenessSection(index, session.standing, { siblingLimit: limit, includeHabits: true }),
     };
   }
-}
-
-/** Feeds a finished refresh to the tools. The sections and the chosen `section` are left as they were. */
-function applyRefresh(session: RegistrySession, outcome: RefreshOutcome, at: Date): void {
-  const registry = outcome.kind === "failed" ? outcome.kept : outcome.registry;
-  if (registry && (outcome.kind === "updated" || !session.index)) session.index = indexRegistry(registry);
-
-  if (outcome.kind === "failed") {
-    session.lastRefresh = { at: at.toISOString(), ok: false, problem: outcome.problem };
-    if (session.index) session.freshness = { kind: "refresh-failed", copyDate: copyDateOf(session.index) };
-    else session.unavailable = refreshProblemWords(outcome.problem);
-    return;
-  }
-  session.lastRefresh = { at: at.toISOString(), ok: true };
-  if (session.index) {
-    session.freshness = { kind: "current", copyDate: copyDateOf(session.index) };
-    delete session.unavailable;
-  }
-}
-
-/** Owner domains of the repos the person has bound, which is where a new repo is worth a mention. */
-function nearDomains(session: RegistrySession): ReadonlySet<string> {
-  const names = new Set<string>();
-  const { index } = session;
-  if (!index) return names;
-  for (const repo of Object.keys(session.bindings.bindings)) {
-    const domain = index.ownerDomain(repo);
-    if (domain) names.add(domain.name);
-  }
-  return names;
 }

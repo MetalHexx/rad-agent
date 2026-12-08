@@ -1,6 +1,8 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { browseAnswer, impactAnswer, notAvailableAnswer, searchAnswer, showAnswer, type AnswerContext } from "../../registry/answers.js";
 import { HABITS } from "../../registry/awareness.js";
+import type { RunCommand } from "../../registry/run.js";
+import { runBindFlow } from "./bind.js";
 import { copyDateOf, type RegistrySession } from "./session.js";
 
 type Answer = (ctx: AnswerContext, params: Record<string, unknown>) => string | undefined;
@@ -135,4 +137,46 @@ export function createQueryTools(session: RegistrySession): ToolDefinition[] {
       },
     }),
   ];
+}
+
+const NO_UI = "Binding needs the person at the keyboard; nothing was done. Tell them they can run /repo-registry.";
+
+/**
+ * `repo_registry_bind`. The confirmation is enforced here, not requested of the model: without a UI nothing runs,
+ * and with one the flow asks the person before it records or clones anything. No parameter skips the question.
+ */
+export function createBindTool(session: RegistrySession, o: { env: NodeJS.ProcessEnv; now: () => Date; run?: RunCommand }): ToolDefinition {
+  return {
+    name: "repo_registry_bind",
+    label: "Repo registry: bind",
+    description:
+      "Use when a repo the registry knows is missing on this machine, or its binding is stale, and you need it here. Pass path to record a folder that already holds the repo, or clone: true to clone it. The person is always asked first; nothing is recorded or cloned without their yes.",
+    promptSnippet: "Bind a registry repo to a folder on this machine, or clone it, after the person confirms.",
+    parameters: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "The repo's registry name." },
+        path: { type: "string", description: "A folder that already holds the repo. Leave it out to clone instead." },
+        clone: { type: "boolean", description: "True to clone the repo; path then names where, otherwise a default folder is proposed." },
+      },
+      required: ["repo"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async execute(_id, params: unknown, _signal, _onUpdate, ctx) {
+      const reply = (answer: string) => ({ content: [{ type: "text" as const, text: answer }], details: undefined });
+      if (!ctx.hasUI) return reply(NO_UI);
+      const given = isRecord(params) ? params : {};
+      const repo = text(given["repo"]);
+      if (!repo) return reply(`Usage: repo_registry_bind needs a non-blank "repo".`);
+      const path = typeof given["path"] === "string" ? given["path"] : undefined;
+      const result = await runBindFlow(
+        session,
+        { repo, ...(path !== undefined ? { path } : {}), ...(given["clone"] === true ? { clone: true } : {}) },
+        ctx.ui,
+        { env: o.env, cwd: ctx.cwd, now: o.now(), ...(o.run ? { run: o.run } : {}) },
+      );
+      return reply(result.text);
+    },
+  };
 }
