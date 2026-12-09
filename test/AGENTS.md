@@ -7,7 +7,7 @@ Unit, integration and end-to-end suites (vitest, three projects), and the suppor
 - `unit/`: fast, offline, no build needed (`npm test`). `extensions`, `registry`, `tui-components` and `update` mirror their `src/` folders; the rest of the files are flat.
 - `integration/`: starts the real app with a stub model (`npm run test:integration`). Runs against `dist/`, or a packaged build when `RAD_AGENT_BUILD_DIR` is set. Sequential, long timeouts.
 - `e2e/`: the real one-line installers against a packager output (`RAD_AGENT_RELEASE_DIR=<dir> npm run test:e2e`).
-- `support/`: `sandbox.ts` (temp home and state), `rad-agent-process.ts` (spawns the app under test), `pty.ts`, `stub-model-server.ts`, `capture-proxy.ts` (proves nothing reaches pi.dev), `synthesize-release.ts`, `release-server.ts`, `registry-fixtures.ts` (registry documents and git folders written as plain files, no git needed).
+- `support/`: `sandbox.ts` (temp home and state), `rad-agent-process.ts` (spawns the app under test), `pty.ts`, `stub-model-server.ts`, `capture-proxy.ts` (proves nothing reaches pi.dev), `synthesize-release.ts`, `release-server.ts`, `registry-fixtures.ts` (registry documents and git folders written as plain files, no git needed). `registry-source.ts` (a bare-repo registry with pass-or-fail scripts and a fake npm; needs git).
 
 ## Rules
 
