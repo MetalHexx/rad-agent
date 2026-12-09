@@ -88,7 +88,7 @@ function setup(
 const settle = (net: { urls: string[] }, count: number) => vi.waitFor(() => expect(net.urls.length).toBeGreaterThanOrEqual(count));
 const idle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 const QUERY_TOOLS = ["repo_registry_browse", "repo_registry_show", "repo_registry_impact", "repo_registry_search"];
-const ALL_TOOLS = [...QUERY_TOOLS, "repo_registry_bind"];
+const ALL_TOOLS = [...QUERY_TOOLS, "repo_registry_bind", "repo_registry_write"];
 
 describe("load", () => {
   it("registers no tools and sets no section without a registry setting", async () => {
@@ -120,19 +120,22 @@ describe("load", () => {
     expect(t.notify.mock.calls.filter(([, level]) => level === "error")).toHaveLength(1);
   });
 
-  it("registers the four query tools and the bind tool, with fixed text", () => {
+  it("registers the four query tools, the bind tool and the write tool, with fixed text", () => {
     seed({ copy: SMALL });
     const t = setup();
     expect([...t.tools.keys()].sort()).toEqual([...ALL_TOOLS].sort());
-    for (const def of t.tools.values() as Iterable<{ description: string; promptSnippet: string; promptGuidelines: string[]; annotations: unknown }>) {
+    for (const def of t.tools.values() as Iterable<{ name: string; description: string; promptSnippet: string; promptGuidelines: string[]; annotations: unknown }>) {
       expect(def.description).not.toMatch(/\d|pay-api|ledger|payments|acme/i);
-      expect(def.annotations).toEqual(
-        (def as { name?: string }).name === "repo_registry_bind" ? { readOnlyHint: false, destructiveHint: false } : { readOnlyHint: true },
-      );
+      const annotations: Record<string, unknown> = {
+        repo_registry_bind: { readOnlyHint: false, destructiveHint: false },
+        repo_registry_write: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+      };
+      expect(def.annotations).toEqual(annotations[def.name] ?? { readOnlyHint: true });
       expect(def.promptSnippet).not.toContain("\n");
     }
     const habits = [...t.tools.values()].flatMap((def) => (def as { promptGuidelines?: string[] }).promptGuidelines ?? []);
     expect(new Set(habits)).toEqual(new Set(HABITS));
+    expect(t.tools.get("repo_registry_write")).toMatchObject({ executionMode: "sequential" });
   });
 });
 
@@ -505,5 +508,36 @@ describe("the session's personal layer", () => {
     await expect(first).rejects.toThrow("boom");
     await second;
     expect(order).toEqual(["a start", "a end", "b start", "b end"]);
+  });
+});
+
+describe("the offer", () => {
+  const unregistered = () => makeGitRepo(join(root, "fresh"), { origin: "https://github.com/me/fresh" });
+  const OFFER = "isn't in the registry";
+
+  it("ends the first query answer in an unregistered GitHub repo, once a session, and starts again with a new session", async () => {
+    seed({ copy: SMALL });
+    const t = setup({ content: SMALL }, { cwd: unregistered() });
+    await t.start();
+    expect(await t.call("repo_registry_search", { query: "ledger" })).toMatch(/\nThis repo \(me\/fresh\) isn't in the registry\. .*repo_registry_write/);
+    expect(await t.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+    await t.start("new");
+    expect(await t.call("repo_registry_browse", {})).toContain(OFFER);
+  });
+
+  it("is never made for a registered repo, a repo with no github.com remote, or the not-available answer", async () => {
+    seed({ copy: SMALL });
+    const registered = setup({ content: SMALL }, { cwd: makeGitRepo(join(root, "known"), { origin: "https://github.com/Acme/pay-api" }) });
+    await registered.start();
+    expect(await registered.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+    const other = setup({ content: SMALL }, { cwd: makeGitRepo(join(root, "lab"), { origin: "https://gitlab.com/me/thing" }) });
+    await other.start();
+    expect(await other.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+
+    rmSync(registryDir, { recursive: true, force: true });
+    seed();
+    const none = setup({ content: SMALL, fail: true }, { cwd: unregistered() });
+    await none.start();
+    expect(await none.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
   });
 });

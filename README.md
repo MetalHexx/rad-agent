@@ -75,7 +75,7 @@ Until a model provider is set up, a welcome screen explains the options when Rad
 
 ## Repo registry
 
-If your team keeps a repo registry on GitHub, type `/repo-registry` and give its `owner/name`. Rad Agent downloads it, and after a `/reload` the agent knows which repo it is in, what the repo's domain holds, and what a change may affect. It offers to clone or bind a repo you do not have yet, and always asks you first. Settings are in [docs/settings.md](docs/settings.md).
+If your team keeps a repo registry on GitHub, type `/repo-registry` and give its `owner/name`. Rad Agent downloads it, and after a `/reload` the agent knows which repo it is in, what the repo's domain holds, and what a change may affect. It offers to clone or bind a repo you do not have yet, and always asks you first. The agent can add and change personal entries that stay on this machine; it offers once a session to add a repo it can't find, and asks you first every time. Settings are in [docs/settings.md](docs/settings.md).
 
 ## Update and roll back
 

@@ -18,6 +18,7 @@ import type { BindingsFile } from "../../registry/bindings.js";
 import type { RepoRegistrySettings } from "../../registry/settings.js";
 import type { LastRefresh, RegistryFiles } from "../../registry/store.js";
 import type { RegistryIndex } from "../../registry/tree.js";
+import type { SharedPort } from "./write.js";
 
 /**
  * Everything one session of the extension knows, held in the factory's closure and read by the tools and the
@@ -56,6 +57,8 @@ export interface RegistrySession {
   section?: string;
   /** This process's last refresh. */
   lastRefresh?: LastRefresh;
+  /** What changes to the shared registry go through. Undefined until a build provides one. */
+  sharedPort?: SharedPort;
 }
 
 export function createRegistrySession(settings: RepoRegistrySettings, files: RegistryFiles): RegistrySession {

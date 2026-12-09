@@ -18,6 +18,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `store.ts`: the files in `<state>/builtin/repo-registry/` (`registry.json`, `registry.sync.json`, `registry.local.json`, `registry.personal.json`) and their atomic reads and writes.
 - `personal.ts`: `registry.personal.json` (`readPersonal`, `writePersonal`), the pure personal edit operations, and `mergePersonal`, which puts personal entries into the registry every read uses, marked `personal`.
 - `checks.ts`: Rad Agent's write rules and fix-it wording (`checkRepo`, `checkRepoEdit`, `checkDomain`, `checkDescription`, `slugFor`, `problemsAnswer`).
+- `write-answers.ts`: every text the write flow shows the person or the agent (dialog previews, results, guidance, fixed refusals), sanitized.
 - `draft.ts`: `draftFromFolder`, a repo's `github`, `remote`, `default_branch` and slug from git files alone.
 - `run.ts`: `RunCommand` and `runCommand`, the only way this folder spawns a process; `neutralCwd`.
 - `credentials.ts`: `borrowGitHubToken`. `github.ts`: `fetchPublishedCommit`, `fetchRegistryText`, `RegistryFetchError`.

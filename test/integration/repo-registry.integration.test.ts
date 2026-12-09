@@ -19,7 +19,7 @@ import { createSandbox, type Sandbox } from "../support/sandbox.js";
 import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
 
 const STUB_ARGS = ["--provider", "stub", "--model", "stub-model"];
-const TOOLS = ["repo_registry_browse", "repo_registry_show", "repo_registry_impact", "repo_registry_search", "repo_registry_bind"];
+const TOOLS = ["repo_registry_browse", "repo_registry_show", "repo_registry_impact", "repo_registry_search", "repo_registry_bind", "repo_registry_write"];
 
 const REGISTRY = {
   meta: { schema_version: 1, source_sha: "0123456789abcdef0123456789abcdef01234567", generated_at: "2026-12-06T02:55:06Z" },
@@ -64,7 +64,7 @@ describe("repo registry", () => {
 
   const run = () => runOnce(["-p", "hello", ...STUB_ARGS, "--no-session"], sandbox, { ...proxyEnv(proxy), PI_OFFLINE: "1" });
 
-  it("gives the model the five tools and the section when connected, inside a registered repo", async () => {
+  it("gives the model the six tools and the section when connected, inside a registered repo", async () => {
     await seedRegistry();
     makeGitRepo(sandbox.cwd, { origin: "git@github.com:example/alpha.git" });
 

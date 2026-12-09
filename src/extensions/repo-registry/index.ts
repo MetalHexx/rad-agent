@@ -16,7 +16,7 @@ import { builtinDir, ensureSchemaCopy, settingsSchema } from "../../settings/ind
 import { isOn } from "../../update/notice.js";
 import { registerRepoRegistryCommand } from "./command.js";
 import { applyRefresh, copyDateOf, createRegistrySession, nearDomains, rebuildIndex, type RegistrySession } from "./session.js";
-import { createBindTool, createQueryTools } from "./tools.js";
+import { createBindTool, createQueryTools, createWriteTool } from "./tools.js";
 
 export interface RepoRegistryExtensionOptions {
   product: Product;
@@ -51,6 +51,7 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
     if (connected) {
       for (const tool of createQueryTools(session)) pi.registerTool(tool);
       pi.registerTool(createBindTool(session, { env: o.env, now, ...(o.run ? { run: o.run } : {}) }));
+      pi.registerTool(createWriteTool(session));
     }
     registerRepoRegistryCommand(pi, {
       product: o.product,

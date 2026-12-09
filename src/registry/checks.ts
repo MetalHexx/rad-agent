@@ -126,7 +126,8 @@ function checkLocation(github: string, remote: string, self: string | undefined,
   return problems;
 }
 
-function checkDomainOf(domain: string, index: RegistryIndex): Problem[] {
+/** The target-domain rule: a domain under an umbrella, not an umbrella or a deployable. */
+export function checkDomainOf(domain: string, index: RegistryIndex): Problem[] {
   const group = index.group(domain);
   if (!group) return [problem("domain", "isn't a domain in the registry. Browse the registry for one, or add the domain first.")];
   if (group.kind !== "domain" || index.isDeployable(group) || group.parent === undefined) {
