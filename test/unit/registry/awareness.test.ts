@@ -204,6 +204,26 @@ describe("awarenessSection: personal entries", () => {
     expect(awarenessSection(merged, registered("pay-api"), opts)).toMatch(/^You're in pay-api, one of 3 repos/);
   });
 
+  it("marks personal and pending repos in the same-domain and bound-folder lists, and a pending standing repo", () => {
+    const repo = (name: string, extra: object = {}) => ({
+      name,
+      github: `Me/${name}`,
+      remote: `https://github.com/Me/${name}`,
+      defaultBranch: "main",
+      description: name,
+      domain: "payments",
+      ...extra,
+    });
+    const entries = { repos: [repo("mine"), repo("waiting", { promotion: { number: 12, url: "https://github.com/acme/registry/pull/12" } })], domains: [] };
+    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), entries).registry);
+    const text = awarenessSection(merged, registered("pay-api"), opts);
+    expect(text).toContain("Same domain: ledger, mine (personal), waiting (personal, pending).");
+    expect(awarenessSection(merged, { kind: "bound-folder", repos: ["pay-api", "mine", "waiting"] }, opts)).toContain(
+      ": pay-api, mine (personal), waiting (personal, pending).",
+    );
+    expect(awarenessSection(merged, registered("waiting"), opts)).toMatch(/^You're in waiting \(a personal entry, pending\), one of/);
+  });
+
   it("says it in the no-owner variant too", () => {
     expect(awarenessSection(personal("nowhere"), registered("mine"), opts).split("\n")[0]).toBe(
       "You're in mine (a personal entry). The registry lists it but no domain owns it.",

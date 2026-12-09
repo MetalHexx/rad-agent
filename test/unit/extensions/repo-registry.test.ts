@@ -2,14 +2,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildSession, createRepoRegistryExtension, type RepoRegistryExtensionOptions } from "../../../src/extensions/repo-registry/index.js";
-import { createRegistrySession, updatePersonal, withWriteLock } from "../../../src/extensions/repo-registry/session.js";
+import { createRepoRegistryExtension, type RepoRegistryExtensionOptions } from "../../../src/extensions/repo-registry/index.js";
+import { createRegistrySession, rebuildIndex, updatePersonal, withWriteLock } from "../../../src/extensions/repo-registry/session.js";
 import { PRODUCT } from "../../../src/product.js";
 import { HABITS } from "../../../src/registry/awareness.js";
 import type { FetchLike } from "../../../src/registry/github.js";
-import type { PersonalEntries, PersonalRepo } from "../../../src/registry/personal.js";
+import { readPersonal, type PersonalEntries, type PersonalRepo } from "../../../src/registry/personal.js";
 import { readSyncState, registryFiles } from "../../../src/registry/store.js";
-import { generateRegistry, makeGitRepo, smallRegistries } from "../../support/registry-fixtures.js";
+import { generateRegistry, makeGitRepo, smallRegistries, toRegistry } from "../../support/registry-fixtures.js";
 import { createFakePi, type FakeOptions } from "./fake-pi.js";
 
 const SHA = "a".repeat(40);
@@ -449,33 +449,19 @@ describe("personal entries", () => {
 });
 
 describe("the session's personal layer", () => {
-  const ctxAt = (cwd: string) => ({ cwd }) as never;
   const sessionFor = () => {
     seed({ copy: SMALL });
     return createRegistrySession({ registry: "Acme/registry" } as never, registryFiles(registryDir));
   };
 
-  it("sets the offer identity only for an unregistered repo with a github.com remote", () => {
-    const hub = makeGitRepo(join(root, "hub"), { origin: "git@github.com:Me/Thing.git" });
-    const lab = makeGitRepo(join(root, "lab"), { origin: "https://gitlab.com/me/thing" });
-    const known = makeGitRepo(join(root, "known"), { origin: "https://github.com/Acme/pay-api" });
-    const identityAt = (cwd: string): string | undefined => {
-      const session = sessionFor();
-      session.offered = true;
-      buildSession({ product: PRODUCT, stateDir, env: {}, githubApi: "" }, session, ctxAt(cwd), () => undefined);
-      expect(session.offered).toBe(false);
-      return session.offerIdentity;
-    };
-    expect(identityAt(hub)).toBe("me/thing");
-    expect(identityAt(lab)).toBeUndefined();
-    expect(identityAt(known)).toBeUndefined();
-    expect(identityAt(root)).toBeUndefined();
-  });
-
   it("keeps an entry another writer added to the file, and refuses to write over an unreadable one", () => {
     const session = sessionFor();
     writePersonalFile({ mine: personalRepo("mine") });
-    buildSession({ product: PRODUCT, stateDir, env: {}, githubApi: "" }, session, ctxAt(root), () => undefined);
+    session.shared = toRegistry(smallRegistries.uses);
+    const read = readPersonal(session.files.personal);
+    if (!read.ok) throw new Error(read.problem);
+    session.personal = read.entries;
+    rebuildIndex(session);
     expect(session.index?.repo("mine")?.personal).toBeDefined();
 
     writePersonalFile({ mine: personalRepo("mine"), theirs: personalRepo("theirs") });
@@ -533,6 +519,9 @@ describe("the offer", () => {
     const other = setup({ content: SMALL }, { cwd: makeGitRepo(join(root, "lab"), { origin: "https://gitlab.com/me/thing" }) });
     await other.start();
     expect(await other.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+    const bare = setup({ content: SMALL }, { cwd: root });
+    await bare.start();
+    expect(await bare.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
 
     rmSync(registryDir, { recursive: true, force: true });
     seed();

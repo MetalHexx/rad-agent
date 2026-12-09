@@ -53,7 +53,8 @@ const personalTags = (entry: RepoEntry | GroupEntry): string[] =>
   entry.personal === undefined ? [] : entry.personal.pending === undefined ? ["personal"] : ["personal", "pending"];
 
 /** ` (personal)` or ` (personal, pending)` to put after a name; empty for a shared entry. */
-const mark = (entry: RepoEntry | GroupEntry): string => {
+export const mark = (entry: RepoEntry | GroupEntry | undefined): string => {
+  if (entry === undefined) return "";
   const tags = personalTags(entry);
   return tags.length === 0 ? "" : ` (${tags.join(", ")})`;
 };
@@ -240,7 +241,7 @@ export function showAnswer(ctx: AnswerContext, input: { repo: string }): string 
     `Remote: ${sanitizeRegistryText(repo.remote, MAX_LONG_IDENTIFIER)}`,
   ];
   if (owner) {
-    data.push(`Owner domain: ${name(owner.name)} (${free(owner.lifecycle)})`, `Domain description: ${fullDescription(owner.description)}`);
+    data.push(`Owner domain: ${name(owner.name)}${mark(owner)} (${free(owner.lifecycle)})`, `Domain description: ${fullDescription(owner.description)}`);
     if (owner.ownerTeam !== undefined) data.push(`Owner team: ${sanitizeRegistryText(owner.ownerTeam, MAX_LONG_IDENTIFIER)}`);
   } else {
     data.push("Owner domain: none; no domain lists this repo.");
@@ -288,7 +289,7 @@ export function impactAnswer(ctx: AnswerContext, input: { repo: string }): strin
   const sameDomain = tiers.sameDomain.slice(0, cap);
   if (tiers.owner && sameDomain.length > 0) {
     const hidden = tiers.sameDomain.length - sameDomain.length;
-    const listed = [...sameDomain.map(name), ...(hidden > 0 ? [`+${hidden} more`] : [])];
+    const listed = [...sameDomain.map((sibling) => `${name(sibling)}${mark(index.repo(sibling))}`), ...(hidden > 0 ? [`+${hidden} more`] : [])];
     data.push(`Same domain (${name(tiers.owner.name)}): ${listed.join(", ")}.`);
   }
   const others = tiers.otherGroups.slice(0, cap);

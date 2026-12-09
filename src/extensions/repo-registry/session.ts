@@ -18,7 +18,7 @@ import type { BindingsFile } from "../../registry/bindings.js";
 import type { RepoRegistrySettings } from "../../registry/settings.js";
 import type { LastRefresh, RegistryFiles } from "../../registry/store.js";
 import type { RegistryIndex } from "../../registry/tree.js";
-import type { SharedPort } from "./write.js";
+import type { SharedPort } from "./shared-port.js";
 
 /**
  * Everything one session of the extension knows, held in the factory's closure and read by the tools and the
@@ -42,7 +42,7 @@ export interface RegistrySession {
   offerIdentity?: string;
   /** Whether the offer to register this repo has been made in this session. */
   offered: boolean;
-  /** Serializes personal-file writes and clone work; see `withWriteLock`. */
+  /** Serializes `repo_registry_write`'s personal-file writes; see `withWriteLock`. */
   writeLock: Promise<unknown>;
   /** The shared copy with personal entries merged in. Undefined: no usable copy. */
   index?: RegistryIndex;
@@ -102,8 +102,8 @@ export function rebuildIndex(session: RegistrySession): Clash[] {
 }
 
 /**
- * Serializes work on the personal file and clones across the tool and the command. Not re-entrant: exactly one caller
- * takes it for each piece of work, and nothing called from inside `fn` takes it again.
+ * Serializes the personal-file writes `repo_registry_write` makes. Not re-entrant: exactly one caller takes it for
+ * each piece of work, and nothing called from inside `fn` takes it again.
  */
 export function withWriteLock<T>(session: RegistrySession, fn: () => Promise<T>): Promise<T> {
   const run = session.writeLock.then(fn);

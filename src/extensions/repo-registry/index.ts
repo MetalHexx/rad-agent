@@ -138,7 +138,7 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
  * Reads the copy, the personal entries, bindings and standing from disk and builds both section variants from one
  * index snapshot. An unreadable personal file is reported and read as empty; it never hides the shared registry.
  */
-export function buildSession(
+function buildSession(
   o: RepoRegistryExtensionOptions,
   session: RegistrySession,
   ctx: ExtensionContext,

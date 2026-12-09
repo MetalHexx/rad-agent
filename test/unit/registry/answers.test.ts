@@ -564,6 +564,15 @@ describe("personal entries in answers", () => {
     expect(bullets(impactAnswer(ctx, { repo: "pay-api" }))).toContain("- my-domain (personal): The my-domain domain");
   });
 
+  it("marks personal and pending repos in impact's same-domain line, and a personal owner domain in show", () => {
+    const ctx = withPersonal({ ...mixed, repos: [...mixed.repos, personalRepo("homed", { domain: "my-domain" })] });
+    expect(dataLines(impactAnswer(ctx, { repo: "pay-api" }))).toContain(
+      "Same domain (payments): ledger, mine (personal), waiting (personal, pending).",
+    );
+    expect(dataLines(showAnswer(ctx, { repo: "homed" }))).toContain("Owner domain: my-domain (personal) (active)");
+    expect(dataLines(showAnswer(ctx, { repo: "pay-api" }))).toContain("Owner domain: payments (active)");
+  });
+
   it("says once in browse and search that some entries are waiting on pull requests, only when one is listed", () => {
     const ctx = withPersonal(mixed);
     const note = "Some entries are waiting on pull requests; repo_registry_show names each one.";
