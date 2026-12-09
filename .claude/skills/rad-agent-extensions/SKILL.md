@@ -53,6 +53,16 @@ Every addition costs tokens on every turn. `test/unit/extensions/budget.test.ts`
 definitions, snippets, guideline bullets and the largest section) as `ceil(chars / 4)` tokens against a ceiling,
 both normally and with a custom system prompt, where snippets and bullets are dropped and the section carries them.
 Never raise a ceiling to make a test pass: shorten the text. A new extension that adds tokens extends that test.
+The connected ceiling rose once, from 1,400 to 1,700, when `repo_registry_write` arrived: a new capability, not text
+creep. "Shorten, never raise" holds again from 1,700.
+
+## Patterns the write tool sets
+
+- A write is confirmed in code, not asked of the model: the flow returns early without a UI and opens the dialog
+  itself, and no parameter can answer it. Everything a dialog shows is sanitized in the pi-free answers module.
+- One tool with an `action` enum costs far less than one tool per action.
+- Move guidance into answers, not tool text: the answer says what is missing and what to do next, so the definition
+  stays short. Tool text stays fixed; only answers vary.
 
 ## Worked example
 

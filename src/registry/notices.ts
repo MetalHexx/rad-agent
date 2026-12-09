@@ -13,6 +13,7 @@ const CONTROL = /[\p{Cc}\p{Cf}]/gu;
 const NAMES_PER_DOMAIN = 3;
 const MAX_NAME = 200;
 const MAX_WORD = 60;
+const CLASH_NAMES = 3;
 
 const PROBLEM_WORDS: Record<RefreshProblem, string> = {
   unreachable: "couldn't reach GitHub",
@@ -106,4 +107,20 @@ export function settingsNotice(problems: string[]): Notice | undefined {
 /** Said when the local copy cannot be read back. */
 export function damagedCopyNotice(): Notice {
   return notice("error", "Repo registry copy is damaged; the next refresh will replace it.");
+}
+
+/** Said when `registry.personal.json` cannot be read; the shared registry still works without it. */
+export function personalUnreadableNotice(): Notice {
+  return notice("error", "Repo registry personal entries could not be read; they are left out until the file is fixed.");
+}
+
+/** Said when personal entries are left out because the shared registry already has the same name or GitHub repo. */
+export function clashNotice(clashes: ReadonlyArray<{ name: string }>): Notice | undefined {
+  if (clashes.length === 0) return undefined;
+  const shown = clashes.slice(0, CLASH_NAMES).map((clash) => sanitizeRegistryText(clash.name, MAX_NAME));
+  const more = clashes.length > CLASH_NAMES ? ` +${clashes.length - CLASH_NAMES}` : "";
+  return notice(
+    "info",
+    `Repo registry: ${clashes.length} personal ${clashes.length === 1 ? "entry is" : "entries are"} hidden because the shared registry has the same name or GitHub repo: ${shown.join(", ")}${more}`,
+  );
 }

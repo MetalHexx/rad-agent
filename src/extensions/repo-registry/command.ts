@@ -5,15 +5,18 @@ import { statsSentence } from "../../registry/awareness.js";
 import { readBindings } from "../../registry/bindings.js";
 import { borrowGitHubToken } from "../../registry/credentials.js";
 import type { FetchLike } from "../../registry/github.js";
+import { pendingPulls } from "../../registry/personal.js";
 import { refreshNotice, refreshProblemWords, type Notice } from "../../registry/notices.js";
 import { refreshRegistry, type RefreshOutcome } from "../../registry/refresh.js";
 import type { RunCommand } from "../../registry/run.js";
 import { REPO_REGISTRY, repoRegistrySettingsSpec } from "../../registry/settings.js";
 import { readSyncState } from "../../registry/store.js";
 import { sanitizeRegistryText } from "../../registry/text.js";
+import { pendingLabel } from "../../registry/write-answers.js";
 import { ensureSchemaCopy, settingsSchema, updateSettingsFile } from "../../settings/index.js";
 import { runBindFlow } from "./bind.js";
-import { applyRefresh, copyDateOf, nearDomains, type RegistrySession } from "./session.js";
+import { applyRefresh, copyDateOf, nearDomains, withWriteLock, type RegistrySession } from "./session.js";
+import type { SharedPort } from "./shared-port.js";
 
 export interface RepoRegistryCommandOptions {
   product: Product;
@@ -27,7 +30,10 @@ export interface RepoRegistryCommandOptions {
 
 const WIDTH = 76;
 const ASK = "Repo registry on GitHub (owner/name)";
-const ACTIONS = ["Refresh now", "Change registry", "Set up repos", "Bind a repo", "Close"] as const;
+const ACTIONS = ["Refresh now", "Change registry", "Set up repos", "Bind a repo"] as const;
+const CHECK_PENDING = "Check pending pull requests";
+const BACK = "Back";
+const CLOSE = "Close";
 const SETUP_LATER =
   "Guided repo setup is not built yet. For now, tell the agent the folder where a repo lives and it will offer to bind it, or ask it to clone the repo.";
 const registrySetting = repoRegistrySettingsSpec["registry"]!;
@@ -57,11 +63,14 @@ function say(ctx: ExtensionCommandContext, notice: Notice): void {
 }
 
 async function status(o: RepoRegistryCommandOptions, ctx: ExtensionCommandContext, registry: string): Promise<void> {
-  const choice = await ctx.ui.select(statusTitle(o.session, registry), [...ACTIONS]);
+  const port = o.session.sharedPort;
+  const canCheck = port !== undefined && pendingPulls(o.session.personal, registry).here.length > 0;
+  const choice = await ctx.ui.select(statusTitle(o.session, registry), [...ACTIONS, ...(canCheck ? [CHECK_PENDING] : []), CLOSE]);
   if (choice === "Refresh now") await refreshNow(o, ctx);
   else if (choice === "Change registry") await connect(o, ctx, registry);
   else if (choice === "Set up repos") say(ctx, { level: "info", text: SETUP_LATER });
   else if (choice === "Bind a repo") await bindARepo(o, ctx);
+  else if (choice === CHECK_PENDING && port !== undefined) await checkPending(o, ctx, registry, port);
 }
 
 function statusTitle(session: RegistrySession, registry: string): string {
@@ -74,6 +83,14 @@ function statusTitle(session: RegistrySession, registry: string): string {
     const why = session.unavailable;
     lines.push(why === undefined || why === "no copy yet" ? "No copy yet" : `No copy yet: ${why}`);
   }
+  const personal = session.personal.repos.length + session.personal.domains.length;
+  if (personal > 0) {
+    const pulls = pendingPulls(session.personal, registry);
+    const waiting = pulls.here.reduce((sum, pull) => sum + pull.names.length, 0);
+    lines.push(`${personal} personal ${personal === 1 ? "entry" : "entries"} (${waiting} waiting on pull requests)`);
+    if (pulls.elsewhere > 0) lines.push(`${pulls.elsewhere} waiting on pull requests in another registry`);
+  }
+  if (session.clashes.length > 0) lines.push(`${session.clashes.length} personal ${session.clashes.length === 1 ? "entry" : "entries"} hidden by shared ones`);
   const last = session.lastRefresh ?? readSyncState(session.files).lastRefresh;
   lines.push(`Last refresh: ${last === undefined ? "not run yet" : last.ok ? `worked at ${clock(last.at)}` : `failed: ${last.problem ? refreshProblemWords(last.problem) : "unknown problem"}`}`);
   const bound = Object.keys(session.bindings.bindings).length;
@@ -154,11 +171,23 @@ async function connect(o: RepoRegistryCommandOptions, ctx: ExtensionCommandConte
   }
   const schemaProblem = ensureSchemaCopy(dir, settingsSchema(`${o.product.name} repo registry settings`, repoRegistrySettingsSpec));
 
-  applyRefresh(session, outcome, o.now(), true);
+  // The name first: the merge settles only promotions opened on the connected registry, and that is now the new one.
   session.settings.registry = registry;
+  applyRefresh(session, outcome, o.now(), true);
   const stats = session.index ? statsSentence(session.index) : "no copy yet";
   say(ctx, { level: "info", text: `Connected to ${registry}: ${stats}. Run /reload to give the agent the registry.` });
   if (schemaProblem !== undefined) say(ctx, { level: "error", text: `Repo registry ${schemaProblem}` });
+}
+
+/** Choosing a pull request here is the consent to contact GitHub, so the port's own first confirm is skipped. */
+async function checkPending(o: RepoRegistryCommandOptions, ctx: ExtensionCommandContext, registry: string, port: SharedPort): Promise<void> {
+  const pulls = pendingPulls(o.session.personal, registry).here;
+  const labels = pulls.map((pull) => pendingLabel(pull.number, pull.names));
+  const choice = await ctx.ui.select("Check which pull request?", [...labels, BACK]);
+  const picked = choice === undefined ? undefined : pulls[labels.indexOf(choice)];
+  if (!picked) return;
+  const answer = await withWriteLock(o.session, () => port.check(picked.number, ctx.ui, { confirmed: true, forPerson: true }));
+  say(ctx, { level: "info", text: answer });
 }
 
 async function bindARepo(o: RepoRegistryCommandOptions, ctx: ExtensionCommandContext): Promise<void> {

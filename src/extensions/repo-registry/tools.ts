@@ -1,10 +1,13 @@
 import { existsSync } from "node:fs";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { browseAnswer, impactAnswer, notAvailableAnswer, searchAnswer, showAnswer, type AnswerContext } from "../../registry/answers.js";
+import { browseAnswer, impactAnswer, notAvailableAnswer, offerLine, searchAnswer, showAnswer, type AnswerContext } from "../../registry/answers.js";
 import { HABITS } from "../../registry/awareness.js";
 import type { RunCommand } from "../../registry/run.js";
+import { NAME_CHANGE } from "../../registry/write-answers.js";
 import { runBindFlow } from "./bind.js";
 import { copyDateOf, type RegistrySession } from "./session.js";
+import type { SharedPort } from "./shared-port.js";
+import { runWriteFlow, type WriteAction, type WriteRequest } from "./write.js";
 
 type Answer = (ctx: AnswerContext, params: Record<string, unknown>) => string | undefined;
 
@@ -20,7 +23,16 @@ function answerContext(session: RegistrySession): AnswerContext | undefined {
     freshness: session.freshness ?? { kind: "current", copyDate: copyDateOf(session.index) },
     // Read at call time, so the answer changes the moment the first bind writes the file.
     setupDone: existsSync(session.files.local),
+    ...(session.settings.registry !== undefined ? { registry: session.settings.registry } : {}),
   };
+}
+
+/** The once-a-session offer to register the repo the agent stands in, appended to a query answer that came from the registry. */
+function withOffer(session: RegistrySession, ctx: AnswerContext, answer: string): string {
+  const identity = session.offerIdentity;
+  if (session.offered || identity === undefined || ctx.index.repoByGithub(identity)) return answer;
+  session.offered = true;
+  return `${answer}\n${offerLine(identity)}`;
 }
 
 function tool(
@@ -48,7 +60,8 @@ function tool(
       const reply = (answer: string) => ({ content: [{ type: "text" as const, text: answer }], details: undefined });
       if (!ctx) return reply(notAvailableAnswer(session.unavailable ?? "no copy yet"));
       try {
-        return reply(def.answer(ctx, isRecord(params) ? params : {}) ?? `Usage: ${def.name} needs ${usageOf(def.parameters)}.`);
+        const answer = def.answer(ctx, isRecord(params) ? params : {});
+        return reply(answer === undefined ? `Usage: ${def.name} needs ${usageOf(def.parameters)}.` : withOffer(session, ctx, answer));
       } catch {
         return reply("The repo registry could not answer that.");
       }
@@ -180,6 +193,79 @@ export function createBindTool(session: RegistrySession, o: { env: NodeJS.Proces
         { env: o.env, cwd: ctx.cwd, now: o.now(), ...(o.run ? { run: o.run } : {}) },
       );
       return reply(result.text);
+    },
+  };
+}
+
+const WRITE_ACTIONS: readonly WriteAction[] = ["add", "edit", "move", "remove", "add_domain", "edit_domain", "share", "check", "merge"];
+/** Parameters that would rename an entry; the schema has none, so one that arrives anyway is refused. */
+const RENAME_KEYS = ["name", "new_name", "rename", "new_repo", "new_domain"];
+
+const trimmed = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
+
+/** The request the agent's parameters describe, or `undefined` when there is no valid action. */
+function writeRequestOf(given: Record<string, unknown>): WriteRequest | undefined {
+  const action = WRITE_ACTIONS.find((candidate) => candidate === given["action"]);
+  if (action === undefined) return undefined;
+  const pick = (key: string): string | undefined => trimmed(given[key]);
+  const fields = {
+    repo: pick("repo"),
+    domain: pick("domain"),
+    umbrella: pick("umbrella"),
+    description: pick("description"),
+    github: pick("github"),
+    remote: pick("remote"),
+    defaultBranch: pick("default_branch"),
+    ownerTeam: pick("owner_team"),
+    path: pick("path"),
+  };
+  const pr = given["pr"];
+  return {
+    action,
+    ...Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)),
+    ...(typeof pr === "number" && Number.isInteger(pr) && pr >= 1 ? { pr } : {}),
+  };
+}
+
+/**
+ * `repo_registry_write`. The person's dialog is the gate and it is enforced in `runWriteFlow`, not requested of the
+ * model: without a UI nothing runs, and no parameter answers a dialog or skips it.
+ */
+export function createWriteTool(session: RegistrySession, port: SharedPort): ToolDefinition {
+  const string = { type: "string" } as const;
+  return {
+    name: "repo_registry_write",
+    label: "Repo registry: write",
+    description:
+      "Use when the person wants a repo or domain added to the registry, or an entry changed. Personal entries stay on this machine; shared changes become a pull request. The person confirms every write in a dialog, and each answer says the next step.",
+    promptSnippet: "Add or change registry entries, personal or shared, after the person confirms.",
+    executionMode: "sequential",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["action"],
+      properties: {
+        action: { type: "string", enum: WRITE_ACTIONS },
+        repo: { ...string, description: "Repo name." },
+        domain: { ...string, description: "Domain name; for move, the target." },
+        umbrella: { ...string, description: "Umbrella for a new domain." },
+        description: { ...string, description: "One line, at most 500 characters." },
+        github: { ...string, description: "owner/name." },
+        remote: string,
+        default_branch: string,
+        owner_team: { ...string, description: "org/team-slug." },
+        path: { ...string, description: "Folder to read facts from; default is the working folder." },
+        pr: { type: "integer", minimum: 1 },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    async execute(_id, params: unknown, _signal, _onUpdate, ctx) {
+      const reply = (answer: string) => ({ content: [{ type: "text" as const, text: answer }], details: undefined });
+      const given = isRecord(params) ? params : {};
+      const req = writeRequestOf(given);
+      if (!req) return reply(`Usage: repo_registry_write needs an "action": ${WRITE_ACTIONS.join(", ")}.`);
+      if (RENAME_KEYS.some((key) => trimmed(given[key]) !== undefined)) return reply(NAME_CHANGE);
+      return reply(await runWriteFlow(session, req, ctx.ui, { hasUI: ctx.hasUI, cwd: ctx.cwd, port }));
     },
   };
 }

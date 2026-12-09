@@ -4,12 +4,11 @@ import { readBindings, type BindingsFile } from "./bindings.js";
 import { remoteIdentity } from "./identity.js";
 import { findGitLocation, type GitLocation } from "./location.js";
 import { REMOTE } from "./model.js";
-import { gitEnv, neutralCwd, runCommand, type RunCommand } from "./run.js";
+import { neutralCwd, promptlessGitEnv, runCommand, type RunCommand } from "./run.js";
 import { sanitizeRegistryText } from "./text.js";
 import type { RegistryIndex } from "./tree.js";
 
 const CLONE_TIMEOUT_MS = 10 * 60 * 1000;
-const CONFIG_TIMEOUT_MS = 5000;
 const SIGN_IN = /Permission denied|Host key verification failed/i;
 
 export type VerifyResult = { ok: true; root: string } | { ok: false; problem: string; mainCheckout?: string };
@@ -107,17 +106,6 @@ const nonEmptyDirectory = (target: string): boolean => {
   }
 };
 
-/** True when the person has chosen their own ssh command: `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand`. */
-async function hasOwnSsh(env: NodeJS.ProcessEnv, run: RunCommand): Promise<boolean> {
-  if (env.GIT_SSH_COMMAND || env.GIT_SSH) return true;
-  const result = await run("git", ["config", "--global", "--get", "core.sshCommand"], {
-    cwd: neutralCwd(),
-    env,
-    timeoutMs: CONFIG_TIMEOUT_MS,
-  });
-  return result.code === 0 && result.stdout.trim() !== "";
-}
-
 /**
  * Clones a GitHub remote into `target` without ever prompting on the terminal: askpass and credential prompts are
  * off, and `ssh` runs in BatchMode unless the person has chosen their own ssh command. `target` must be absolute, so
@@ -135,10 +123,7 @@ export async function cloneRepo(o: {
   if (!isAbsolute(o.target)) return { ok: false, problem: "that folder must be an absolute path" };
   if (nonEmptyDirectory(o.target)) return { ok: false, problem: "that folder already exists and isn't empty" };
 
-  const base = gitEnv(o.env);
-  const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "" };
-  if (!(await hasOwnSsh(base, run))) env.GIT_SSH_COMMAND = "ssh -o BatchMode=yes";
-
+  const env = await promptlessGitEnv(o.env, run);
   const result = await run("git", ["clone", "--", o.remote, o.target], { cwd: neutralCwd(), env, timeoutMs: CLONE_TIMEOUT_MS });
   if (result.missing) return { ok: false, problem: "git isn't installed; install git to clone" };
   if (result.code === null) return { ok: false, problem: "the clone timed out" };

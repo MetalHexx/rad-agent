@@ -75,7 +75,7 @@ Until a model provider is set up, a welcome screen explains the options when Rad
 
 ## Repo registry
 
-If your team keeps a repo registry on GitHub, type `/repo-registry` and give its `owner/name`. Rad Agent downloads it, and after a `/reload` the agent knows which repo it is in, what the repo's domain holds, and what a change may affect. It offers to clone or bind a repo you do not have yet, and always asks you first. Settings are in [docs/settings.md](docs/settings.md).
+If your team keeps a repo registry on GitHub, type `/repo-registry` and give its `owner/name`. Rad Agent downloads it, and after a `/reload` the agent knows which repo it is in, what the repo's domain holds, and what a change may affect. It offers to clone or bind a repo you do not have yet, and always asks you first. The agent can add and change personal entries that stay on this machine; it offers once a session to add a repo it can't find, and asks you first every time. A change to the shared registry becomes a pull request to your team's registry that you approve before anything is pushed. The agent warns you when you don't own the files a change touches, and offers to merge when you do and the checks have passed. Shared changes need git, a git identity (`user.name` and `user.email`), git credentials that can push to the registry, and a GitHub sign-in. Settings are in [docs/settings.md](docs/settings.md).
 
 ## Update and roll back
 
@@ -132,6 +132,8 @@ Both removals keep your settings and data in `~/.rad` (`%USERPROFILE%\.rad` on W
 ## Privacy
 
 Rad Agent has no telemetry. It sends no usage data or analytics anywhere. When it starts, Rad Agent checks GitHub for a new release at most once a day, and pi refreshes its model catalog from pi.dev and checks your installed pi packages for updates. Setting `PI_OFFLINE=1` stops all of these automatic requests at launch. Setting `RAD_AGENT_NO_UPDATE_CHECK=1` stops only the Rad Agent release check. When a repo registry is connected, Rad Agent also asks GitHub at startup (in interactive and RPC sessions) whether the registry's published branch changed, and downloads it when it did, using GitHub credentials you already have (`GH_TOKEN`, the GitHub CLI or your git credentials); nothing is stored. `PI_OFFLINE=1` and `--offline` stop this too. Updates, pi package installs and your model providers add network traffic only when you use them.
+
+Registry writes contact GitHub (clone, fetch and push with your git credentials; push access, your login, team membership, and opening, checking and merging a pull request, with your GitHub sign-in) and npm's registry (the registry's own dependencies). They happen only when you ask for a write or accept an offer, and never at startup or in the background. For a shared change, the registry's own scripts run on your machine, with no GitHub token in their environment. `PI_OFFLINE=1` stops the startup requests, not a write you ask for.
 
 pi searches files with ripgrep (`rg`) and fd. Every Rad Agent release carries both, in the build's `tools` folder next to Node, with their licences in `tools/licenses`. They are pinned and checksummed like the rest of the release, and pi finds them there, so nothing is downloaded for them on first launch. If you already have `rg` or `fd` on your PATH, yours are used instead.
 

@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { GITHUB_API, type FetchLike } from "../../../src/registry/github.js";
+import { checkPull, mergeChange, prepareMerge, type PullsEnv } from "../../../src/registry/pulls.js";
+import type { RunCommand } from "../../../src/registry/run.js";
+import { HOSTILE } from "../../support/registry-fixtures.js";
+
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const TOKEN = "ghp_topsecret";
+const REGISTRY = "Acme/registry";
+
+interface Call {
+  url: string;
+  method: string | undefined;
+  headers: Record<string, string>;
+  body: string | undefined;
+}
+
+const json = (value: unknown, status = 200): Response => new Response(JSON.stringify(value), { status });
+const noRun: RunCommand = async () => ({ code: null, stdout: "", stderr: "", missing: true });
+
+type Route = (path: string, call: Call) => Response | undefined;
+
+function setup(route: Route, over: Partial<PullsEnv> = {}): { o: PullsEnv; calls: Call[] } {
+  const calls: Call[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const call = { url, method: init.method, headers: init.headers, body: init.body };
+    calls.push(call);
+    return route(new URL(url).pathname + new URL(url).search, call) ?? json({ message: "unrouted" }, 404);
+  };
+  return { o: { env: { GH_TOKEN: TOKEN }, registry: REGISTRY, apiBase: GITHUB_API, fetch, run: noRun, ...over }, calls };
+}
+
+const pullBody = { number: 5, state: "open", merged: false, head: { sha: SHA }, base: { ref: "trunk" } };
+
+const happy: Route = (path) => {
+  if (path === "/user") return json({ login: "ann" });
+  if (path === "/repos/Acme/registry") return json({ permissions: { push: true }, allow_squash_merge: true, allow_rebase_merge: true });
+  if (path === "/repos/Acme/registry/pulls/5") return json(pullBody);
+  if (path.startsWith("/repos/Acme/registry/pulls/5/files")) return json([{ filename: "registry.json" }, { filename: "docs/a.md" }]);
+  if (path.startsWith(`/repos/Acme/registry/commits/${SHA}/check-runs`)) return json({ total_count: 1, check_runs: [{ name: "ci", status: "completed", conclusion: "success" }] });
+  if (path === "/repos/Acme/registry/contents/.github/CODEOWNERS?ref=trunk") return new Response("registry.json @ann\n/docs/ @acme/docs @bob\n");
+  if (path.startsWith("/orgs/acme/teams/docs/memberships/")) return json({ state: "active" });
+  return undefined;
+};
+
+describe("checkPull", () => {
+  it("returns the pull request, its checks and its url built from the registry", async () => {
+    const { o } = setup(happy);
+    const result = await checkPull(5, o);
+    expect(result).toEqual({
+      ok: true,
+      pull: { number: 5, state: "open", merged: false, headSha: SHA, base: "trunk" },
+      checks: { kind: "passed", total: 1 },
+      url: "https://github.com/Acme/registry/pull/5",
+    });
+  });
+
+  it("asks for a sign-in without any request when there is no token", async () => {
+    const { o, calls } = setup(happy, { env: {} });
+    const result = await checkPull(5, o);
+    expect(result.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    [401, /didn.t accept your sign-in/],
+    [403, /didn.t accept your sign-in/],
+    [404, /not found/],
+    [500, /error/],
+  ])("explains HTTP %i in fixed words with no detail or token", async (status, words) => {
+    const { o } = setup(() => json({ message: `${HOSTILE} ${TOKEN}` }, status));
+    const result = await checkPull(5, o);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.text).toMatch(words);
+    expect(result.text).not.toContain(TOKEN);
+    expect(result.text).not.toContain("evil");
+  });
+
+  it("says GitHub is unreachable when the fetch throws", async () => {
+    const { o } = setup(() => {
+      throw new TypeError("fetch failed");
+    });
+    const result = await checkPull(5, o);
+    expect(result).toMatchObject({ ok: false });
+    expect(!result.ok && result.text).toMatch(/reach/);
+  });
+});
+
+describe("prepareMerge", () => {
+  it("composes the calls: login, pull, checks at the head, files, CODEOWNERS at the base, and the method", async () => {
+    const { o, calls } = setup(happy);
+    const result = await prepareMerge(5, o);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.method).toBe("squash");
+    expect(result.url).toBe("https://github.com/Acme/registry/pull/5");
+    expect(result.checks).toEqual({ kind: "passed", total: 1 });
+    expect(result.ownership.ownsAll).toBe(true);
+    expect(result.ownership.files.map((f) => `${f.path}:${f.result}`)).toEqual(["registry.json:owned", "docs/a.md:owned"]);
+    expect(calls.some((c) => c.url.endsWith("contents/.github/CODEOWNERS?ref=trunk"))).toBe(true);
+    for (const call of calls) expect(call.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it("falls back to a merge commit when the repo names no method", async () => {
+    const { o } = setup((path, call) => (path === "/repos/Acme/registry" ? json({}) : happy(path, call)));
+    const result = await prepareMerge(5, o);
+    expect(result.ok && result.method).toBe("merge");
+  });
+
+  it("counts a failing team lookup as unconfirmed rather than failing", async () => {
+    const { o } = setup((path, call) => (path.startsWith("/orgs/") ? json({}, 500) : happy(path, call)));
+    const result = await prepareMerge(5, o);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ownership.ownsAll).toBe(false);
+    expect(result.ownership.unconfirmed).toEqual(["@acme/docs"]);
+  });
+
+  it("treats a repo without CODEOWNERS as no-owner", async () => {
+    const { o } = setup((path, call) => (path.includes("/contents/") ? json({}, 404) : happy(path, call)));
+    const result = await prepareMerge(5, o);
+    expect(result.ok && result.ownership.ownsAll).toBe(true);
+  });
+
+  it("fails in fixed words when any read is refused, never with a token", async () => {
+    const { o } = setup((path, call) => (path === "/user" ? json({ message: TOKEN }, 403) : happy(path, call)));
+    const result = await prepareMerge(5, o);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.text).not.toContain(TOKEN);
+  });
+
+  it("sends no token to a non-GitHub api base", async () => {
+    const { o, calls } = setup(happy, { apiBase: "http://127.0.0.1:9" });
+    await prepareMerge(5, o);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call.headers).not.toHaveProperty("Authorization");
+  });
+});
+
+describe("mergeChange", () => {
+  it("merges with the chosen method at the head the checks were read at, and returns the url built from the registry", async () => {
+    const { o, calls } = setup((path) => (path === "/repos/Acme/registry/pulls/5/merge" ? json({ merged: true }) : undefined));
+    expect(await mergeChange(5, "rebase", SHA, o)).toEqual({ ok: true, url: "https://github.com/Acme/registry/pull/5" });
+    expect(calls[0]!.method).toBe("PUT");
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ merge_method: "rebase", sha: SHA });
+  });
+
+  it("reports GitHub's refusal when the head has moved since the checks were read", async () => {
+    const { o } = setup(() => json({ message: "Head branch was modified. Review and try the merge again." }, 409));
+    const result = await mergeChange(5, "merge", SHA, o);
+    expect(result).toEqual({ ok: false, text: expect.stringContaining("409") });
+  });
+
+  it("turns GitHub's refusal into one inert, quoted line without a token", async () => {
+    const { o } = setup(() => json({ message: `${HOSTILE} ${TOKEN}` }, 405));
+    const result = await mergeChange(5, "merge", SHA, o);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.text).toContain("405");
+    expect(result.text).not.toMatch(/[\p{Cc}\p{Cf}<>]/u);
+    expect(result.text.split("\n")).toHaveLength(1);
+  });
+
+  it("explains an access refusal in fixed words and asks for a sign-in when there is no token", async () => {
+    const refused = await mergeChange(5, "merge", SHA, setup(() => json({ message: TOKEN }, 403)).o);
+    expect(refused.ok).toBe(false);
+    expect(!refused.ok && refused.text).not.toContain(TOKEN);
+    const { o, calls } = setup(() => json({}), { env: {} });
+    expect((await mergeChange(5, "merge", SHA, o)).ok).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+});

@@ -12,12 +12,22 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `bind.ts`: the write side of bindings: `verifyBindingPath`, `writeBinding`, `defaultCloneParent`, `cloneRepo`.
 - `recognize.ts`: `findStanding`, registered, unregistered, bound-folder or elsewhere.
 - `impact.ts`: `computeImpact`, the registry README's three tiers for a repo (declared, same domain, other groups under the root).
-- `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown.
+- `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown; `LISTED_DESCRIPTION`, the 160 characters lists and search show of a description.
 - `answers.ts`: the four bounded answers (`browseAnswer`, `showAnswer`, `impactAnswer`, `searchAnswer`) and `notAvailableAnswer`.
 - `settings.ts`: `REPO_REGISTRY`, `repoRegistrySettingsSpec`, `loadRepoRegistrySettings`.
-- `store.ts`: the files in `<state>/builtin/repo-registry/` (`registry.json`, `registry.sync.json`, `registry.local.json`) and their atomic reads and writes.
-- `run.ts`: `RunCommand` and `runCommand`, the only way this folder spawns a process; `neutralCwd`.
-- `credentials.ts`: `borrowGitHubToken`. `github.ts`: `fetchPublishedCommit`, `fetchRegistryText`, `RegistryFetchError`.
+- `store.ts`: the files in `<state>/builtin/repo-registry/` (the copy, its sync record, `registry.local.json`, `registry.personal.json`, and the write clone `source/` with its install record, scripts marker and lock) and their atomic reads and writes.
+- `personal.ts`: `registry.personal.json`, the pure personal edit operations, and `mergePersonal`, which puts personal entries into every read, marked `personal`.
+- `checks.ts`: Rad Agent's write rules and their fix-it wording.
+- `fragment.ts`: the editor for one registry domain file.
+- `change.ts`: `planChange`, each shared change type as exact file writes, a summary, a title and branch words.
+- `write-answers.ts`: every text the write flow shows the person or the agent, sanitized.
+- `draft.ts`: a repo's `github`, `remote`, `default_branch` and slug from git files alone.
+- `run.ts`: `RunCommand`, the only way this folder spawns a process, and `promptlessGitEnv`, the prompt-off environment for a git call that must never ask.
+- `source.ts`: the write-only clone of the registry, the registry's npm scripts run on it, the commit and push, and the cross-process source lock.
+- `propose.ts`: `prepareChange` and `openChange`, the two steps the shell puts a confirm dialog between.
+- `credentials.ts`: `borrowGitHubToken`. `github.ts`: every GitHub call, and `fetchErrorWords`, the one set of fixed failure words.
+- `codeowners.ts`: GitHub's CODEOWNERS subset and `ownershipOf`: does the person own every file a change touches.
+- `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange`; each borrows its own token and returns fixed-word failures.
 - `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `refreshProblemWords`.
 - `awareness.ts`: `awarenessSection`, the system-prompt paragraph by standing, and the fixed `HABITS`.
 
@@ -29,7 +39,15 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Recognition reads files and never spawns git, so no repo hook runs. No function in `location.ts` or `bindings.ts` throws on an unreadable file.
 - The join key is the registry's `github` identity, compared ignoring case.
 - A stale binding is reported, never removed.
-- `registry.local.json` exists only after the first bind, so a missing file means repo setup never happened and an existing one (even empty) means it did. The answers (`setupDone`) and the command's status both read it that way; anything that creates the file earlier must change them too.
+- Personal entries only add. Shared wins every collision (name, group name, or `github`, ignoring case): the personal entry is left out and reported in `clashes`. A pending entry the shared copy now has is `settled` and `settlePromotions` removes it, but only when it waits on the connected registry's pull request; one promoted to another registry, or with none connected, stays a clash and stays in the file.
+- `mergePersonal` never mutates the parsed registry, and `indexRegistry` is unchanged, so every read sees personal entries.
+- The 500-character description limit is a write rule in `checks.ts`; reads never reject length. New names follow the registry's slug rule (`SLUG`), and `checkRepoEdit` checks only the fields being changed.
+- `fragment.ts` handles only the registry's own YAML subset and refuses the rest (anchors, aliases, tags, flow mappings, duplicate keys, mixed line endings and the like) with the file and line, so a person makes that change by hand.
+- An edit in `fragment.ts` touches only its own extents: every other byte, comment and line ending stays.
+- `planChange` re-reads each written text with `readOutline` against the expected outline; a mismatch refuses and nothing is written.
+- Paths come from the registry's documented layout (`registry/<umbrella>/<domain>.yml`), and names must match `SLUG`. `_umbrellas.yml` is never written; a group defined there is refused as a target.
+- A promotion belongs to the connected registry only when its `url` equals `pullUrl(registry, number)`; one from another registry is only counted, never checked or dropped.
+- `registry.local.json` exists only after the first bind: a missing file means repo setup never happened (`setupDone` and the command's status read it so). Anything that creates it earlier must change them.
 - Everything the agent reads is text we render, and none of it is trusted. Every registry string goes through `sanitizeRegistryText` or `quoteRegistryText`: names, `github`, `remote`, `owner_team`, `default_branch`, `kind`, `lifecycle` and descriptions, even where `parseRegistry` already checked the format. Registry content goes inside `dataBlock` (answers); the awareness section quotes descriptions and shows only sanitized names bare. Our own guidance stays outside.
 - Identifiers are capped at their validated maximum (names 200, `github` 140, `remote` and `owner_team` 300) and never lower, so a shown name can always be looked up again; free strings are capped at 100 and descriptions at 160 in lists and the awareness section, 1,000 in `show`.
 - Paths from the working folder (`mainCheckout`, a binding, a clone target) are as untrusted as the registry. Show one only through `safeDisplayPath`, which returns it whole or not at all, and inside double quotes so it reads as data; when it returns `undefined`, the text omits the path. The unregistered identity comes from git config and goes through `sanitizeRegistryText`.
@@ -40,7 +58,15 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Credentials: `Authorization` goes only when `apiBase` is `GITHUB_API`, so the `<PREFIX>_GITHUB_API_URL` test seam never sees a token. A 401 to a request that carried a token is retried once anonymously (a stale token must not break a public registry). A token is never logged, written, or put in a notice, answer or error message. `borrowGitHubToken` caches nothing.
 - Processes: every `git`/`gh` call goes through `RunCommand` with `cwd: neutralCwd()`, never a repo folder (a repo-local `credential.helper` is a shell command). No shell, and `git credential fill` gets `GIT_ASKPASS=""` and `GIT_TERMINAL_PROMPT=0`. On POSIX the child has no controlling terminal; pi's TUI owns the terminal.
 - Bindings: a folder is bound only after `verifyBindingPath` finds the repo's `github` in its remotes; a worktree is refused (the problem carries `mainCheckout` to offer instead) and its problems are fixed words that echo nothing from the folder. `writeBinding` never overwrites a file it cannot parse, and writes through a temp file and `renameSync`.
-- Cloning: `cloneRepo` takes only a GitHub remote in the registry's own format, refuses a non-empty target, and runs `git clone -- <remote> <target>` from `neutralCwd()` with prompts off (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS=""`). `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` is set only when the person has no `GIT_SSH_COMMAND`, `GIT_SSH` or global `core.sshCommand` of their own; overriding those would break their clone. The 10-minute timeout is the backstop.
+- Cloning: `cloneRepo` takes only a GitHub remote in the registry's format, refuses a non-empty target, and runs `git clone -- <remote> <target>` from `neutralCwd()` with prompts off (`promptlessGitEnv`). It sets `GIT_SSH_COMMAND` only when the person has no ssh command of their own.
+- Source clone: write-only, never read from. It is reset to `origin/main` and cleaned (never `clean -x`) before each change. `syncSource` reads its origin from `.git/config` with `findGitLocation` and replaces a clone of another registry.
+- Registry scripts run only for a change the person asked for, in the clone, with `npm ci --ignore-scripts`, no GitHub token (`scriptEnv`), a timeout each, and sanitized, capped output. Git runs as `git -C <clone>` from `neutralCwd()`; those npm processes are the only ones with a repo folder as cwd.
+- Scripts run only inside `inScriptsWindow`, which digests `.git/config` and the hooks. A mismatch, a timeout or a marker left by a crash removes the clone before any later `git -C` (`source.test.ts`).
+- Source lock: the clone is shared by every process on the machine, so `prepareChange` holds `files.sourceLock` from before the reset until `openChange` finishes or `prepared.release()`. A change prepared while it is held fails at `clone`.
+- Sign-in calls (`openPull`, `mergePull` and the like) throw `access` without a borrowed token, send it only to `GITHUB_API`, and never retry anonymously.
+- Response text (check-run names, merge refusals, CODEOWNERS owners) is sanitized before it is shown, a pull request url is built with `pullUrl`, and `pulls.ts` failures are fixed words with no token.
+- `fetchPullFiles` throws `too-large` rather than return a partial list, so the ownership check never passes on files it did not see.
+- CODEOWNERS is GitHub's documented subset only (no `!`, no `[...]`); `docs/*` stops at one level while `/docs` or `apps/` covers everything inside. `ownsAll` counts `no-owner` files as fine.
 - A refresh `detail` is for logs and tests; notices and answers use only `refreshProblemWords` and validated names and dates.
 
 ## Pitfalls
@@ -50,4 +76,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 
 ## Tests
 
-`test/unit/registry/*.test.ts`, on temp folders built by `test/support/registry-fixtures.ts`; no git needed. Inject `RunCommand` and `fetch`: no test touches the network or runs real `gh`/`git` credential commands (`run.test.ts` spawns `process.execPath`). `untrustedRegistry()` skips `parseRegistry` so a test can feed hostile strings to the renderers; use it for any new rendered field.
+- `test/unit/registry/*.test.ts`, on temp folders built by `test/support/registry-fixtures.ts`. No git is needed.
+- `source.test.ts` and `propose.test.ts` are the exception: they run real git against the fixture registry in `test/support/registry-source.ts` (a bare repo with a fake npm) and fail loudly without it.
+- Inject `RunCommand` and `fetch`: no test touches the network or runs real `gh`/`git` credential commands (`run.test.ts` spawns `process.execPath`).
+- `untrustedRegistry()` skips `parseRegistry` so a test can feed hostile strings to the renderers; use it for any new rendered field.

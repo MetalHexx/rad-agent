@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRepoRegistryExtension, type RepoRegistryExtensionOptions } from "../../../src/extensions/repo-registry/index.js";
+import { createRegistrySession, rebuildIndex, updatePersonal, withWriteLock } from "../../../src/extensions/repo-registry/session.js";
 import { PRODUCT } from "../../../src/product.js";
 import { HABITS } from "../../../src/registry/awareness.js";
 import type { FetchLike } from "../../../src/registry/github.js";
+import { readPersonal, type PersonalEntries, type PersonalRepo } from "../../../src/registry/personal.js";
 import { readSyncState, registryFiles } from "../../../src/registry/store.js";
-import { generateRegistry, makeGitRepo, smallRegistries } from "../../support/registry-fixtures.js";
+import { generateRegistry, makeGitRepo, smallRegistries, toRegistry } from "../../support/registry-fixtures.js";
 import { createFakePi, type FakeOptions } from "./fake-pi.js";
 
 const SHA = "a".repeat(40);
@@ -86,7 +88,7 @@ function setup(
 const settle = (net: { urls: string[] }, count: number) => vi.waitFor(() => expect(net.urls.length).toBeGreaterThanOrEqual(count));
 const idle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 const QUERY_TOOLS = ["repo_registry_browse", "repo_registry_show", "repo_registry_impact", "repo_registry_search"];
-const ALL_TOOLS = [...QUERY_TOOLS, "repo_registry_bind"];
+const ALL_TOOLS = [...QUERY_TOOLS, "repo_registry_bind", "repo_registry_write"];
 
 describe("load", () => {
   it("registers no tools and sets no section without a registry setting", async () => {
@@ -118,19 +120,22 @@ describe("load", () => {
     expect(t.notify.mock.calls.filter(([, level]) => level === "error")).toHaveLength(1);
   });
 
-  it("registers the four query tools and the bind tool, with fixed text", () => {
+  it("registers the four query tools, the bind tool and the write tool, with fixed text", () => {
     seed({ copy: SMALL });
     const t = setup();
     expect([...t.tools.keys()].sort()).toEqual([...ALL_TOOLS].sort());
-    for (const def of t.tools.values() as Iterable<{ description: string; promptSnippet: string; promptGuidelines: string[]; annotations: unknown }>) {
+    for (const def of t.tools.values() as Iterable<{ name: string; description: string; promptSnippet: string; promptGuidelines: string[]; annotations: unknown }>) {
       expect(def.description).not.toMatch(/\d|pay-api|ledger|payments|acme/i);
-      expect(def.annotations).toEqual(
-        (def as { name?: string }).name === "repo_registry_bind" ? { readOnlyHint: false, destructiveHint: false } : { readOnlyHint: true },
-      );
+      const annotations: Record<string, unknown> = {
+        repo_registry_bind: { readOnlyHint: false, destructiveHint: false },
+        repo_registry_write: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+      };
+      expect(def.annotations).toEqual(annotations[def.name] ?? { readOnlyHint: true });
       expect(def.promptSnippet).not.toContain("\n");
     }
     const habits = [...t.tools.values()].flatMap((def) => (def as { promptGuidelines?: string[] }).promptGuidelines ?? []);
     expect(new Set(habits)).toEqual(new Set(HABITS));
+    expect(t.tools.get("repo_registry_write")).toMatchObject({ executionMode: "sequential" });
   });
 });
 
@@ -360,5 +365,183 @@ describe("startup notices", () => {
     await t.start();
     expect(t.notify.mock.calls.filter(([, level]) => level === "error")).toHaveLength(1);
     expect(await t.section()).toBeDefined();
+  });
+});
+
+const PULL = "https://github.com/Acme/registry/pull/7";
+const personalRepo = (name: string, extra: Record<string, unknown> = {}) => ({
+  remote: `https://github.com/me/${name}`,
+  github: `me/${name}`,
+  default_branch: "main",
+  description: `My ${name}`,
+  domain: "payments",
+  ...extra,
+});
+const writePersonalFile = (repos: Record<string, unknown>): void => {
+  mkdirSync(registryDir, { recursive: true });
+  writeFileSync(join(registryDir, "registry.personal.json"), text({ version: 1, repos }));
+};
+const personalFileRepos = (): string[] =>
+  Object.keys((JSON.parse(readFileSync(join(registryDir, "registry.personal.json"), "utf8")) as { repos: object }).repos);
+
+describe("personal entries", () => {
+  it("are marked personal in reads and survive a refresh that replaces the copy", async () => {
+    seed({ copy: SMALLER });
+    writePersonalFile({ scratch: personalRepo("scratch", { domain: "umbrella-0-domain-0" }) });
+    const t = setup({ content: BIGGER }, { cwd: root });
+    await t.start();
+    expect(await t.call("repo_registry_show", { repo: "scratch" })).toContain("Personal entry");
+    await vi.waitFor(async () => expect(await t.call("repo_registry_search", { query: "repo-2" })).toContain("repo-2"));
+    expect(await t.call("repo_registry_show", { repo: "scratch" })).toContain("Personal entry");
+  });
+
+  it("settle a pending repo the refreshed copy now has, and remove it from the file", async () => {
+    seed({ copy: SMALLER });
+    const promotion = { state: "pending", number: 7, url: PULL, opened_at: "2026-12-08T00:00:00Z" };
+    writePersonalFile({
+      "umbrella-0-domain-0-repo-2": personalRepo("x", { github: "Acme/umbrella-0-domain-0-repo-2", promotion }),
+      scratch: personalRepo("scratch"),
+    });
+    const t = setup({ content: BIGGER }, { cwd: root });
+    await t.start();
+    expect(personalFileRepos()).toHaveLength(2);
+    await vi.waitFor(() => expect(personalFileRepos()).toEqual(["scratch"]));
+    expect(await t.call("repo_registry_show", { repo: "umbrella-0-domain-0-repo-2" })).not.toContain("Personal entry");
+  });
+
+  it("keep a pending repo promoted to another registry, hidden from reads, when the refreshed copy has it", async () => {
+    seed({ copy: SMALLER });
+    const promotion = { state: "pending", number: 7, url: "https://github.com/Other/registry/pull/7", opened_at: "2026-12-08T00:00:00Z" };
+    writePersonalFile({
+      "umbrella-0-domain-0-repo-2": personalRepo("x", { github: "Acme/umbrella-0-domain-0-repo-2", promotion }),
+      scratch: personalRepo("scratch"),
+    });
+    const t = setup({ content: BIGGER }, { cwd: root });
+    await t.start();
+    await vi.waitFor(async () => expect(await t.call("repo_registry_search", { query: "repo-2" })).toContain("repo-2"));
+    await idle();
+    expect(personalFileRepos().sort()).toEqual(["scratch", "umbrella-0-domain-0-repo-2"]);
+    expect(await t.call("repo_registry_show", { repo: "umbrella-0-domain-0-repo-2" })).not.toContain("Personal entry");
+  });
+
+  it("report a clash once at startup, leave the entry out of reads and keep it in the file", async () => {
+    seed({ copy: SMALL });
+    writePersonalFile({ web: personalRepo("web"), ledger: personalRepo("ledger"), scratch: personalRepo("scratch") });
+    const t = setup({ content: SMALL }, { cwd: root });
+    await t.start();
+    await idle();
+    const clashes = t.notify.mock.calls.filter(([message]) => String(message).includes("hidden because"));
+    expect(clashes).toEqual([
+      ["Repo registry: 2 personal entries are hidden because the shared registry has the same name or GitHub repo: ledger, web", "info"],
+    ]);
+    expect(await t.call("repo_registry_show", { repo: "web" })).not.toContain("Personal entry");
+    expect(personalFileRepos().sort()).toEqual(["ledger", "scratch", "web"]);
+  });
+
+  it("raise no clash notice outside a UI or for a reload", async () => {
+    seed({ copy: SMALL });
+    writePersonalFile({ web: personalRepo("web") });
+    const print = setup({ content: SMALL }, { cwd: root, mode: "print" });
+    await print.start();
+    const reload = setup({ content: SMALL }, { cwd: root });
+    await reload.start("reload");
+    expect(print.notify).not.toHaveBeenCalled();
+    expect(reload.notify).not.toHaveBeenCalled();
+  });
+
+  it("tell the person once when the personal file is damaged, and the shared registry still works", async () => {
+    seed({ copy: SMALL });
+    mkdirSync(registryDir, { recursive: true });
+    writeFileSync(join(registryDir, "registry.personal.json"), "{ nope");
+    const t = setup({ content: SMALL }, { cwd: root });
+    await t.start();
+    const errors = t.notify.mock.calls.filter(([, level]) => level === "error");
+    expect(errors).toEqual([["Repo registry personal entries could not be read; they are left out until the file is fixed.", "error"]]);
+    expect(await t.call("repo_registry_show", { repo: "pay-api" })).toContain("pay-api");
+    expect(await t.section()).toBeDefined();
+    expect(readFileSync(join(registryDir, "registry.personal.json"), "utf8")).toBe("{ nope");
+  });
+});
+
+describe("the session's personal layer", () => {
+  const sessionFor = () => {
+    seed({ copy: SMALL });
+    return createRegistrySession({ registry: "Acme/registry" } as never, registryFiles(registryDir));
+  };
+
+  it("keeps an entry another writer added to the file, and refuses to write over an unreadable one", () => {
+    const session = sessionFor();
+    writePersonalFile({ mine: personalRepo("mine") });
+    session.shared = toRegistry(smallRegistries.uses);
+    const read = readPersonal(session.files.personal);
+    if (!read.ok) throw new Error(read.problem);
+    session.personal = read.entries;
+    rebuildIndex(session);
+    expect(session.index?.repo("mine")?.personal).toBeDefined();
+
+    writePersonalFile({ mine: personalRepo("mine"), theirs: personalRepo("theirs") });
+    const added = (name: string) => (fresh: PersonalEntries) => ({
+      ok: true as const,
+      entries: { ...fresh, repos: [...fresh.repos, { ...(personalRepo(name) as object), name, defaultBranch: "main" } as PersonalRepo] },
+    });
+    expect(updatePersonal(session, added("third"))).toBeUndefined();
+    expect(personalFileRepos().sort()).toEqual(["mine", "theirs", "third"]);
+    expect(session.index?.repo("theirs")).toBeDefined();
+    expect(session.index?.repo("third")).toBeDefined();
+
+    writeFileSync(join(registryDir, "registry.personal.json"), "{ nope");
+    expect(updatePersonal(session, added("fourth"))).toContain("not valid JSON");
+    expect(readFileSync(join(registryDir, "registry.personal.json"), "utf8")).toBe("{ nope");
+  });
+
+  it("runs locked work one piece at a time, even after one fails", async () => {
+    const session = sessionFor();
+    const order: string[] = [];
+    const work = (name: string, ms: number, fail = false) =>
+      withWriteLock(session, async () => {
+        order.push(`${name} start`);
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        order.push(`${name} end`);
+        if (fail) throw new Error("boom");
+      });
+    const first = work("a", 15, true);
+    const second = work("b", 1);
+    await expect(first).rejects.toThrow("boom");
+    await second;
+    expect(order).toEqual(["a start", "a end", "b start", "b end"]);
+  });
+});
+
+describe("the offer", () => {
+  const unregistered = () => makeGitRepo(join(root, "fresh"), { origin: "https://github.com/me/fresh" });
+  const OFFER = "isn't in the registry";
+
+  it("ends the first query answer in an unregistered GitHub repo, once a session, and starts again with a new session", async () => {
+    seed({ copy: SMALL });
+    const t = setup({ content: SMALL }, { cwd: unregistered() });
+    await t.start();
+    expect(await t.call("repo_registry_search", { query: "ledger" })).toMatch(/\nThis repo \(me\/fresh\) isn't in the registry\. .*repo_registry_write/);
+    expect(await t.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+    await t.start("new");
+    expect(await t.call("repo_registry_browse", {})).toContain(OFFER);
+  });
+
+  it("is never made for a registered repo, a repo with no github.com remote, or the not-available answer", async () => {
+    seed({ copy: SMALL });
+    const registered = setup({ content: SMALL }, { cwd: makeGitRepo(join(root, "known"), { origin: "https://github.com/Acme/pay-api" }) });
+    await registered.start();
+    expect(await registered.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+    const other = setup({ content: SMALL }, { cwd: makeGitRepo(join(root, "lab"), { origin: "https://gitlab.com/me/thing" }) });
+    await other.start();
+    expect(await other.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+    const bare = setup({ content: SMALL }, { cwd: root });
+    await bare.start();
+    expect(await bare.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
+
+    rmSync(registryDir, { recursive: true, force: true });
+    seed();
+    const none = setup({ content: SMALL, fail: true }, { cwd: unregistered() });
+    await none.start();
+    expect(await none.call("repo_registry_show", { repo: "web" })).not.toContain(OFFER);
   });
 });
