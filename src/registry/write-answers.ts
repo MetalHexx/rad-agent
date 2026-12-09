@@ -340,12 +340,25 @@ export const checkConsent = (number: number): Change => ({
 /** A failed read of a pull request: the engine's fixed words, with the link. */
 export const pullFailureAnswer = (text: string, url: string): string => `${sentence(text)} ${link(url)}`;
 
+const checksRunning = (number: number, total: number, url: string): string =>
+  `${pull(number)} is open and its checks are still running (${total} so far). ${link(url)}`;
+
+/** An open pull request's checks, worded for the agent: tool-call guidance, failed names inside a data block. */
 export function checkOpenAnswer(number: number, url: string, checks: ChecksState): string {
   if (checks.kind === "passed") {
     return `${pull(number)} is open and its checks passed (${checks.total}). If the person owns its files, you may offer to merge it: repo_registry_write with action merge and pr ${number}. ${link(url)}`;
   }
-  if (checks.kind === "pending") return `${pull(number)} is open and its checks are still running (${checks.total} so far). ${link(url)}`;
+  if (checks.kind === "pending") return checksRunning(number, checks.total, url);
   return [`${pull(number)} is open, but these checks failed:`, dataBlock(checks.failed.map((check) => sanitizeRegistryText(check, MAX_LONG))), link(url)].join("\n");
+}
+
+/** The same outcome worded for the person reading a `/repo-registry` notice: plain words, no tool names or data block. */
+export function checkOpenWords(number: number, url: string, checks: ChecksState): string {
+  if (checks.kind === "passed") {
+    return `${pull(number)} is open and its checks passed (${checks.total}). If you own its files, ask the agent to merge it, or merge it on GitHub. ${link(url)}`;
+  }
+  if (checks.kind === "pending") return checksRunning(number, checks.total, url);
+  return `${pull(number)} is open, but these checks failed: ${plainList(checks.failed, MAX_FILES_SHOWN)}. ${link(url)}`;
 }
 
 export const MERGED_WORDS =

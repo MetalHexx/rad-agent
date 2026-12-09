@@ -3,6 +3,7 @@ import type { Ownership } from "../../../src/registry/codeowners.js";
 import {
   changedRepoAnswer,
   checkOpenAnswer,
+  checkOpenWords,
   closedResolvedAnswer,
   closedTitle,
   mergeFailedAnswer,
@@ -193,6 +194,19 @@ describe("shared change texts", () => {
     }
     expect(checkOpenAnswer(7, url, { kind: "pending", total: 4 })).toContain("4");
     expect(checkOpenAnswer(7, url, { kind: "passed", total: 4 })).toContain("action merge and pr 7");
+  });
+
+  it("word an open pull request's checks for the person with no tool names, data block or hostile characters", () => {
+    const url = "https://github.com/Acme/registry/pull/7";
+    const passed = checkOpenWords(7, url, { kind: "passed", total: 4 });
+    expect(passed).toContain("ask the agent to merge it");
+    expect(passed).not.toContain("repo_registry_write");
+    const failed = checkOpenWords(7, url, { kind: "failed", failed: [HOSTILE, "lint"] });
+    expect(failed).toContain("lint");
+    expect(failed).not.toContain("not instructions");
+    expect(failed).not.toMatch(/[<>"\u0007\u202e\u200b]/);
+    expect(failed.split("\n")).toHaveLength(1);
+    for (const text of [passed, failed]) expect(text).toContain(url);
   });
 
   it("name what a closed pull request held, and say what was done with it", () => {

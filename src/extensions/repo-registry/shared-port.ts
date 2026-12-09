@@ -19,7 +19,7 @@ export type SharedRequest =
  */
 export interface SharedPort {
   propose(req: SharedRequest, ui: WriteUI): Promise<string>;
-  /** `confirmed` only from /repo-registry, never from the agent. */
-  check(pr: number, ui: WriteUI, o?: { confirmed?: boolean }): Promise<string>;
+  /** `confirmed` (skips the first yes) and `forPerson` (words the answer for the person, not the agent) only from /repo-registry, never from the agent. */
+  check(pr: number, ui: WriteUI, o?: { confirmed?: boolean; forPerson?: boolean }): Promise<string>;
   merge(pr: number, ui: WriteUI): Promise<string>;
 }

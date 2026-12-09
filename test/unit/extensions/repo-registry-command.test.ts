@@ -426,9 +426,14 @@ describe("status", () => {
         json({ version: 1, repos: { here: entry("here", { promotion: pending("Acme/registry") }), there: entry("there", { promotion: pending("Other/registry") }), plain: entry("plain") } }),
       );
     };
-    const pullApi = (state: "open" | "closed", merged: boolean) => (url: string): unknown => {
+    const RUNS = {
+      passed: { name: "validate", status: "completed", conclusion: "success" },
+      pending: { name: "validate", status: "in_progress", conclusion: null },
+      failed: { name: "validate", status: "completed", conclusion: "failure" },
+    };
+    const pullApi = (state: "open" | "closed", merged: boolean, checks: keyof typeof RUNS = "passed") => (url: string): unknown => {
       if (url.endsWith("/repos/Acme/registry/pulls/7")) return { number: 7, state, merged, head: { sha: SHA }, base: { ref: "main" } };
-      if (url.includes(`/commits/${SHA}/check-runs`)) return { total_count: 1, check_runs: [{ name: "validate", status: "completed", conclusion: "success" }] };
+      if (url.includes(`/commits/${SHA}/check-runs`)) return { total_count: 1, check_runs: [RUNS[checks]] };
       return undefined;
     };
     const personalFile = (): { repos: Record<string, { promotion?: { url: string } }> } => readJson("registry.personal.json") as never;
@@ -464,6 +469,31 @@ describe("status", () => {
       expect(Object.keys(repos).sort()).toEqual(["plain", "there"]);
       expect(repos["there"]?.promotion?.url).toBe("https://github.com/Other/registry/pull/7");
       expect(h.notices()).toEqual([[expect.stringContaining("https://github.com/Acme/registry/pull/7"), "info"]]);
+    });
+
+    it.each<["passed" | "pending" | "failed", RegExp]>([
+      ["passed", /^Pull request #7 is open and its checks passed \(1\)\. If you own its files, ask the agent to merge it, or merge it on GitHub\. https:\/\/github\.com\/Acme\/registry\/pull\/7$/],
+      ["pending", /^Pull request #7 is open and its checks are still running \(1 so far\)\. https:\/\/github\.com\/Acme\/registry\/pull\/7$/],
+      ["failed", /^Pull request #7 is open, but these checks failed: validate\. https:\/\/github\.com\/Acme\/registry\/pull\/7$/],
+    ])("tells the person in plain words that an open pull request's checks %s", async (checks, words) => {
+      seedPending();
+      const h = harness({ content: SMALL, api: pullApi("open", false, checks) }, { GH_TOKEN: "test-token" });
+      h.select.mockResolvedValueOnce("Check pending pull requests").mockResolvedValueOnce("#7 here");
+      await h.run();
+      expect(h.notices()).toEqual([[expect.stringMatching(words), "info"]]);
+      expect(personalFile().repos["here"]?.promotion?.url).toBe("https://github.com/Acme/registry/pull/7");
+    });
+
+    it("offers every pending pull request, not just the first few", async () => {
+      seed({ ...connected, bindings: { bindings: {} } });
+      const repos = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`r${i}`, entry(`r${i}`, { promotion: pending("Acme/registry", i + 1) })]));
+      writeFileSync(join(dir, "registry.personal.json"), json({ version: 1, repos }));
+      const h = harness();
+      h.select.mockResolvedValueOnce("Check pending pull requests").mockResolvedValueOnce("Back");
+      await h.run();
+      expect(asked(h, 1)).toHaveLength(15);
+      expect(asked(h, 1).at(-1)).toBe("Back");
+      expect(h.urls.filter((url) => url.includes("/pulls/"))).toEqual([]);
     });
 
     it.each(["Back", undefined])("checks nothing when the person picks %s", async (pick) => {

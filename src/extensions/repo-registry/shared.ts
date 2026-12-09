@@ -23,6 +23,7 @@ import {
   checkConsent,
   CHECK_DECLINED,
   checkOpenAnswer,
+  checkOpenWords,
   closedAnswer,
   closedResolvedAnswer,
   closedTitle,
@@ -60,7 +61,7 @@ import {
 import { updatePersonal, type RegistrySession } from "./session.js";
 import type { SharedPort, SharedRequest, WriteUI } from "./shared-port.js";
 
-/** The registry's side of a shared change; the real functions unless a test passes its own. */
+/** The registry's side of a shared change: the real functions, or stand-ins a unit test injects to observe the order of calls without a registry clone. */
 export interface SharedEngine {
   prepareChange: typeof prepareChange;
   openChange: typeof openChange;
@@ -89,7 +90,7 @@ interface Resolved {
   preview: string[];
   /** The personal entries that stand in for the change until the registry has it. Absent when none is kept. */
   standIn?: { names: string[]; record(promotion: Promotion): Step };
-  /** Whether a failed preflight may be answered by keeping the entry personal. */
+  /** Whether a failed preflight may be answered by keeping the entry personal: only while the entry is not saved yet. */
   canKeepPersonal: boolean;
 }
 
@@ -135,7 +136,7 @@ function intoDomain(session: RegistrySession, repo: RepoFields & { domain: strin
       change: { kind: "add-repo", repo: draft },
       preview: addRepoLines(draft),
       standIn: { names: [draft.name], record: (promotion) => inOrder(addIfNew, (entries) => markPending(entries, { repos: [draft.name], domains: [] }, promotion)) },
-      canKeepPersonal: true,
+      canKeepPersonal: isNew,
     };
   }
   if (group.personal.pending) return shareBlockedAnswer(draft.name, group.personal.pending.number);
@@ -149,7 +150,7 @@ function intoDomain(session: RegistrySession, repo: RepoFields & { domain: strin
       names: [draft.name, domain.name],
       record: (promotion) => inOrder(addIfNew, (entries) => markPending(entries, { repos: [draft.name], domains: [domain.name] }, promotion)),
     },
-    canKeepPersonal: true,
+    canKeepPersonal: isNew,
   };
 }
 
@@ -172,7 +173,7 @@ function resolveShare(session: RegistrySession, req: Extract<SharedRequest, { ki
     change: { kind: "add-domain", domain: domainDraft, repos: repos.map(fieldsOf) },
     preview: addDomainLines(domainDraft, names),
     standIn: { names: [domain.name, ...names], record: (promotion) => (entries) => markPending(entries, { repos: names, domains: [domain.name] }, promotion) },
-    canKeepPersonal: true,
+    canKeepPersonal: false,
   };
 }
 
@@ -280,9 +281,10 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
 
     /**
      * Reads a pull request's state and checks, and settles a closed one's personal entries. Must be called with the
-     * write lock held. `confirmed` skips the first yes and is set only by /repo-registry, where choosing the action is it.
+     * write lock held. `confirmed` skips the first yes and is set only by /repo-registry, where choosing the action is it;
+     * `forPerson` words an open pull request's result for that person instead of the agent.
      */
-    async check(pr: number, ui: WriteUI, opts?: { confirmed?: boolean }): Promise<string> {
+    async check(pr: number, ui: WriteUI, opts?: { confirmed?: boolean; forPerson?: boolean }): Promise<string> {
       const registry = session.settings.registry;
       if (registry === undefined) return NO_REGISTRY;
       if (opts?.confirmed !== true) {
@@ -293,7 +295,7 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
       const result = await engine.checkPull(pr, pullsEnv(registry));
       if (!result.ok) return pullFailureAnswer(result.text, pullUrl(registry, pr));
       if (result.pull.merged) return mergedAnswer(pr, result.url);
-      if (result.pull.state === "open") return checkOpenAnswer(pr, result.url, result.checks);
+      if (result.pull.state === "open") return (opts?.forPerson === true ? checkOpenWords : checkOpenAnswer)(pr, result.url, result.checks);
 
       const waiting = pendingPulls(session.personal, registry).here.find((entry) => entry.number === pr);
       if (!waiting) return closedAnswer(pr, result.url);
@@ -331,7 +333,7 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
         ownership.files.map((file) => file.path),
       );
       if ((await ui.confirm(confirm.title, confirm.message)) !== true) return MERGE_DECLINED;
-      const merged = await engine.mergeChange(pr, prepared.method, env);
+      const merged = await engine.mergeChange(pr, prepared.method, pull.headSha, env);
       return merged.ok ? mergedAnswer(pr, merged.url) : mergeFailedAnswer(merged.text, url);
     },
   };

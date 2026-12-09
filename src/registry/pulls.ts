@@ -90,12 +90,15 @@ export async function prepareMerge(
   }
 }
 
-/** Merges the pull request. GitHub's refusal is shown as its own sanitized message, quoted. */
-export async function mergeChange(number: number, method: MergeMethod, o: PullsEnv): Promise<{ ok: true; url: string } | PullsFailure> {
+/**
+ * Merges the pull request if its head is still `headSha`, the head `prepareMerge` read the checks at. GitHub's refusal,
+ * a head that moved meanwhile included, is shown as its own sanitized message, quoted.
+ */
+export async function mergeChange(number: number, method: MergeMethod, headSha: string, o: PullsEnv): Promise<{ ok: true; url: string } | PullsFailure> {
   const src = await sourceOf(o);
   if (!src) return { ok: false, text: `Couldn't merge the pull request: ${SIGN_IN}.` };
   try {
-    const result = await mergePull(src, number, method);
+    const result = await mergePull(src, number, method, headSha);
     if (result.ok) return { ok: true, url: pullUrl(o.registry, number) };
     const why = result.message === "" ? "" : `: ${quoteRegistryText(result.message, 160)}`;
     return { ok: false, text: `GitHub refused the merge (HTTP ${result.status})${why}.` };

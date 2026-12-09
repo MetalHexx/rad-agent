@@ -13,8 +13,8 @@ export interface StubRequest {
 export type StubReply = { text: string } | { toolCall: { name: string; arguments: Record<string, unknown> } };
 
 export interface StubModelOptions {
-  /** Decides each reply from the request and its zero-based position; `undefined` falls back to `stub reply: <last user text>`. */
-  reply?: (req: StubRequest, n: number) => StubReply | undefined;
+  /** Decides each reply from the request; `undefined` falls back to `stub reply: <last user text>`. */
+  reply?: (req: StubRequest) => StubReply | undefined;
 }
 
 export interface StubModel {
@@ -89,7 +89,7 @@ export async function startStubModel(options: StubModelOptions = {}): Promise<St
           messages,
         };
         requests.push(request);
-        const scripted = options.reply?.(request, requests.length - 1);
+        const scripted = options.reply?.(request);
         const lastUser = [...messages].reverse().find((m) => m.role === "user");
         streamReply(res, model, scripted ?? { text: `stub reply: ${textOf(lastUser?.content)}` });
       })

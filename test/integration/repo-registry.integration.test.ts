@@ -282,7 +282,9 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     const result = await runWrite({ action: "merge", pr: 1 }, [{ confirm: true }, { confirm: true }]);
 
     expect(result).toContain(MERGED_WORDS);
-    expect(github.requests.filter((r) => r.method === "PUT" && r.path === `/repos/${source.registry}/pulls/1/merge`)).toHaveLength(1);
+    const merges = github.requests.filter((r) => r.method === "PUT" && r.path === `/repos/${source.registry}/pulls/1/merge`);
+    expect(merges).toHaveLength(1);
+    expect(merges[0]!.body).toEqual({ merge_method: "merge", sha: "b".repeat(40) });
     expect(github.requests.filter((r) => r.authorization !== undefined)).toEqual([]);
   }, 240_000);
 

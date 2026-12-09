@@ -27,7 +27,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `propose.ts`: `prepareChange` (preflight, update, edit, install, validate, site, commit, ownership) and `openChange` (push and open the pull request), the two steps the shell puts a confirm dialog between.
 - `credentials.ts`: `borrowGitHubToken`. `github.ts`: `fetchPublishedCommit`, `fetchRegistryText`, `RegistryFetchError`, `fetchErrorWords` (the one set of fixed failure words), and the calls that need a sign-in (`fetchRepoAccess`, `fetchLogin`, `fetchTeamMembership`, `openPull`, `fetchPull`, `fetchPullFiles`, `fetchChecks`, `fetchCodeowners`, `mergePull`).
 - `codeowners.ts`: `CODEOWNERS_PATHS` (shared by the clone and API readers), `parseCodeowners`, `ownersOf` (GitHub's CODEOWNERS subset) and `ownershipOf`, `ownershipWords` (does the person own every file a change touches).
-- `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange`: each borrows its own token and returns fixed-word failures.
+- `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange`: each borrows its own token and returns fixed-word failures. `mergeChange` takes the head sha `prepareMerge` read the checks at and sends it, so GitHub refuses a merge of a branch that has moved.
 - `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `refreshProblemWords`.
 - `awareness.ts`: `awarenessSection`, the system-prompt paragraph by standing, and the fixed `HABITS`.
 

@@ -333,16 +333,20 @@ export async function fetchCodeowners(src: GitHubSource, ref: string): Promise<s
   return undefined;
 }
 
-/** Merges a pull request. GitHub's refusals (405, 409, 422) come back as a value; anything else unexpected throws. */
+/**
+ * Merges a pull request only if its head is still `sha`; GitHub refuses with 409 when the branch has moved. GitHub's
+ * refusals (405, 409, 422) come back as a value; anything else unexpected throws.
+ */
 export async function mergePull(
   src: GitHubSource,
   number: number,
   method: MergeMethod,
+  sha: string,
 ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
   const reply = await authed(src, {
     method: "PUT",
     path: `${repoApi(src)}/pulls/${number}/merge`,
-    body: { merge_method: method },
+    body: { merge_method: method, sha },
     passStatuses: [405, 409, 422],
   });
   if (reply.status < 300) return { ok: true };

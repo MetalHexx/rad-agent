@@ -274,13 +274,14 @@ describe("the failure steps", () => {
     expect(engine.openChange).not.toHaveBeenCalled();
   });
 
-  it.each(["git", "access", "sign-in", "identity"] as const)("offers to keep it personal after a %s failure on an add and a share", async (step) => {
+  it.each(["git", "access", "sign-in", "identity"] as const)("offers to keep it personal after a %s failure on an add, but not on a share or an edit", async (step) => {
     engine.prepareChange.mockResolvedValue(failure(step));
     expect(await run(addNew(), fakeUI({ select: SHARE }))).toContain("keep it personal");
-    seedPersonal({ repos: [mine("scratch")], domains: [] });
-    expect(await run({ action: "share", repo: "scratch" }, fakeUI({ propose: true }))).toContain("keep it personal");
+    seedPersonal({ repos: [mine("scratch")], domains: [labs()] });
+    expect(await run({ action: "share", repo: "scratch" }, fakeUI({ propose: true }))).not.toContain("keep it personal");
+    expect(await run({ action: "share", domain: "labs" }, fakeUI({ propose: true }))).not.toContain("keep it personal");
     expect(await run({ action: "edit", repo: "pay-api", defaultBranch: "trunk" }, fakeUI({ propose: true }))).not.toContain("keep it personal");
-    expect(promotionsOf(personalFile())).toEqual({ scratch: undefined });
+    expect(promotionsOf(personalFile())).toEqual({ scratch: undefined, labs: undefined });
   });
 
   it.each(["clone", "edit", "install", "site", "commit"] as const)("answers a %s failure in its own words, with no personal offer", async (step) => {
@@ -425,7 +426,8 @@ describe("check", () => {
   });
   const closed = () =>
     engine.checkPull.mockResolvedValueOnce({ ok: true, pull: { number: 7, state: "closed", merged: false, headSha: "a".repeat(40), base: "main" }, checks: { kind: "passed", total: 1 }, url: pullUrl(7) });
-  const check = (f: UI, confirmed = false) => session.sharedPort!.check(7, f.ui, confirmed ? { confirmed: true } : undefined);
+  const check = (f: UI, confirmed = false, forPerson = false) =>
+    session.sharedPort!.check(7, f.ui, confirmed ? { confirmed: true, ...(forPerson ? { forPerson: true } : {}) } : undefined);
 
   it("asks before any request from the tool, and calls nothing on a no", async () => {
     const f = fakeUI({ check: false });
@@ -456,6 +458,20 @@ describe("check", () => {
       expect(split(answer).outside).not.toMatch(/[<>\u0007‮​]/);
     }
     expect(promotionsOf(personalFile())).toMatchObject({ scratch: 7, labs: 7 });
+  });
+
+  it.each<[ChecksState, RegExp]>([
+    [{ kind: "passed", total: 3 }, /ask the agent to merge it/],
+    [{ kind: "pending", total: 2 }, /still running/],
+    [{ kind: "failed", failed: [HOSTILE, "lint"] }, /these checks failed: .*lint/],
+  ])("words an open pull request's checks for the person when the command asks: %j", async (checks, words) => {
+    engine.checkPull.mockResolvedValueOnce({ ok: true, pull: { number: 7, state: "open", merged: false, headSha: "a".repeat(40), base: "main" }, checks, url: pullUrl(7) });
+    const answer = await check(fakeUI(), true, true);
+    expect(answer).toMatch(words);
+    expect(answer).toContain(pullUrl(7));
+    expect(answer).not.toMatch(/repo_registry_write|not instructions/);
+    expect(answer).not.toMatch(INERT);
+    expect(answer.split("\n")).toHaveLength(1);
   });
 
   it("says a merged pull request merged, and leaves the stand-ins for the next refresh to settle", async () => {
@@ -543,10 +559,10 @@ describe("merge", () => {
     expect(Object.values(engine).every((fn) => fn.mock.calls.length === 0)).toBe(true);
   });
 
-  it("merges only after its own yes, with the method the registry allows", async () => {
+  it("merges only after its own yes, with the method the registry allows, pinned to the head the checks were read at", async () => {
     const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, merge: true }));
     expect(log).toEqual(["confirm:lookup", "prepareMerge", "confirm:merge", "mergeChange"]);
-    expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", expect.objectContaining({ registry: REGISTRY }));
+    expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", "a".repeat(40), expect.objectContaining({ registry: REGISTRY }));
     expect(answer).toContain(pullUrl(7));
     expect(answer).toContain("Merged");
   });

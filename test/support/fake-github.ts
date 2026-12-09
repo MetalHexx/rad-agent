@@ -19,12 +19,8 @@ export interface FakeGitHub {
 export interface FakeGitHubOptions {
   /** The registry's `owner/name`; every route is under `/repos/<registry>`. */
   registry: string;
-  /** Who `GET /user` says is signed in. */
+  /** Who `GET /user` says is signed in; `.github/CODEOWNERS` gives them every file, and the pull request's one check run passed. */
   login: string;
-  /** The text of `.github/CODEOWNERS`; default: the login owns everything. */
-  codeowners?: string;
-  /** What the pull request's check runs say; default `passed`. */
-  checks?: "passed" | "pending" | "failed";
 }
 
 const HEAD_SHA = "b".repeat(40);
@@ -43,11 +39,7 @@ function send(res: ServerResponse, status: number, body: unknown, contentType = 
   res.end(typeof body === "string" ? body : JSON.stringify(body));
 }
 
-const CHECK_RUN = {
-  passed: { name: "validate", status: "completed", conclusion: "success" },
-  pending: { name: "validate", status: "in_progress", conclusion: null },
-  failed: { name: "validate", status: "completed", conclusion: "failure" },
-} as const;
+const CHECK_RUN = { name: "validate", status: "completed", conclusion: "success" };
 
 /**
  * A local stand-in for the GitHub API's registry write endpoints, with one pull request (number 1) that the fake
@@ -57,7 +49,7 @@ const CHECK_RUN = {
 export async function startFakeGitHub(o: FakeGitHubOptions): Promise<FakeGitHub> {
   const requests: FakeGitHubRequest[] = [];
   const repo = `/repos/${o.registry}`;
-  const codeowners = o.codeowners ?? `* @${o.login}\n`;
+  const codeowners = `* @${o.login}\n`;
   let merged = false;
 
   const route = (method: string, path: string, res: ServerResponse): void => {
@@ -78,7 +70,7 @@ export async function startFakeGitHub(o: FakeGitHubOptions): Promise<FakeGitHub>
     } else if (method === "GET" && path === `${repo}/pulls/1/files`) {
       send(res, 200, [{ filename: "registry/acme/payments.yml" }]);
     } else if (method === "GET" && path === `${repo}/commits/${HEAD_SHA}/check-runs`) {
-      send(res, 200, { total_count: 1, check_runs: [CHECK_RUN[o.checks ?? "passed"]] });
+      send(res, 200, { total_count: 1, check_runs: [CHECK_RUN] });
     } else if (method === "GET" && path === `${repo}/contents/.github/CODEOWNERS`) {
       send(res, 200, codeowners, "text/plain");
     } else if (method === "PUT" && path === `${repo}/pulls/1/merge`) {

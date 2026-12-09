@@ -12,6 +12,7 @@ interface Call {
   url: string;
   method: string | undefined;
   headers: Record<string, string>;
+  body: string | undefined;
 }
 
 const json = (value: unknown, status = 200): Response => new Response(JSON.stringify(value), { status });
@@ -22,7 +23,7 @@ type Route = (path: string, call: Call) => Response | undefined;
 function setup(route: Route, over: Partial<PullsEnv> = {}): { o: PullsEnv; calls: Call[] } {
   const calls: Call[] = [];
   const fetch: FetchLike = async (url, init) => {
-    const call = { url, method: init.method, headers: init.headers };
+    const call = { url, method: init.method, headers: init.headers, body: init.body };
     calls.push(call);
     return route(new URL(url).pathname + new URL(url).search, call) ?? json({ message: "unrouted" }, 404);
   };
@@ -139,15 +140,22 @@ describe("prepareMerge", () => {
 });
 
 describe("mergeChange", () => {
-  it("merges with the chosen method and returns the url built from the registry", async () => {
+  it("merges with the chosen method at the head the checks were read at, and returns the url built from the registry", async () => {
     const { o, calls } = setup((path) => (path === "/repos/Acme/registry/pulls/5/merge" ? json({ merged: true }) : undefined));
-    expect(await mergeChange(5, "rebase", o)).toEqual({ ok: true, url: "https://github.com/Acme/registry/pull/5" });
+    expect(await mergeChange(5, "rebase", SHA, o)).toEqual({ ok: true, url: "https://github.com/Acme/registry/pull/5" });
     expect(calls[0]!.method).toBe("PUT");
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ merge_method: "rebase", sha: SHA });
+  });
+
+  it("reports GitHub's refusal when the head has moved since the checks were read", async () => {
+    const { o } = setup(() => json({ message: "Head branch was modified. Review and try the merge again." }, 409));
+    const result = await mergeChange(5, "merge", SHA, o);
+    expect(result).toEqual({ ok: false, text: expect.stringContaining("409") });
   });
 
   it("turns GitHub's refusal into one inert, quoted line without a token", async () => {
     const { o } = setup(() => json({ message: `${HOSTILE} ${TOKEN}` }, 405));
-    const result = await mergeChange(5, "merge", o);
+    const result = await mergeChange(5, "merge", SHA, o);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.text).toContain("405");
@@ -156,11 +164,11 @@ describe("mergeChange", () => {
   });
 
   it("explains an access refusal in fixed words and asks for a sign-in when there is no token", async () => {
-    const refused = await mergeChange(5, "merge", setup(() => json({ message: TOKEN }, 403)).o);
+    const refused = await mergeChange(5, "merge", SHA, setup(() => json({ message: TOKEN }, 403)).o);
     expect(refused.ok).toBe(false);
     expect(!refused.ok && refused.text).not.toContain(TOKEN);
     const { o, calls } = setup(() => json({}), { env: {} });
-    expect((await mergeChange(5, "merge", o)).ok).toBe(false);
+    expect((await mergeChange(5, "merge", SHA, o)).ok).toBe(false);
     expect(calls).toHaveLength(0);
   });
 });

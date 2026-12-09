@@ -173,7 +173,7 @@ describe("sign-in calls: the token rule", () => {
     ["fetchPullFiles", (src) => fetchPullFiles(src, 3)],
     ["fetchChecks", (src) => fetchChecks(src, SHA)],
     ["fetchCodeowners", (src) => fetchCodeowners(src, "main")],
-    ["mergePull", (src) => mergePull(src, 3, "merge")],
+    ["mergePull", (src) => mergePull(src, 3, "merge", SHA)],
   ];
 
   it.each(calls)("%s needs a token and sends no request without one", async (_name, call) => {
@@ -385,16 +385,16 @@ describe("fetchCodeowners", () => {
 });
 
 describe("mergePull", () => {
-  it("puts the method as JSON and maps 200 to ok", async () => {
+  it("puts the method and the head it expects as JSON and maps 200 to ok", async () => {
     const { fetch, calls: seen } = recorder(() => json({ merged: true }));
-    expect(await mergePull(real(fetch), 7, "squash")).toEqual({ ok: true });
+    expect(await mergePull(real(fetch), 7, "squash", SHA)).toEqual({ ok: true });
     expect(seen[0]!.method).toBe("PUT");
     expect(seen[0]!.url).toBe(`${GITHUB_API}/repos/Acme/registry/pulls/7/merge`);
-    expect(JSON.parse(seen[0]!.body!)).toEqual({ merge_method: "squash" });
+    expect(JSON.parse(seen[0]!.body!)).toEqual({ merge_method: "squash", sha: SHA });
   });
 
   it.each([405, 409, 422])("returns GitHub's %i refusal with its message as one inert line", async (status) => {
-    const result = await mergePull(real(recorder(() => json({ message: HOSTILE + "x".repeat(300) }, status)).fetch), 7, "merge");
+    const result = await mergePull(real(recorder(() => json({ message: HOSTILE + "x".repeat(300) }, status)).fetch), 7, "merge", SHA);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.status).toBe(status);
@@ -403,11 +403,11 @@ describe("mergePull", () => {
   });
 
   it("keeps the status when the refusal has no usable body", async () => {
-    expect(await mergePull(real(recorder(() => text("<html>", 405)).fetch), 7, "merge")).toEqual({ ok: false, status: 405, message: "" });
+    expect(await mergePull(real(recorder(() => text("<html>", 405)).fetch), 7, "merge", SHA)).toEqual({ ok: false, status: 405, message: "" });
   });
 
   it("throws for any other failure", async () => {
-    expect(await kindOf(mergePull(real(recorder(() => text("", 500)).fetch), 7, "merge"))).toBe("bad-response");
-    expect(await kindOf(mergePull(real(recorder(() => text("", 403)).fetch), 7, "merge"))).toBe("access");
+    expect(await kindOf(mergePull(real(recorder(() => text("", 500)).fetch), 7, "merge", SHA))).toBe("bad-response");
+    expect(await kindOf(mergePull(real(recorder(() => text("", 403)).fetch), 7, "merge", SHA))).toBe("access");
   });
 });
