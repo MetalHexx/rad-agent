@@ -9,13 +9,13 @@ import { PRODUCT } from "../product.js";
 import { ownershipOf, type Ownership } from "./codeowners.js";
 import { planChange, type Change, type PlannedChange } from "./change.js";
 import { borrowGitHubToken } from "./credentials.js";
-import { RegistryFetchError, fetchLogin, fetchRepoAccess, fetchTeamMembership, openPull, type FetchLike, type GitHubSource } from "./github.js";
+import { RegistryFetchError, fetchErrorWords, fetchLogin, fetchRepoAccess, fetchTeamMembership, openPull, type FetchLike, type GitHubSource } from "./github.js";
 import { pullUrl } from "./personal.js";
-import { gitEnv, neutralCwd, runCommand } from "./run.js";
 import {
   NO_GIT,
   acquireSourceLock,
   commitChange,
+  gitRunner,
   inScriptsWindow,
   installDeps,
   pushBranch,
@@ -60,14 +60,6 @@ const NO_SIGN_IN = "sign in to GitHub first: set GH_TOKEN or run gh auth login";
 const BUSY = "another shared change is being prepared on this machine; try again when it finishes";
 const CHECKED = "Checked with the registry's npm run validate; site pages regenerated with npm run site.";
 
-const GITHUB_WORDS: Record<RegistryFetchError["kind"], string> = {
-  unreachable: "couldn't reach GitHub",
-  access: "GitHub didn't accept your sign-in",
-  "not-found": "not found, or no access to it",
-  "too-large": "GitHub answered with an error",
-  "bad-response": "GitHub answered with an error",
-};
-
 const fail = (step: ProposeFailure["step"], text: string, output?: string[]): ProposeFailure => ({
   ok: false,
   step,
@@ -77,13 +69,10 @@ const fail = (step: ProposeFailure["step"], text: string, output?: string[]): Pr
 
 const fromSource = (found: SourceProblem): ProposeFailure => fail(found.step, found.text, found.output);
 
-const wordsFor = (error: unknown): string => GITHUB_WORDS[error instanceof RegistryFetchError ? error.kind : "bad-response"];
-
 /** The preflight that needs no token and no clone: git, and the identity its commits will carry. */
 async function checkGit(o: ProposeEnv): Promise<ProposeFailure | undefined> {
-  const run = o.run ?? runCommand;
-  const env = gitEnv(o.env);
-  const git = (args: string[]) => run("git", args, { cwd: neutralCwd(), env, timeoutMs: GIT_TIMEOUT_MS });
+  const run = gitRunner(o);
+  const git = (args: string[]) => run(args, GIT_TIMEOUT_MS);
   const version = await git(["--version"]);
   if (version.code !== 0) return fail("git", NO_GIT);
   for (const key of ["user.name", "user.email"]) {
@@ -100,15 +89,15 @@ async function checkAccess(o: ProposeEnv, src: GitHubSource): Promise<{ ok: true
   try {
     push = (await fetchRepoAccess(src)).push;
   } catch (error) {
-    if (error instanceof RegistryFetchError && error.kind === "access") return fail("sign-in", `${wordsFor(error)}: set GH_TOKEN or run gh auth login`);
+    if (error instanceof RegistryFetchError && error.kind === "access") return fail("sign-in", fetchErrorWords(error));
     if (error instanceof RegistryFetchError && error.kind === "not-found") return fail("access", noAccess(registry));
-    return fail("access", `couldn't check your access to ${registry}: ${wordsFor(error)}`);
+    return fail("access", `couldn't check your access to ${registry}: ${fetchErrorWords(error)}`);
   }
   if (!push) return fail("access", noAccess(registry));
   try {
     return { ok: true, login: await fetchLogin(src) };
   } catch (error) {
-    return fail("access", `couldn't find out who you are on GitHub: ${wordsFor(error)}`);
+    return fail("access", `couldn't find out who you are on GitHub: ${fetchErrorWords(error)}`);
   }
 }
 
@@ -145,7 +134,7 @@ async function prepareInClone(change: Change, o: ProposeEnv, src: GitHubSource, 
   if (!scripts.ok) return fromSource(scripts);
 
   const branch = `${PRODUCT.command}/${plan.branchWords}-${stampOf(o.now)}`;
-  const committed = await commitChange(o, dir, branch, { title: plan.title, body: bodyOf(plan) });
+  const committed = await commitChange(o, dir, branch, { title: plan.title, body: bodyOf(plan) }, plan.writes.map((write) => write.path));
   if (!committed.ok) return fromSource(committed);
 
   const ownership = await ownershipOf(codeowners, committed.files, {
@@ -200,7 +189,7 @@ export async function openChange(prepared: Prepared, o: ProposeEnv): Promise<{ o
     } catch (error) {
       return fail(
         "pull-request",
-        `the branch ${prepared.branch} was pushed to ${sanitizeRegistryText(o.registry, 140)}, but the pull request couldn't be opened (${wordsFor(error)}); open one from that branch by hand`,
+        `the branch ${prepared.branch} was pushed to ${sanitizeRegistryText(o.registry, 140)}, but the pull request couldn't be opened (${fetchErrorWords(error)}); open one from that branch by hand`,
       );
     }
   } finally {

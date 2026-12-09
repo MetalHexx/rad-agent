@@ -62,8 +62,8 @@ describe("checkPull", () => {
   });
 
   it.each([
-    [401, /refused/],
-    [403, /refused/],
+    [401, /didn.t accept your sign-in/],
+    [403, /didn.t accept your sign-in/],
     [404, /not found/],
     [500, /error/],
   ])("explains HTTP %i in fixed words with no detail or token", async (status, words) => {

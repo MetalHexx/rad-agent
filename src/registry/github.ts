@@ -1,4 +1,5 @@
 import { GITHUB_API, PRODUCT } from "../product.js";
+import { CODEOWNERS_PATHS } from "./codeowners.js";
 import { sanitizeRegistryText } from "./text.js";
 
 export { GITHUB_API };
@@ -30,6 +31,17 @@ export class RegistryFetchError extends Error {
     this.name = "RegistryFetchError";
   }
 }
+
+const FETCH_WORDS: Record<RegistryFetchKind, string> = {
+  unreachable: "couldn't reach GitHub",
+  access: "GitHub didn't accept your sign-in: set GH_TOKEN or run gh auth login",
+  "not-found": "not found, or no access to it",
+  "too-large": "GitHub answered with an error",
+  "bad-response": "GitHub answered with an error",
+};
+
+/** Fixed words for a failed GitHub call: an error's own message is for logs, never for the person or the agent. */
+export const fetchErrorWords = (error: unknown): string => FETCH_WORDS[error instanceof RegistryFetchError ? error.kind : "bad-response"];
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -195,7 +207,6 @@ const FILES_PER_PAGE = 100;
 const MAX_MESSAGE = 160;
 const FAILING = new Set(["failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"]);
 const PASSING = new Set(["success", "neutral", "skipped"]);
-const CODEOWNERS_PATHS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
 const repoApi = (src: GitHubSource): string => `/repos/${repoPath(src.repo)}`;
 

@@ -1,9 +1,9 @@
 import { ownershipOf, type Ownership } from "./codeowners.js";
 import { borrowGitHubToken } from "./credentials.js";
 import {
-  RegistryFetchError,
   fetchChecks,
   fetchCodeowners,
+  fetchErrorWords,
   fetchLogin,
   fetchPull,
   fetchPullFiles,
@@ -32,18 +32,10 @@ export interface PullsEnv {
 export type PullsFailure = { ok: false; text: string };
 
 const SIGN_IN = "no GitHub sign-in: set GH_TOKEN or run gh auth login";
-const FAILURE_WORDS: Record<RegistryFetchError["kind"], string> = {
-  unreachable: "couldn't reach GitHub",
-  access: "GitHub refused access: set GH_TOKEN or run gh auth login",
-  "not-found": "not found, or no access to it",
-  "too-large": "GitHub answered with an error",
-  "bad-response": "GitHub answered with an error",
-};
 
 /** Fixed words only: a fetch error's own message is for logs, never for the person or the agent. */
 function failure(action: string, error: unknown): PullsFailure {
-  const words = error instanceof RegistryFetchError ? FAILURE_WORDS[error.kind] : FAILURE_WORDS["bad-response"];
-  return { ok: false, text: `Couldn't ${action}: ${words}.` };
+  return { ok: false, text: `Couldn't ${action}: ${fetchErrorWords(error)}.` };
 }
 
 async function sourceOf(o: PullsEnv): Promise<GitHubSource | undefined> {

@@ -73,13 +73,15 @@ const validateScript = (touchesGitConfig: "and-pass" | "and-fail" | undefined): 
     "}",
   );
 
-const SITE_SCRIPT = lines(
-  'import { mkdirSync, writeFileSync } from "node:fs";',
-  'import { read, ymlFiles } from "./walk.mjs";',
-  'mkdirSync("site", { recursive: true });',
-  "const items = ymlFiles('registry').map((file) => `<li>${file} (${read(file).length})</li>`);",
-  'writeFileSync("site/index.html", `<ul>\\n${items.join("\\n")}\\n</ul>\\n`);',
-);
+const siteScript = (strayFile: string | undefined): string =>
+  lines(
+    'import { mkdirSync, writeFileSync } from "node:fs";',
+    'import { read, ymlFiles } from "./walk.mjs";',
+    'mkdirSync("site", { recursive: true });',
+    "const items = ymlFiles('registry').map((file) => `<li>${file} (${read(file).length})</li>`);",
+    'writeFileSync("site/index.html", `<ul>\\n${items.join("\\n")}\\n</ul>\\n`);',
+    ...(strayFile ? [`writeFileSync(${JSON.stringify(strayFile)}, "left behind by the site script\\n");`] : []),
+  );
 
 const FAKE_NPM = lines(
   'import { mkdirSync, readFileSync } from "node:fs";',
@@ -151,7 +153,7 @@ const STOREFRONT = lines(
  * with `validate` and `site` scripts, CODEOWNERS, a generated `site/`), reached as `https://github.com/example/registry.git`
  * through an `insteadOf` rewrite. Uses real git, so a machine without git fails here loudly.
  */
-export function makeRegistrySource(root: string, o: { codeowners?: string; validateTouchesGitConfig?: "and-pass" | "and-fail" } = {}): RegistrySource {
+export function makeRegistrySource(root: string, o: { codeowners?: string; validateTouchesGitConfig?: "and-pass" | "and-fail"; /** Makes the registry's `site` script also write this file, which no change plans. */ siteWritesFile?: string } = {}): RegistrySource {
   mkdirSync(root, { recursive: true });
   const bare = join(root, "registry.git");
   const seed = join(root, "seed");
@@ -198,7 +200,7 @@ export function makeRegistrySource(root: string, o: { codeowners?: string; valid
     "package-lock.json": PACKAGE_LOCK,
     "scripts/walk.mjs": WALK,
     "scripts/validate.mjs": validateScript(o.validateTouchesGitConfig),
-    "scripts/site.mjs": SITE_SCRIPT,
+    "scripts/site.mjs": siteScript(undefined),
     ".github/CODEOWNERS": o.codeowners ?? "* @tester\n",
     "registry/_umbrellas.yml": UMBRELLAS,
     "registry/acme/payments.yml": PAYMENTS,
@@ -206,6 +208,10 @@ export function makeRegistrySource(root: string, o: { codeowners?: string; valid
   });
   execFileSync(process.execPath, ["scripts/site.mjs"], { cwd: seed });
   commit("Initial registry");
+  if (o.siteWritesFile) {
+    write({ "scripts/site.mjs": siteScript(o.siteWritesFile) });
+    commit("Make the site script leave a file behind");
+  }
 
   const fakeNpm = join(root, "fake-npm.mjs");
   writeFileSync(fakeNpm, FAKE_NPM);

@@ -175,6 +175,26 @@ describe("prepareChange and openChange against a registry", () => {
     expect(requests.some((request) => request.method === "POST")).toBe(false);
   });
 
+  it("fails at commit, pushing nothing, when a script leaves a file the change didn't plan", async () => {
+    source = makeRegistrySource(join(temp, "messy"), { siteWritesFile: "notes.txt" });
+    const result = await prepareChange(addWidget, env());
+    expect(result).toEqual({ ok: false, step: "commit", text: "notes.txt changed but isn't part of this change; nothing was committed" });
+    expect(sh("-C", files.source, "rev-list", "--count", "origin/main..HEAD").trim()).toBe("0");
+    expect(source.branches()).toEqual(["main"]);
+    expect(requests.some((request) => request.method === "POST")).toBe(false);
+    expect(existsSync(files.sourceLock)).toBe(false);
+  });
+
+  it("removes a repo from every file that mentions it and commits exactly those files and the site", async () => {
+    const ready = await prepared({ kind: "remove-repo", name: "pay-api" });
+    expect(ready.files).toEqual(["registry/acme/payments.yml", "registry/acme/storefront.yml", "site/index.html"]);
+    const storefront = readFileSync(join(files.source, "registry", "acme", "storefront.yml"), "utf8");
+    expect(storefront).not.toContain("pay-api");
+    expect(storefront).toContain("- web");
+    expect(readFileSync(join(files.source, "registry", "acme", "payments.yml"), "utf8")).not.toContain("pay-api");
+    ready.release();
+  });
+
   it("fails at edit, before any script runs, when the change can't be made", async () => {
     const result = await prepareChange({ kind: "remove-repo", name: "no-such-repo" }, env());
     expect(result).toMatchObject({ ok: false, step: "edit" });

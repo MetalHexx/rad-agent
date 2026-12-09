@@ -1,5 +1,8 @@
 import { sanitizeRegistryText } from "./text.js";
 
+/** Where GitHub looks for CODEOWNERS, in its order. */
+export const CODEOWNERS_PATHS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
+
 /** One CODEOWNERS line: a path pattern and the owners it names (possibly none). */
 export interface Rule {
   pattern: string;

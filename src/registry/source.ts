@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SourceTree } from "./change.js";
+import { CODEOWNERS_PATHS } from "./codeowners.js";
 import { remoteIdentity } from "./identity.js";
 import { findGitLocation } from "./location.js";
 import { validGithub } from "./model.js";
@@ -52,7 +53,6 @@ const LOCK_STALE_MS = 30 * 60 * 1000;
 const OUTPUT_LINES = 40;
 const OUTPUT_LINE_CHARS = 300;
 const STDERR_CHARS = 160;
-const CODEOWNERS_PATHS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 const TOKEN_VARIABLES = new Set(["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]);
 
 const SOURCE_SIGN_IN = /Permission denied|Host key verification failed|Authentication failed|could not read Username/i;
@@ -82,7 +82,7 @@ function gitProblem(step: SourceProblem["step"], result: RunResult): SourceProbl
 type Git = (args: string[], timeoutMs: number) => Promise<RunResult>;
 
 /** Runs git from a neutral folder with prompts off; the prompt-off environment is worked out once per runner. */
-function gitRunner(o: SourceEnv): Git {
+export function gitRunner(o: SourceEnv): Git {
   const run = o.run ?? runCommand;
   let env: Promise<NodeJS.ProcessEnv> | undefined;
   return async (args, timeoutMs) => run("git", args, { cwd: neutralCwd(), env: await (env ??= promptlessGitEnv(o.env, run)), timeoutMs });
@@ -535,23 +535,30 @@ export function readCodeowners(dir: string): string | undefined {
 
 /**
  * Commits the clone's changes on a new `branch` with the person's own git identity, and lists the files it touched
- * (posix paths). Git hooks run as they would for the person: no `--no-verify`. An empty change is a problem.
+ * (posix paths). Only the `planned` paths and files under `site/` may be committed: anything else the registry's
+ * scripts or the clone left behind, or a planned path git doesn't see changed, is refused before the commit. Git hooks
+ * run as they would for the person: no `--no-verify`. An empty change is a problem.
  */
 export async function commitChange(
   o: SourceEnv,
   dir: string,
   branch: string,
   message: { title: string; body: string },
+  planned: string[],
 ): Promise<{ ok: true; files: string[] } | SourceProblem> {
   const git = inClone(gitRunner(o), dir);
   const checkout = await git(["checkout", "-b", branch], GIT_TIMEOUT_MS);
   if (checkout.code !== 0) return gitProblem("commit", checkout);
   const added = await git(["add", "-A"], GIT_TIMEOUT_MS);
   if (added.code !== 0) return gitProblem("commit", added);
-  const staged = await git(["diff", "--cached", "--name-only", "-z"], GIT_TIMEOUT_MS);
+  const staged = await git(["diff", "--cached", "--name-only", "--no-renames", "-z"], GIT_TIMEOUT_MS);
   if (staged.code !== 0) return gitProblem("commit", staged);
   const files = staged.stdout.split("\0").filter((file) => file !== "");
   if (files.length === 0) return problem("commit", "that change makes no difference to the registry");
+  const stray = files.find((file) => !planned.includes(file) && !file.startsWith("site/"));
+  if (stray !== undefined) return problem("commit", `${sanitizeRegistryText(stray, 200)} changed but isn't part of this change; nothing was committed`);
+  const missing = planned.find((path) => !files.includes(path));
+  if (missing !== undefined) return problem("commit", `${sanitizeRegistryText(missing, 200)} didn't change as planned; nothing was committed`);
   const committed = await git(["commit", "-m", message.title, "-m", message.body], GIT_TIMEOUT_MS);
   if (committed.code !== 0) return gitProblem("commit", committed);
   return { ok: true, files };

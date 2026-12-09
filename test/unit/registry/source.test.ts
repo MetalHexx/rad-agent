@@ -470,12 +470,11 @@ describe("the clone", () => {
       writeFileSync(join(files.source, "registry", "acme", "new.yml"), "repos: {}\n");
       mkdirSync(join(files.source, "site", "sub dir"), { recursive: true });
       writeFileSync(join(files.source, "site", "sub dir", "page.html"), "x");
-      writeFileSync(join(files.source, "node_modules-ignored.txt"), "x");
       mkdirSync(join(files.source, "node_modules"));
       writeFileSync(join(files.source, "node_modules", "dep.js"), "x");
-      expect(await commitChange(o, files.source, "rad-agent/try-it", { title: "Add a thing", body: "line one\n\nline two" })).toEqual({
+      expect(await commitChange(o, files.source, "rad-agent/try-it", { title: "Add a thing", body: "line one\n\nline two" }, ["registry/acme/new.yml"])).toEqual({
         ok: true,
-        files: ["node_modules-ignored.txt", "registry/acme/new.yml", "site/sub dir/page.html"],
+        files: ["registry/acme/new.yml", "site/sub dir/page.html"],
       });
       const log = spawnSync("git", ["-C", files.source, "log", "-1", "--format=%an <%ae>|%s|%b"], { env: source.env, encoding: "utf8" }).stdout;
       expect(log).toBe("Tester <tester@example.com>|Add a thing|line one\n\nline two\n\n");
@@ -483,18 +482,45 @@ describe("the clone", () => {
       expect(commit.args).not.toContain("--no-verify");
     });
 
+    it("refuses to commit a file that isn't planned or under site, or a planned file that didn't change", async () => {
+      writeFileSync(join(files.source, "registry", "acme", "new.yml"), "repos: {}\n");
+      writeFileSync(join(files.source, "stray.log"), "x");
+      expect(await commitChange(o, files.source, "rad-agent/stray", { title: "t", body: "b" }, ["registry/acme/new.yml"])).toEqual({
+        ok: false,
+        step: "commit",
+        text: "stray.log changed but isn't part of this change; nothing was committed",
+      });
+      rmSync(join(files.source, "stray.log"));
+      expect(await commitChange(o, files.source, "rad-agent/missing", { title: "t", body: "b" }, ["registry/acme/new.yml", "registry/acme/other.yml"])).toEqual({
+        ok: false,
+        step: "commit",
+        text: "registry/acme/other.yml didn't change as planned; nothing was committed",
+      });
+      expect(spawnSync("git", ["-C", files.source, "rev-list", "--count", "origin/main..HEAD"], { env: source.env, encoding: "utf8" }).stdout.trim()).toBe("0");
+    });
+
+    it("lists both names of a renamed site file", async () => {
+      const index = join(files.source, "site", "index.html");
+      writeFileSync(join(files.source, "site", "home.html"), readFileSync(index));
+      rmSync(index);
+      expect(await commitChange(o, files.source, "rad-agent/renamed", { title: "t", body: "b" }, [])).toEqual({
+        ok: true,
+        files: ["site/home.html", "site/index.html"],
+      });
+    });
+
     it("says an empty change makes no difference, and reports a failing git in plain words", async () => {
-      expect(await commitChange(o, files.source, "rad-agent/nothing", { title: "t", body: "b" })).toEqual({
+      expect(await commitChange(o, files.source, "rad-agent/nothing", { title: "t", body: "b" }, [])).toEqual({
         ok: false,
         step: "commit",
         text: "that change makes no difference to the registry",
       });
-      expect(await commitChange(o, files.source, "rad-agent/nothing", { title: "t", body: "b" })).toMatchObject({ ok: false, step: "commit" });
+      expect(await commitChange(o, files.source, "rad-agent/nothing", { title: "t", body: "b" }, [])).toMatchObject({ ok: false, step: "commit" });
     });
 
     it("pushes the branch to the registry and sets its upstream", async () => {
       writeFileSync(join(files.source, "registry", "acme", "new.yml"), "repos: {}\n");
-      await commitChange(o, files.source, "rad-agent/pushed", { title: "t", body: "b" });
+      await commitChange(o, files.source, "rad-agent/pushed", { title: "t", body: "b" }, ["registry/acme/new.yml"]);
       expect(await pushBranch(o, files.source, "rad-agent/pushed")).toEqual({ ok: true });
       expect(source.branches().sort()).toEqual(["main", "rad-agent/pushed"]);
       expect(source.readAt("rad-agent/pushed", "registry/acme/new.yml")).toBe("repos: {}\n");
