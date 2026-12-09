@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeImpact } from "../../../src/registry/impact.js";
+import { EMPTY_PERSONAL, addDomain, addRepo, mergePersonal, type PersonalOp } from "../../../src/registry/personal.js";
 import { indexRegistry } from "../../../src/registry/tree.js";
 import { impactRegistry, sandboxRegistry, smallRegistries, toRegistry, type RegistryDocument } from "../../support/registry-fixtures.js";
 
@@ -93,5 +94,36 @@ describe("computeImpact", () => {
     expect(names(small.declared)).toEqual(["storefront"]);
     expect(small.otherGroups).toEqual([]);
     expect(small.sameDomain).toEqual(["ledger"]);
+  });
+});
+
+describe("computeImpact with personal entries", () => {
+  const entries = (op: PersonalOp) => {
+    if (!op.ok) throw new Error(op.problem);
+    return op.entries;
+  };
+
+  it("gives a personal repo a same-domain tier, and lists it for its shared siblings", () => {
+    const added = entries(
+      addRepo(EMPTY_PERSONAL, {
+        name: "mine",
+        github: "Me/mine",
+        remote: "https://github.com/Me/mine",
+        defaultBranch: "main",
+        description: "Mine",
+        domain: "payments",
+      }),
+    );
+    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), added).registry);
+    const tiers = computeImpact(merged, "mine")!;
+    expect(tiers.owner?.name).toBe("payments");
+    expect(tiers.sameDomain).toEqual(["ledger", "pay-api"]);
+    expect(computeImpact(merged, "ledger")!.sameDomain).toEqual(["mine", "pay-api"]);
+  });
+
+  it("lists a personal domain among the other groups under the root", () => {
+    const added = entries(addDomain(EMPTY_PERSONAL, { name: "mine", umbrella: "acme", description: "Mine" }));
+    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), added).registry);
+    expect(names(computeImpact(merged, "pay-api")!.otherGroups)).toContain("mine");
   });
 });

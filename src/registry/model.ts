@@ -4,12 +4,19 @@ export const SUPPORTED_SCHEMA_VERSION = 1;
 
 export type Lifecycle = "active" | "sandbox" | "deprecated";
 
+/** Set on an entry that came from `registry.personal.json`; `pending` carries the pull request it is waiting on. */
+export interface PersonalMark {
+  pending?: { number: number; url: string };
+}
+
 export interface RepoEntry {
   name: string;
   github: string;
   remote: string;
   defaultBranch: string;
   description: string;
+  /** Set only by `mergePersonal`; `parseRegistry` never sets it. */
+  personal?: PersonalMark;
 }
 
 export interface GroupEntry {
@@ -21,6 +28,8 @@ export interface GroupEntry {
   description: string;
   lifecycle: Lifecycle;
   ownerTeam?: string;
+  /** Set only by `mergePersonal`; `parseRegistry` never sets it. */
+  personal?: PersonalMark;
 }
 
 export interface RegistryMeta {
@@ -41,12 +50,12 @@ export type ParseResult =
 
 const SOURCE_SHA = /^[0-9a-f]{40}$/;
 const GENERATED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
-const GITHUB = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/([A-Za-z0-9._-]{1,100})$/;
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+export const GITHUB = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/([A-Za-z0-9._-]{1,100})$/;
 export const REMOTE = /^(?:https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+|git@github\.com:[A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/i;
-const OWNER_TEAM = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/[a-z0-9](?:[a-z0-9_:-]*[a-z0-9])?$/;
+export const OWNER_TEAM = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/[a-z0-9](?:[a-z0-9_:-]*[a-z0-9])?$/;
 // Git ref names cannot hold whitespace or control characters. Nothing else is refused: the branch is sanitized where it is printed.
-const BRANCH = /^[^\u0000- \u007f]{0,255}$/;
+export const BRANCH = /^[^\u0000- \u007f]{0,255}$/;
 const MAX_KEY_IN_DETAIL = 40;
 
 class Invalid extends Error {}
@@ -95,13 +104,16 @@ function parseMeta(meta: unknown): RegistryMeta {
   return { schemaVersion: version, sourceSha, generatedAt };
 }
 
+/** Whether a `github` value's repo name is one GitHub allows: not `.` or `..`, and not ending in `.git`. */
+export function validGithub(text: string): boolean {
+  const repoName = GITHUB.exec(text)?.[1];
+  return repoName !== undefined && repoName !== "." && repoName !== ".." && !/\.git$/i.test(repoName);
+}
+
 function parseRepo(name: string, value: unknown): RepoEntry {
   const path = `repos.${printableKey(name)}`;
   if (!isObject(value)) fail(path, "must be an object");
-  const github = formatField(value, "github", path, GITHUB, (text) => {
-    const repoName = GITHUB.exec(text)?.[1];
-    return repoName !== undefined && repoName !== "." && repoName !== ".." && !/\.git$/i.test(repoName);
-  });
+  const github = formatField(value, "github", path, GITHUB, validGithub);
   const remote = formatField(value, "remote", path, REMOTE);
   return {
     name,

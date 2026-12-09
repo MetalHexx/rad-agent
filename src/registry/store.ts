@@ -10,6 +10,8 @@ export interface RegistryFiles {
   sync: string;
   /** The person's own bindings. */
   local: string;
+  /** The person's own repo and domain entries, not yet in the shared registry. */
+  personal: string;
 }
 
 export function registryFiles(dir: string): RegistryFiles {
@@ -18,6 +20,7 @@ export function registryFiles(dir: string): RegistryFiles {
     registry: join(dir, "registry.json"),
     sync: join(dir, "registry.sync.json"),
     local: join(dir, "registry.local.json"),
+    personal: join(dir, "registry.personal.json"),
   };
 }
 

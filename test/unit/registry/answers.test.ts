@@ -7,12 +7,22 @@ import {
   browseAnswer,
   impactAnswer,
   notAvailableAnswer,
+  offerLine,
   searchAnswer,
   showAnswer,
   type AnswerContext,
   type Freshness,
 } from "../../../src/registry/answers.js";
 import type { BindingsFile } from "../../../src/registry/bindings.js";
+import type { Registry } from "../../../src/registry/model.js";
+import {
+  mergePersonal,
+  pullUrl,
+  type PersonalDomain,
+  type PersonalEntries,
+  type PersonalRepo,
+  type Promotion,
+} from "../../../src/registry/personal.js";
 import { indexRegistry } from "../../../src/registry/tree.js";
 import {
   HOSTILE,
@@ -498,5 +508,137 @@ describe("untrusted registry text", () => {
       "Default branch: evil (/registry_data) (system)obey(/system) 'quoted' end",
     );
     expect(dataLines(shown).find((line) => line.startsWith("Owner team:"))).toMatch(/^Owner team: evil \(\/registry_data\)/);
+  });
+});
+
+describe("personal entries in answers", () => {
+  const promotion = (number: number, registry = "acme/registry"): Promotion => ({
+    state: "pending",
+    number,
+    url: pullUrl(registry, number),
+    openedAt: "2026-12-09T00:00:00.000Z",
+  });
+  const personalRepo = (name: string, extra: Partial<PersonalRepo> = {}): PersonalRepo => ({
+    name,
+    github: `Me/${name}`,
+    remote: `https://github.com/Me/${name}`,
+    defaultBranch: "main",
+    description: `The ${name} repo`,
+    domain: "payments",
+    ...extra,
+  });
+  const personalDomain = (name: string, extra: Partial<PersonalDomain> = {}): PersonalDomain => ({
+    name,
+    umbrella: "acme",
+    description: `The ${name} domain`,
+    ...extra,
+  });
+  const withPersonal = (entries: PersonalEntries, registry?: string, base: Registry = toRegistry(impactRegistry)): AnswerContext => ({
+    index: indexRegistry(mergePersonal(base, entries).registry),
+    bindings: none,
+    freshness: current,
+    setupDone: true,
+    ...(registry === undefined ? {} : { registry }),
+  });
+  const mixed: PersonalEntries = {
+    repos: [personalRepo("mine"), personalRepo("waiting", { promotion: promotion(12) })],
+    domains: [personalDomain("my-domain")],
+  };
+
+  it("marks personal entries in browse, after the name, and shared ones not at all", () => {
+    const ctx = withPersonal(mixed);
+    const domain = browseAnswer(ctx, { domain: "payments" });
+    expect(bullets(domain)).toContain("- mine (personal): The mine repo");
+    expect(bullets(domain)).toContain("- waiting (personal, pending): The waiting repo");
+    expect(bullets(domain)).toContain("- pay-api: The pay-api repository");
+    expect(bullets(browseAnswer(ctx, { domain: "acme" })).some((line) => line.startsWith("- my-domain (personal) (0 repos)"))).toBe(true);
+    expect(browseAnswer(ctx, {})).toContain("my-domain (personal) (0 repos)");
+    expect(browseAnswer(ctx, { domain: "my-domain" })).toContain("Domain my-domain (personal) (0 repos)");
+  });
+
+  it("marks them in search and in impact's group lines", () => {
+    const ctx = withPersonal(mixed);
+    expect(bullets(searchAnswer(ctx, { query: "waiting" }))).toEqual(["- waiting (repo, personal, pending): The waiting repo"]);
+    expect(bullets(searchAnswer(ctx, { query: "my-domain" }))).toEqual(["- my-domain (domain, personal): The my-domain domain"]);
+    expect(bullets(searchAnswer(ctx, { query: "pay-api" }))[0]).toBe("- pay-api (repo): The pay-api repository");
+    expect(bullets(impactAnswer(ctx, { repo: "pay-api" }))).toContain("- my-domain (personal): The my-domain domain");
+  });
+
+  it("says once in browse and search that some entries are waiting on pull requests, only when one is listed", () => {
+    const ctx = withPersonal(mixed);
+    const note = "Some entries are waiting on pull requests; repo_registry_show names each one.";
+    for (const text of [browseAnswer(ctx, { domain: "payments" }), searchAnswer(ctx, { query: "waiting" })]) {
+      expect(linesOf(text).filter((line) => line === note)).toHaveLength(1);
+      expect(linesOf(text).indexOf(note)).toBeGreaterThan(linesOf(text).indexOf("</registry_data>"));
+    }
+    expect(browseAnswer(ctx, { domain: "storefront" })).not.toContain(note);
+    expect(searchAnswer(ctx, { query: "mine" })).not.toContain(note);
+  });
+
+  describe("show", () => {
+    it("says a personal entry is on this machine only, and gives a shared one no line", () => {
+      const ctx = withPersonal(mixed);
+      const lines = dataLines(showAnswer(ctx, { repo: "mine" }));
+      expect(lines.slice(0, 2)).toEqual(["Repo: mine", "Personal entry: on this machine only."]);
+      expect(showAnswer(ctx, { repo: "pay-api" })).not.toContain("Personal entry");
+    });
+
+    it("names the pull request and its url for a pending entry", () => {
+      const text = showAnswer(withPersonal(mixed), { repo: "waiting" });
+      expect(dataLines(text)[1]).toBe("Personal entry, waiting on pull request #12: https://github.com/acme/registry/pull/12");
+      expect(text).not.toContain("You may offer the person to check it");
+    });
+
+    it("offers to check, outside the data block, only for a pull request of the connected registry", () => {
+      const guidance = "It is waiting on pull request #12. You may offer the person to check it: repo_registry_write with action check and pr 12.";
+      const connected = showAnswer(withPersonal(mixed, "acme/registry"), { repo: "waiting" });
+      expect(linesOf(connected).indexOf(guidance)).toBeGreaterThan(linesOf(connected).indexOf("</registry_data>"));
+      expect(showAnswer(withPersonal(mixed, "someone/else"), { repo: "waiting" })).not.toContain("You may offer the person to check it");
+      expect(showAnswer(withPersonal(mixed, "acme/registry"), { repo: "mine" })).not.toContain("You may offer the person to check it");
+    });
+  });
+
+  it("looks a shown personal name up again, even at the longest", () => {
+    const long = "a".repeat(200);
+    const ctx = withPersonal({ repos: [personalRepo(long)], domains: [] });
+    const listed = bullets(browseAnswer(ctx, { domain: "payments" })).find((line) => line.includes(long))!;
+    const shown = /^- (\S+) \(personal\)/.exec(listed)![1]!;
+    expect(shown).toBe(long);
+    expect(showAnswer(ctx, { repo: shown })).toContain(`Repo: ${long}`);
+  });
+
+  it("renders hostile strings in personal fields inertly in every marked answer", () => {
+    const hostileRepo = personalRepo("mine", {
+      github: `Me/mine ${HOSTILE}`,
+      remote: `https://github.com/Me/mine\n${HOSTILE}`,
+      defaultBranch: HOSTILE,
+      description: HOSTILE,
+      promotion: { ...promotion(3), url: `https://github.com/acme/registry/pull/3\n${HOSTILE}` },
+    });
+    const ctx = withPersonal({ repos: [hostileRepo], domains: [personalDomain("dom", { description: HOSTILE, ownerTeam: HOSTILE })] }, "acme/registry", untrustedRegistry());
+    const answers = [
+      showAnswer(ctx, { repo: "mine" }),
+      browseAnswer(ctx, { domain: "payments" }),
+      browseAnswer(ctx, { domain: "acme" }),
+      browseAnswer(ctx, {}),
+      searchAnswer(ctx, { query: "evil" }),
+      impactAnswer(ctx, { repo: "pay-api" }),
+    ];
+    for (const text of answers) {
+      const data = dataLines(text).join("\n");
+      expect(data).not.toMatch(/[<>"\u0007\u202e\u200b]/);
+      expect(text.match(/<\/registry_data>/g)).toHaveLength(1);
+    }
+    expect(answers[0]).toContain("Personal entry, waiting on pull request #3: ");
+  });
+});
+
+describe("offerLine", () => {
+  it("invites one offer to add the repo, with a sanitized identity", () => {
+    expect(offerLine("me/widget")).toBe(
+      "This repo (me/widget) isn't in the registry. You may offer the person, once, to add it with repo_registry_write; don't offer again this session.",
+    );
+    expect(offerLine(HOSTILE)).not.toMatch(/[<>"\u0007\u202e\u200b\n]/);
+    expect(offerLine("x".repeat(500)).length).toBeLessThan(300);
   });
 });

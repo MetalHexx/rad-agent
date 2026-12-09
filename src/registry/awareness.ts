@@ -38,16 +38,17 @@ function listed(names: string[], limit: number, more: (hidden: number) => string
 function registeredLines(index: RegistryIndex, standing: Extract<Standing, { kind: "registered" }>, siblingLimit: number): string[] {
   const tiers = computeImpact(index, standing.repo);
   const repo = name(tiers?.repo.name ?? standing.repo);
+  const personal = tiers?.repo.personal === undefined ? "" : " (a personal entry)";
   const owner = tiers?.owner;
   const lines: string[] = [];
   if (tiers && owner) {
     const root = index.rootOf(owner.name);
     const stats = index.umbrellaStats(root.name);
     lines.push(
-      `You're in ${repo}, one of ${count(tiers.sameDomain.length + 1, "repo")} in the ${name(owner.name)} domain, under the ${name(root.name)} umbrella (${count(stats.domains, "domain")}, ${count(stats.repos, "repo")}).`,
+      `You're in ${repo}${personal}, one of ${count(tiers.sameDomain.length + 1, "repo")} in the ${name(owner.name)} domain, under the ${name(root.name)} umbrella (${count(stats.domains, "domain")}, ${count(stats.repos, "repo")}).`,
     );
   } else {
-    lines.push(`You're in ${repo}. The registry lists it but no domain owns it.`);
+    lines.push(`You're in ${repo}${personal}. The registry lists it but no domain owns it.`);
   }
 
   if (standing.location.worktree) {

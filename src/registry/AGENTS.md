@@ -15,7 +15,10 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown.
 - `answers.ts`: the four bounded answers (`browseAnswer`, `showAnswer`, `impactAnswer`, `searchAnswer`) and `notAvailableAnswer`.
 - `settings.ts`: `REPO_REGISTRY`, `repoRegistrySettingsSpec`, `loadRepoRegistrySettings`.
-- `store.ts`: the files in `<state>/builtin/repo-registry/` (`registry.json`, `registry.sync.json`, `registry.local.json`) and their atomic reads and writes.
+- `store.ts`: the files in `<state>/builtin/repo-registry/` (`registry.json`, `registry.sync.json`, `registry.local.json`, `registry.personal.json`) and their atomic reads and writes.
+- `personal.ts`: `registry.personal.json` (`readPersonal`, `writePersonal`), the pure personal edit operations, and `mergePersonal`, which puts personal entries into the registry every read uses, marked `personal`.
+- `checks.ts`: Rad Agent's write rules and fix-it wording (`checkRepo`, `checkRepoEdit`, `checkDomain`, `checkDescription`, `slugFor`, `problemsAnswer`).
+- `draft.ts`: `draftFromFolder`, a repo's `github`, `remote`, `default_branch` and slug from git files alone.
 - `run.ts`: `RunCommand` and `runCommand`, the only way this folder spawns a process; `neutralCwd`.
 - `credentials.ts`: `borrowGitHubToken`. `github.ts`: `fetchPublishedCommit`, `fetchRegistryText`, `RegistryFetchError`.
 - `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `refreshProblemWords`.
@@ -29,6 +32,9 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Recognition reads files and never spawns git, so no repo hook runs. No function in `location.ts` or `bindings.ts` throws on an unreadable file.
 - The join key is the registry's `github` identity, compared ignoring case.
 - A stale binding is reported, never removed.
+- Personal entries only add. Shared wins every collision (name, group name, or `github`, ignoring case): the personal entry is left out and reported in `clashes`. A pending entry whose shared copy now has it is `settled` instead, and `settlePromotions` removes it. `mergePersonal` never mutates the parsed registry (a shared domain that gains personal repos is a copy), and `indexRegistry` is unchanged, so every read sees personal entries.
+- The 500-character description limit is a write rule in `checks.ts`; reads never reject length and the read caps are unchanged. New names Rad Agent writes follow the registry's slug rule (`SLUG`). `checkRepoEdit` checks only the fields being changed.
+- A promotion belongs to the connected registry only when its `url` equals `pullUrl(registry, number)`; one from another registry is never checked, kept or dropped through this one, only counted.
 - `registry.local.json` exists only after the first bind, so a missing file means repo setup never happened and an existing one (even empty) means it did. The answers (`setupDone`) and the command's status both read it that way; anything that creates the file earlier must change them too.
 - Everything the agent reads is text we render, and none of it is trusted. Every registry string goes through `sanitizeRegistryText` or `quoteRegistryText`: names, `github`, `remote`, `owner_team`, `default_branch`, `kind`, `lifecycle` and descriptions, even where `parseRegistry` already checked the format. Registry content goes inside `dataBlock` (answers); the awareness section quotes descriptions and shows only sanitized names bare. Our own guidance stays outside.
 - Identifiers are capped at their validated maximum (names 200, `github` 140, `remote` and `owner_team` 300) and never lower, so a shown name can always be looked up again; free strings are capped at 100 and descriptions at 160 in lists and the awareness section, 1,000 in `show`.

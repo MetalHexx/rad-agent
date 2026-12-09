@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BindingsFile } from "../../../src/registry/bindings.js";
 import { findStanding } from "../../../src/registry/recognize.js";
+import { EMPTY_PERSONAL, addRepo, mergePersonal } from "../../../src/registry/personal.js";
 import { indexRegistry } from "../../../src/registry/tree.js";
 import { makeGitRepo, makeSubmodule, makeWorktree, smallRegistries, toRegistry } from "../../support/registry-fixtures.js";
 
@@ -93,5 +94,23 @@ describe("findStanding", () => {
     expect(findStanding(index, folder, none)).toEqual({ kind: "elsewhere" });
     expect(findStanding(index, folder, { bindings: bind("pay-api", folder) })).toEqual({ kind: "elsewhere" });
     expect(findStanding(index, folder, { bindings: bind("pay-api", join(temp, "empty-sibling")) })).toEqual({ kind: "elsewhere" });
+  });
+});
+
+describe("findStanding with personal entries", () => {
+  it("recognizes a folder whose origin is a personal repo as registered", () => {
+    const added = addRepo(EMPTY_PERSONAL, {
+      name: "mine",
+      github: "Me/mine",
+      remote: "https://github.com/Me/mine",
+      defaultBranch: "main",
+      description: "Mine",
+      domain: "payments",
+    });
+    if (!added.ok) throw new Error(added.problem);
+    const merged = indexRegistry(mergePersonal(toRegistry(smallRegistries.uses), added.entries).registry);
+    const folder = makeGitRepo(join(temp, "mine"), { origin: "git@github.com:me/MINE.git" });
+    expect(findStanding(merged, folder, none)).toMatchObject({ kind: "registered", repo: "mine" });
+    expect(findStanding(index, folder, none).kind).toBe("unregistered");
   });
 });
