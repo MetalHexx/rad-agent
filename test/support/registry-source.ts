@@ -8,7 +8,7 @@ export interface RegistrySource {
   /** The bare repo the clone's `https://github.com/example/registry.git` is rewritten to. */
   bare: string;
   registry: "example/registry";
-  /** The environment to run Rad Agent's git in: a private global config, no system config, and a token. */
+  /** The environment to run Rad Agent's git in: a private global config, no system config, and one token (`GH_TOKEN`); no other GitHub token is inherited, so a CI runner's `GITHUB_TOKEN` cannot stand in for it. */
   env: NodeJS.ProcessEnv;
   /** A fake npm-cli: `ci` makes `node_modules`, `run <name>` runs the `node <file>` command from `package.json`. */
   npm: NpmCommand;
@@ -160,7 +160,8 @@ export function makeRegistrySource(root: string, o: { codeowners?: string; valid
   const config = join(root, "gitconfig");
 
   const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) if (!name.toUpperCase().startsWith("GIT_")) env[name] = value;
+  const ambientToken = (name: string): boolean => /^(GH|GITHUB)(_ENTERPRISE)?_TOKEN$/.test(name.toUpperCase());
+  for (const [name, value] of Object.entries(process.env)) if (!name.toUpperCase().startsWith("GIT_") && !ambientToken(name)) env[name] = value;
   Object.assign(env, { GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1", GH_TOKEN: "test-token" });
 
   writeFileSync(
