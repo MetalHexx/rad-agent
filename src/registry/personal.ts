@@ -39,7 +39,7 @@ export interface PersonalEntries {
 
 export const EMPTY_PERSONAL: PersonalEntries = { repos: Object.freeze([]) as unknown as PersonalRepo[], domains: Object.freeze([]) as unknown as PersonalDomain[] };
 
-export type PersonalRead = { ok: true; entries: PersonalEntries; exists: boolean } | { ok: false; problem: string };
+export type PersonalRead = { ok: true; entries: PersonalEntries } | { ok: false; problem: string };
 export type PersonalOp = { ok: true; entries: PersonalEntries } | { ok: false; problem: string };
 
 export const pullUrl = (registry: string, number: number): string => `https://github.com/${registry}/pull/${number}`;
@@ -128,7 +128,7 @@ function parseDomain(name: string, value: Json, path: string): PersonalDomain {
 }
 
 /**
- * The personal file. A missing file is an empty one (`exists: false`). An unreadable, damaged or newer file comes
+ * The personal file. A missing file is an empty one. An unreadable, damaged or newer file comes
  * back as a problem that names the failing path and never a value. A description's length is not checked: reads
  * never reject length. Never throws.
  */
@@ -137,7 +137,7 @@ export function readPersonal(file: string): PersonalRead {
   try {
     raw = readFileSync(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ok: true, entries: EMPTY_PERSONAL, exists: false };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ok: true, entries: EMPTY_PERSONAL };
     return { ok: false, problem: `cannot read ${file}` };
   }
   let document: unknown;
@@ -155,7 +155,7 @@ export function readPersonal(file: string): PersonalRead {
     if (version !== SUPPORTED_VERSION) fail(`${file} version`, "must be 1");
     const repos = parseTable(document.repos ?? {}, "repos", parseRepo);
     const domains = parseTable(document.repo_groups ?? {}, "repo_groups", parseDomain);
-    return { ok: true, entries: { repos, domains }, exists: true };
+    return { ok: true, entries: { repos, domains } };
   } catch (error) {
     if (error instanceof Invalid) return { ok: false, problem: `${file}: ${error.message}` };
     throw error;

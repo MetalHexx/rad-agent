@@ -61,8 +61,8 @@ const withRepos = (...names: string[]): PersonalEntries => names.reduce((entries
 describe("the personal file", () => {
   const file = () => join(temp, "registry.personal.json");
 
-  it("reads a missing file as empty, and says it does not exist", () => {
-    expect(readPersonal(file())).toEqual({ ok: true, entries: { repos: [], domains: [] }, exists: false });
+  it("reads a missing file as empty", () => {
+    expect(readPersonal(file())).toEqual({ ok: true, entries: { repos: [], domains: [] } });
   });
 
   it("round-trips entries, sorted by name, using the registry's field names", () => {
@@ -79,7 +79,7 @@ describe("the personal file", () => {
     expect(raw.repo_groups.mine).toMatchObject({ kind: "domain", umbrella: "acme", owner_team: "acme/team" });
 
     const read = readPersonal(file());
-    expect(read).toEqual({ ok: true, exists: true, entries });
+    expect(read).toEqual({ ok: true, entries });
     expect(read.ok && read.entries.repos.map((repo) => repo.name)).toEqual(["alpha", "zeta"]);
     expect(readdirSync(temp)).toEqual(["registry.personal.json"]);
   });
