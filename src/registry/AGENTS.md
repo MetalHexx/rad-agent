@@ -76,4 +76,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 
 ## Tests
 
-`test/unit/registry/*.test.ts`, on temp folders built by `test/support/registry-fixtures.ts`; no git needed, except `source.test.ts` and `propose.test.ts`, which run real git against the fixture registry in `test/support/registry-source.ts` (a bare repo with a fake npm) and fail loudly without it. Inject `RunCommand` and `fetch`: no test touches the network or runs real `gh`/`git` credential commands (`run.test.ts` spawns `process.execPath`). `untrustedRegistry()` skips `parseRegistry` so a test can feed hostile strings to the renderers; use it for any new rendered field.
+- `test/unit/registry/*.test.ts`, on temp folders built by `test/support/registry-fixtures.ts`. No git is needed.
+- `source.test.ts` and `propose.test.ts` are the exception: they run real git against the fixture registry in `test/support/registry-source.ts` (a bare repo with a fake npm) and fail loudly without it.
+- Inject `RunCommand` and `fetch`: no test touches the network or runs real `gh`/`git` credential commands (`run.test.ts` spawns `process.execPath`).
+- `untrustedRegistry()` skips `parseRegistry` so a test can feed hostile strings to the renderers; use it for any new rendered field.

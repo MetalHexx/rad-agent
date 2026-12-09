@@ -23,7 +23,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 - The section is fixed per session: built at `session_start` from one index snapshot, chosen once at the first `before_agent_start` (plain, or with the habits under a `customPrompt`), then never changed. A refresh updates the tools' data, not the section.
 - The index is rebuilt (`rebuildIndex`) from the shared copy plus the personal entries at session start, after every applied refresh and after every personal write (`updatePersonal`, which re-reads the file first). A pending promotion the shared copy now has is settled at session start and after a refresh.
-- `withWriteLock` serializes the personal-file writes of `repo_registry_write`: exactly one caller holds it per piece of work, and nothing called from inside it takes it again. Bind and the command do not take it.
+- `withWriteLock` serializes the personal-file writes of `repo_registry_write`: exactly one caller holds it per piece of work, and nothing called from inside it takes it again. Bind does not take it; the command takes it only around its one `port.check`.
 - Two startup notices come from personal entries, only for a startup with a UI: an error when the personal file cannot be read (its entries are left out), and an info line naming personal entries hidden by a shared name or `github`.
 - The tool set is decided at load from `settings.registry`: connected means six tools, not connected means none, and a registry the command connects later needs a `/reload`. Tool text is fixed: no counts, dates or names from the registry.
 - The refresh is never awaited by a handler and never throws; it checks `PI_OFFLINE` and the session's `epoch` when it lands, and starts only for a `startup` in tui or rpc mode.
@@ -52,4 +52,9 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 ## Tests
 
-`test/unit/extensions/` with `fake-pi.ts` (a fake pi and fake themes; it has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`). `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty. The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only). `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry. That registry is private, so the live test is local only: it is skipped whenever `CI` is set, and otherwise a failed read (including a 404 from the wrong account) fails it. The by-eye checklist is in `docs/maintaining.md`.
+- `test/unit/extensions/` with `fake-pi.ts`: a fake pi and fake themes. It has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`.
+- `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty.
+- The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only).
+- `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry.
+- That registry is private, so the live test is local only: it is skipped whenever `CI` is set, and otherwise a failed read (including a 404 from the wrong account) fails it.
+- The by-eye checklist is in `docs/maintaining.md`.
