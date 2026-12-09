@@ -114,7 +114,7 @@ describe("computeImpact with personal entries", () => {
         domain: "payments",
       }),
     );
-    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), added).registry);
+    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), added, undefined).registry);
     const tiers = computeImpact(merged, "mine")!;
     expect(tiers.owner?.name).toBe("payments");
     expect(tiers.sameDomain).toEqual(["ledger", "pay-api"]);
@@ -123,7 +123,7 @@ describe("computeImpact with personal entries", () => {
 
   it("lists a personal domain among the other groups under the root", () => {
     const added = entries(addDomain(EMPTY_PERSONAL, { name: "mine", umbrella: "acme", description: "Mine" }));
-    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), added).registry);
+    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), added, undefined).registry);
     expect(names(computeImpact(merged, "pay-api")!.otherGroups)).toContain("mine");
   });
 });

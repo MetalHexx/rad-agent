@@ -85,14 +85,15 @@ export function rebuildIndex(session: RegistrySession): Clash[] {
     return [];
   }
   const before = new Set(session.clashes.map(clashKey));
-  let merged = mergePersonal(shared, session.personal);
+  const registry = session.settings.registry;
+  let merged = mergePersonal(shared, session.personal, registry);
   if (merged.settled.length > 0) {
     const fresh = readPersonal(session.files.personal);
     if (fresh.ok) {
       const settled = settlePromotions(fresh.entries, merged.settled);
       if (writePersonal(session.files.personal, settled) === undefined) {
         session.personal = settled;
-        merged = mergePersonal(shared, settled);
+        merged = mergePersonal(shared, settled, registry);
       }
     }
   }

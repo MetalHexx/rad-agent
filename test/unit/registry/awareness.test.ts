@@ -195,7 +195,7 @@ describe("awarenessSection: personal entries", () => {
       domain,
     });
     if (!added.ok) throw new Error(added.problem);
-    return indexRegistry(mergePersonal(toRegistry(impactRegistry), added.entries).registry);
+    return indexRegistry(mergePersonal(toRegistry(impactRegistry), added.entries, undefined).registry);
   };
 
   it("says a personal entry is one, and leaves a shared one as it was", () => {
@@ -215,7 +215,7 @@ describe("awarenessSection: personal entries", () => {
       ...extra,
     });
     const entries = { repos: [repo("mine"), repo("waiting", { promotion: { number: 12, url: "https://github.com/acme/registry/pull/12" } })], domains: [] };
-    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), entries).registry);
+    const merged = indexRegistry(mergePersonal(toRegistry(impactRegistry), entries, undefined).registry);
     const text = awarenessSection(merged, registered("pay-api"), opts);
     expect(text).toContain("Same domain: ledger, mine (personal), waiting (personal, pending).");
     expect(awarenessSection(merged, { kind: "bound-folder", repos: ["pay-api", "mine", "waiting"] }, opts)).toContain(

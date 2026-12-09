@@ -39,7 +39,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Recognition reads files and never spawns git, so no repo hook runs. No function in `location.ts` or `bindings.ts` throws on an unreadable file.
 - The join key is the registry's `github` identity, compared ignoring case.
 - A stale binding is reported, never removed.
-- Personal entries only add. Shared wins every collision (name, group name, or `github`, ignoring case): the personal entry is left out and reported in `clashes`. A pending entry the shared copy now has is `settled` and `settlePromotions` removes it.
+- Personal entries only add. Shared wins every collision (name, group name, or `github`, ignoring case): the personal entry is left out and reported in `clashes`. A pending entry the shared copy now has is `settled` and `settlePromotions` removes it, but only when it waits on the connected registry's pull request; one promoted to another registry, or with none connected, stays a clash and stays in the file.
 - `mergePersonal` never mutates the parsed registry, and `indexRegistry` is unchanged, so every read sees personal entries.
 - The 500-character description limit is a write rule in `checks.ts`; reads never reject length. New names follow the registry's slug rule (`SLUG`), and `checkRepoEdit` checks only the fields being changed.
 - `fragment.ts` handles only the registry's own YAML subset and refuses the rest (anchors, aliases, tags, flow mappings, duplicate keys, mixed line endings and the like) with the file and line, so a person makes that change by hand.

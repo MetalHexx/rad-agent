@@ -409,6 +409,21 @@ describe("personal entries", () => {
     expect(await t.call("repo_registry_show", { repo: "umbrella-0-domain-0-repo-2" })).not.toContain("Personal entry");
   });
 
+  it("keep a pending repo promoted to another registry, hidden from reads, when the refreshed copy has it", async () => {
+    seed({ copy: SMALLER });
+    const promotion = { state: "pending", number: 7, url: "https://github.com/Other/registry/pull/7", opened_at: "2026-12-08T00:00:00Z" };
+    writePersonalFile({
+      "umbrella-0-domain-0-repo-2": personalRepo("x", { github: "Acme/umbrella-0-domain-0-repo-2", promotion }),
+      scratch: personalRepo("scratch"),
+    });
+    const t = setup({ content: BIGGER }, { cwd: root });
+    await t.start();
+    await vi.waitFor(async () => expect(await t.call("repo_registry_search", { query: "repo-2" })).toContain("repo-2"));
+    await idle();
+    expect(personalFileRepos().sort()).toEqual(["scratch", "umbrella-0-domain-0-repo-2"]);
+    expect(await t.call("repo_registry_show", { repo: "umbrella-0-domain-0-repo-2" })).not.toContain("Personal entry");
+  });
+
   it("report a clash once at startup, leave the entry out of reads and keep it in the file", async () => {
     seed({ copy: SMALL });
     writePersonalFile({ web: personalRepo("web"), ledger: personalRepo("ledger"), scratch: personalRepo("scratch") });

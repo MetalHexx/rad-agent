@@ -339,6 +339,10 @@ const without = <T extends { promotion?: Promotion }>(entry: T): T => {
 const belongsTo = (entry: { promotion?: Promotion }, registry: string, number: number): boolean =>
   entry.promotion !== undefined && entry.promotion.url === pullUrl(registry, number);
 
+/** The entry waits on a pull request of the connected registry, whichever number. */
+const promotedHere = (entry: { promotion?: Promotion }, registry: string | undefined): boolean =>
+  registry !== undefined && entry.promotion !== undefined && belongsTo(entry, registry, entry.promotion.number);
+
 /** The pull request was merged: the entries it named stay, as ordinary personal entries again. */
 export function clearPromotion(entries: PersonalEntries, registry: string, number: number): PersonalEntries {
   return {
@@ -370,7 +374,7 @@ export function pendingPulls(
   for (const entry of [...entries.repos, ...entries.domains]) {
     const promotion = entry.promotion;
     if (!promotion) continue;
-    if (promotion.url !== pullUrl(registry, promotion.number)) {
+    if (!promotedHere(entry, registry)) {
       elsewhere += 1;
       continue;
     }
@@ -400,10 +404,12 @@ const markOf = (promotion: Promotion | undefined): PersonalMark =>
 
 /**
  * Folds personal entries into the shared registry, marked as personal. Shared wins every collision: a personal
- * entry that collides is left out and reported in `clashes`, or in `settled` when it was pending and the shared
- * copy now has it. The parsed registry is never mutated: a shared domain that gains members is a copy.
+ * entry that collides is left out and reported in `clashes`, or in `settled` when it was pending on a pull request
+ * of `registry`, the connected one, and the shared copy now has it. A promotion to another registry never settles,
+ * and with no registry nothing does. The parsed registry is never mutated: a shared domain that gains members is
+ * a copy.
  */
-export function mergePersonal(shared: Registry, personal: PersonalEntries): Merged {
+export function mergePersonal(shared: Registry, personal: PersonalEntries, registry: string | undefined): Merged {
   const sharedNames = new Set([...shared.repos.keys(), ...shared.groups.keys()].map(lower));
   const sharedGithubs = new Set([...shared.repos.values()].map((repo) => lower(repo.github)));
   const sharedGroupNames = new Set([...shared.groups.keys()].map(lower));
@@ -417,7 +423,7 @@ export function mergePersonal(shared: Registry, personal: PersonalEntries): Merg
 
   for (const domain of personal.domains) {
     if (sharedNames.has(lower(domain.name))) {
-      const shows = domain.promotion !== undefined && sharedGroupNames.has(lower(domain.name));
+      const shows = promotedHere(domain, registry) && sharedGroupNames.has(lower(domain.name));
       (shows ? settled : clashes).push({ kind: "domain", name: domain.name });
       continue;
     }
@@ -444,7 +450,7 @@ export function mergePersonal(shared: Registry, personal: PersonalEntries): Merg
   for (const repo of personal.repos) {
     const githubClash = sharedGithubs.has(lower(repo.github));
     if (githubClash || sharedNames.has(lower(repo.name)) || keptDomains.has(lower(repo.name))) {
-      (repo.promotion !== undefined && githubClash ? settled : clashes).push({ kind: "repo", name: repo.name });
+      (githubClash && promotedHere(repo, registry) ? settled : clashes).push({ kind: "repo", name: repo.name });
       continue;
     }
     const entry: RepoEntry = {

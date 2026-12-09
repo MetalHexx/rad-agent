@@ -247,7 +247,7 @@ describe("personal operations", () => {
 describe("mergePersonal", () => {
   const shared = toRegistry(impactRegistry);
   const acmeRepo = (name: string, extra: Record<string, string> = {}) => ({ ...draft(name), domain: "payments", ...extra });
-  const merge = (entries: PersonalEntries) => mergePersonal(shared, entries);
+  const merge = (entries: PersonalEntries, registry: string | undefined = "acme/registry") => mergePersonal(shared, entries, registry);
   const index = (entries: PersonalEntries) => indexRegistry(merge(entries).registry);
 
   it("adds a personal repo to a shared domain as a copy, marked personal, and leaves the parsed registry alone", () => {
@@ -341,6 +341,35 @@ describe("mergePersonal", () => {
     const left = settlePromotions(entries, merged.settled);
     expect(left.repos.map((repo) => repo.name)).toEqual(["stays"]);
     expect(left.domains.map((domain) => domain.name)).toEqual(["ledger"]);
+  });
+
+  describe("a promotion that is not the connected registry's", () => {
+    const pending = (registry: string): PersonalEntries => {
+      let entries = ok(addRepo(EMPTY_PERSONAL, acmeRepo("mine", { github: "acme/LEDGER" })));
+      entries = ok(addDomain(entries, { name: "platform", umbrella: "acme", description: "x" }));
+      return ok(markPending(entries, { repos: ["mine"], domains: ["platform"] }, promotion(4, registry)));
+    };
+
+    it("never settles: a repo and a domain promoted to another registry are clashes, and settlePromotions keeps them", () => {
+      const entries = pending("other/registry");
+      const merged = merge(entries);
+      expect(merged.settled).toEqual([]);
+      expect(merged.clashes).toEqual([
+        { kind: "domain", name: "platform" },
+        { kind: "repo", name: "mine" },
+      ]);
+      expect(settlePromotions(entries, merged.settled)).toEqual(entries);
+    });
+
+    it("settles nothing when no registry is connected", () => {
+      const merged = mergePersonal(shared, pending("acme/registry"), undefined);
+      expect(merged.settled).toEqual([]);
+      expect(merged.clashes).toHaveLength(2);
+    });
+
+    it("settles the same entries once the registry it was opened on is the connected one", () => {
+      expect(merge(pending("other/registry"), "other/registry").settled).toHaveLength(2);
+    });
   });
 
   it("does not settle a pending entry whose name collides but whose github does not", () => {

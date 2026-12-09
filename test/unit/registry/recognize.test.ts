@@ -108,7 +108,7 @@ describe("findStanding with personal entries", () => {
       domain: "payments",
     });
     if (!added.ok) throw new Error(added.problem);
-    const merged = indexRegistry(mergePersonal(toRegistry(smallRegistries.uses), added.entries).registry);
+    const merged = indexRegistry(mergePersonal(toRegistry(smallRegistries.uses), added.entries, undefined).registry);
     const folder = makeGitRepo(join(temp, "mine"), { origin: "git@github.com:me/MINE.git" });
     expect(findStanding(merged, folder, none)).toMatchObject({ kind: "registered", repo: "mine" });
     expect(findStanding(index, folder, none).kind).toBe("unregistered");
