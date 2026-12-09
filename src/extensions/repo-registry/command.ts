@@ -171,8 +171,9 @@ async function connect(o: RepoRegistryCommandOptions, ctx: ExtensionCommandConte
   }
   const schemaProblem = ensureSchemaCopy(dir, settingsSchema(`${o.product.name} repo registry settings`, repoRegistrySettingsSpec));
 
-  applyRefresh(session, outcome, o.now(), true);
+  // The name first: the merge settles only promotions opened on the connected registry, and that is now the new one.
   session.settings.registry = registry;
+  applyRefresh(session, outcome, o.now(), true);
   const stats = session.index ? statsSentence(session.index) : "no copy yet";
   say(ctx, { level: "info", text: `Connected to ${registry}: ${stats}. Run /reload to give the agent the registry.` });
   if (schemaProblem !== undefined) say(ctx, { level: "error", text: `Repo registry ${schemaProblem}` });

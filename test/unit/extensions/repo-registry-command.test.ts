@@ -348,6 +348,26 @@ describe("status", () => {
       expect(h.notices()).toEqual([[expect.stringMatching(/^Connected to Other\/reg: 4 repos in 1 domain under the umbrella-0 umbrella\. Run \/reload/), "info"]]);
     });
 
+    it("keeps a pending personal entry opened on the old registry, even when the new copy has its repo", async () => {
+      seed(connected);
+      const promotion = { state: "pending", number: 7, url: "https://github.com/Acme/registry/pull/7", opened_at: "2026-12-08T00:00:00Z" };
+      const entry = {
+        remote: "https://github.com/Acme/umbrella-0-domain-0-repo-3",
+        github: "Acme/umbrella-0-domain-0-repo-3",
+        default_branch: "main",
+        description: "Mine",
+        domain: "umbrella-0-domain-0",
+        promotion,
+      };
+      writeFileSync(join(dir, "registry.personal.json"), json({ version: 1, repos: { mine: entry } }));
+      const h = harness({ content: BIGGER, commit: "d".repeat(40) });
+      h.select.mockResolvedValueOnce("Change registry");
+      typing(h, "Other/reg");
+      await h.run();
+      expect(readJson("settings.json")["registry"]).toBe("Other/reg");
+      expect(Object.keys(readJson("registry.personal.json")["repos"] as object)).toEqual(["mine"]);
+    });
+
     it("leaves settings, copy and sync state exactly as they were when the switch fails", async () => {
       seed(connected);
       const before = ["settings.json", "registry.json", "registry.sync.json"].map(read);

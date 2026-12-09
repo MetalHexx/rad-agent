@@ -74,9 +74,9 @@ const clashKey = (clash: Clash): string => `${clash.kind}:${clash.name.toLowerCa
 
 /**
  * Rebuilds `index` from `shared` plus the personal entries, and returns the clashes that were not there at the last
- * rebuild. Entries the shared copy now has (a merged promotion) are removed from the personal file, re-read first so
- * another session's changes survive; a failed write is ignored, because the next rebuild settles again. Without
- * `shared` there is no index.
+ * rebuild. Entries the shared copy now has (a merged promotion of the connected registry) are removed from the
+ * personal file, re-read first so another session's changes survive; a failed write is ignored, because the next
+ * rebuild settles again. Without `shared` there is no index.
  */
 export function rebuildIndex(session: RegistrySession): Clash[] {
   const { shared } = session;

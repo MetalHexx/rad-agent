@@ -534,7 +534,7 @@ describe("personal entries in answers", () => {
     ...extra,
   });
   const withPersonal = (entries: PersonalEntries, registry?: string, base: Registry = toRegistry(impactRegistry)): AnswerContext => ({
-    index: indexRegistry(mergePersonal(base, entries, undefined).registry),
+    index: indexRegistry(mergePersonal(base, entries, registry).registry),
     bindings: none,
     freshness: current,
     setupDone: true,
