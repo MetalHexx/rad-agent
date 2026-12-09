@@ -7,7 +7,7 @@ Unit, integration and end-to-end suites (vitest, three projects), and the suppor
 - `unit/`: fast, offline, no build needed (`npm test`). `extensions`, `registry`, `tui-components` and `update` mirror their `src/` folders; the rest of the files are flat.
 - `integration/`: starts the real app with a stub model (`npm run test:integration`). Runs against `dist/`, or a packaged build when `RAD_AGENT_BUILD_DIR` is set. Sequential, long timeouts.
 - `e2e/`: the real one-line installers against a packager output (`RAD_AGENT_RELEASE_DIR=<dir> npm run test:e2e`).
-- `support/`: `sandbox.ts` (temp home and state), `rad-agent-process.ts` (spawns the app under test), `pty.ts`, `stub-model-server.ts`, `capture-proxy.ts` (proves nothing reaches pi.dev), `synthesize-release.ts`, `release-server.ts`, `registry-fixtures.ts` (registry documents and git folders written as plain files, no git needed). `registry-source.ts` (a bare-repo registry with pass-or-fail scripts and a fake npm; needs git).
+- `support/`: `sandbox.ts` (temp home and state), `rad-agent-process.ts` (spawns the app under test), `pty.ts`, `stub-model-server.ts` (with an optional reply script: text or one scripted tool call), `fake-github.ts` (a local GitHub API for the registry's write endpoints that records every request and its headers), `capture-proxy.ts` (proves nothing reaches pi.dev), `synthesize-release.ts`, `release-server.ts`, `registry-fixtures.ts` (registry documents and git folders written as plain files, no git needed). `registry-source.ts` (a bare-repo registry with pass-or-fail scripts and a fake npm; needs git).
 
 ## Rules
 
@@ -15,6 +15,7 @@ Unit, integration and end-to-end suites (vitest, three projects), and the suppor
 - Test behaviour, never the wording of the repo's own markdown docs. Nothing asserts on `AGENTS.md`, a skill or `docs/`.
 - Take names from `product.json` through `PRODUCT` and `envName()`, not literals, so a rename stays cheap.
 - Use a stub model, not a real provider. Network-using tests are gated by `RAD_AGENT_TEST_NETWORK=1`, and the live registry test is also skipped whenever `CI` is set.
+- Write tests use the fixture registry (`registry-source.ts`) and the fake GitHub API (`fake-github.ts`), never real GitHub.
 - Code that reads `NO_COLOR` or `TERM` stubs them with `vi.stubEnv`, so a developer's shell cannot change the result.
 - Unit tests must not need `dist/`. Clean up temp folders in `afterEach`.
 
