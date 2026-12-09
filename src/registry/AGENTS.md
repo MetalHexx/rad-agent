@@ -21,7 +21,9 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `write-answers.ts`: every text the write flow shows the person or the agent (dialog previews, results, guidance, fixed refusals), sanitized.
 - `draft.ts`: `draftFromFolder`, a repo's `github`, `remote`, `default_branch` and slug from git files alone.
 - `run.ts`: `RunCommand` and `runCommand`, the only way this folder spawns a process; `neutralCwd`.
-- `credentials.ts`: `borrowGitHubToken`. `github.ts`: `fetchPublishedCommit`, `fetchRegistryText`, `RegistryFetchError`.
+- `credentials.ts`: `borrowGitHubToken`. `github.ts`: `fetchPublishedCommit`, `fetchRegistryText`, `RegistryFetchError`, and the calls that need a sign-in (`fetchRepoAccess`, `fetchLogin`, `fetchTeamMembership`, `openPull`, `fetchPull`, `fetchPullFiles`, `fetchChecks`, `fetchCodeowners`, `mergePull`).
+- `codeowners.ts`: `parseCodeowners`, `ownersOf` (GitHub's CODEOWNERS subset) and `ownershipOf`, `ownershipWords` (does the person own every file a change touches).
+- `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange`: each borrows its own token and returns fixed-word failures.
 - `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `refreshProblemWords`.
 - `awareness.ts`: `awarenessSection`, the system-prompt paragraph by standing, and the fixed `HABITS`.
 
@@ -48,6 +50,8 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Processes: every `git`/`gh` call goes through `RunCommand` with `cwd: neutralCwd()`, never a repo folder (a repo-local `credential.helper` is a shell command). No shell, and `git credential fill` gets `GIT_ASKPASS=""` and `GIT_TERMINAL_PROMPT=0`. On POSIX the child has no controlling terminal; pi's TUI owns the terminal.
 - Bindings: a folder is bound only after `verifyBindingPath` finds the repo's `github` in its remotes; a worktree is refused (the problem carries `mainCheckout` to offer instead) and its problems are fixed words that echo nothing from the folder. `writeBinding` never overwrites a file it cannot parse, and writes through a temp file and `renameSync`.
 - Cloning: `cloneRepo` takes only a GitHub remote in the registry's own format, refuses a non-empty target, and runs `git clone -- <remote> <target>` from `neutralCwd()` with prompts off (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS=""`). `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` is set only when the person has no `GIT_SSH_COMMAND`, `GIT_SSH` or global `core.sshCommand` of their own; overriding those would break their clone. The 10-minute timeout is the backstop.
+- Write calls (`openPull`, `mergePull` and the other sign-in calls) need a borrowed token (without one they throw `access` before any request), send it only to `GITHUB_API`, and never retry anonymously. Response text (check-run names, a merge refusal `message`, CODEOWNERS owners) is sanitized before it is shown. A pull request url is built with `pullUrl`, never taken from a response. `pulls.ts` failure texts are fixed words and never carry a `detail` or a token.
+- CODEOWNERS is GitHub's documented subset only (no `!`, no `[...]`); `docs/*` stops at one level while a literal directory name (`/docs`, `apps/`) covers everything inside it. `ownsAll` counts `no-owner` files as fine.
 - A refresh `detail` is for logs and tests; notices and answers use only `refreshProblemWords` and validated names and dates.
 
 ## Pitfalls
