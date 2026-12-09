@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path";
 import type { DomainDraft, RepoDraft, RepoEdit } from "./checks.js";
 import { BRANCH, GITHUB, NAME, OWNER_TEAM, REMOTE, validGithub, type GroupEntry, type PersonalMark, type Registry, type RepoEntry } from "./model.js";
+import { PRODUCT } from "../product.js";
 
 export interface Promotion {
   state: "pending";
@@ -149,7 +150,7 @@ export function readPersonal(file: string): PersonalRead {
     if (!isObject(document)) fail(file, "must be an object");
     const version = document.version;
     if (typeof version === "number" && Number.isInteger(version) && version > SUPPORTED_VERSION) {
-      return { ok: false, problem: `${file} was made by a newer version of Rad Agent` };
+      return { ok: false, problem: `${file} was made by a newer version of ${PRODUCT.name}` };
     }
     if (version !== SUPPORTED_VERSION) fail(`${file} version`, "must be 1");
     const repos = parseTable(document.repos ?? {}, "repos", parseRepo);

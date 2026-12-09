@@ -276,7 +276,7 @@ export async function fetchPull(src: GitHubSource, number: number): Promise<Pull
   return { number: body.number, state: body.state, merged: body.merged, headSha: sha, base };
 }
 
-/** The paths a pull request touches, renames counting both names; at most the first 300 files. */
+/** The paths a pull request touches, renames counting both names. Refuses a list it cannot read whole (300 files or more). */
 export async function fetchPullFiles(src: GitHubSource, number: number): Promise<string[]> {
   const files = new Set<string>();
   for (let page = 1; page <= MAX_FILE_PAGES; page += 1) {
@@ -287,9 +287,9 @@ export async function fetchPullFiles(src: GitHubSource, number: number): Promise
       files.add(item.filename);
       if (typeof item.previous_filename === "string") files.add(item.previous_filename);
     }
-    if (body.length < FILES_PER_PAGE) break;
+    if (body.length < FILES_PER_PAGE) return [...files];
   }
-  return [...files];
+  throw new RegistryFetchError("too-large", `the pull request has ${MAX_FILE_PAGES * FILES_PER_PAGE} files or more, more than can be checked`);
 }
 
 export type ChecksState = { kind: "passed"; total: number } | { kind: "pending"; total: number } | { kind: "failed"; failed: string[] };

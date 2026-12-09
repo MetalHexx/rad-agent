@@ -18,6 +18,7 @@ import {
   type Outline,
 } from "./fragment.js";
 import { sanitizeRegistryText } from "./text.js";
+import { PRODUCT } from "../product.js";
 
 export type Change =
   /** Into an existing shared domain. */
@@ -52,7 +53,7 @@ type Built = ({ ok: true } & Omit<PlannedChange, "writes">) | Failure;
 
 const UMBRELLAS = "registry/_umbrellas.yml";
 const REGISTRY_ROOT = "registry/";
-const LAYOUT_PROBLEM = "the registry's layout isn't the one Rad Agent knows";
+const LAYOUT_PROBLEM = `the registry's layout isn't the one ${PRODUCT.name} knows`;
 const REPO_FIELD_KEYS: Array<[keyof RepoEdit, string]> = [
   ["remote", "remote"],
   ["github", "github"],
@@ -94,7 +95,7 @@ function safePath(path: string): boolean {
 function loadSources(tree: SourceTree): { ok: true; sources: Source[] } | Failure {
   const paths = [...new Set(tree.files().filter((path) => path.startsWith(REGISTRY_ROOT) && path.endsWith(".yml")))].sort();
   const unsafe = paths.find((path) => !safePath(path));
-  if (unsafe !== undefined) return refuse(`${shown(unsafe)} is not a path Rad Agent will write`);
+  if (unsafe !== undefined) return refuse(`${shown(unsafe)} is not a path ${PRODUCT.name} will write`);
   if (!paths.includes(UMBRELLAS)) return refuse(`${LAYOUT_PROBLEM}: ${UMBRELLAS} is missing`);
   const sources: Source[] = [];
   for (const path of paths) {
@@ -140,7 +141,7 @@ class Workspace {
     const writes: PlannedChange["writes"] = [];
     for (const [path, text] of [...this.current].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
       if (text === this.original.get(path)) continue;
-      if (!safePath(path)) return refuse(`${shown(path)} is not a path Rad Agent will write`);
+      if (!safePath(path)) return refuse(`${shown(path)} is not a path ${PRODUCT.name} will write`);
       const reread = readOutline(path, text);
       const before = this.sources.find((source) => source.path === path)?.outline ?? { repos: [], groups: [] };
       const expected = (this.expectations.get(path) ?? []).reduce((outline, step) => step(outline), before);
@@ -200,7 +201,7 @@ const nameTaken = (sources: Source[], name: string): boolean =>
 
 function invalidNames(...names: string[]): string | undefined {
   const bad = names.find((name) => !isSlug(name));
-  return bad === undefined ? undefined : `${shown(bad)} isn't a registry name Rad Agent writes: use lower-case letters and digits joined by single hyphens`;
+  return bad === undefined ? undefined : `${shown(bad)} isn't a registry name ${PRODUCT.name} writes: use lower-case letters and digits joined by single hyphens`;
 }
 
 function planAddRepo(change: Extract<Change, { kind: "add-repo" }>, space: Workspace): Built {
@@ -232,7 +233,7 @@ function planAddDomain(change: Extract<Change, { kind: "add-domain" }>, space: W
   const umbrella = groupsNamed(space.sources, domain.umbrella);
   if (umbrella.length !== 1 || umbrella[0]!.source.path !== UMBRELLAS) return refuse(`${domain.umbrella} isn't an umbrella in the registry`);
   const path = `${REGISTRY_ROOT}${domain.umbrella}/${domain.name}.yml`;
-  if (!safePath(path)) return refuse(`${shown(path)} is not a path Rad Agent will write`);
+  if (!safePath(path)) return refuse(`${shown(path)} is not a path ${PRODUCT.name} will write`);
   const exists = space.sources.some((source) => sameName(source.path, path)) || tree.read(path) !== undefined;
   if (exists) return refuse(`${path} already exists`);
   const claimed = [domain.name, ...names];
@@ -281,7 +282,7 @@ function planMoveRepo(change: Extract<Change, { kind: "move-repo" }>, space: Wor
   if (repo.name !== name) return refuse("the entry to move doesn't match the repo's name");
   const located = locateRepo(space.sources, name);
   if (!located.ok) return located;
-  if (located.source.path === UMBRELLAS) return refuse(`${name} is defined in ${UMBRELLAS}, which Rad Agent doesn't change; move it by hand`);
+  if (located.source.path === UMBRELLAS) return refuse(`${name} is defined in ${UMBRELLAS}, which ${PRODUCT.name} doesn't change; move it by hand`);
   const target = locateDomain(space.sources, to);
   if (!target.ok) return target;
   const owners = space.sources.flatMap((source) =>
@@ -289,7 +290,7 @@ function planMoveRepo(change: Extract<Change, { kind: "move-repo" }>, space: Wor
   );
   if (owners.length > 1) return refuse(`${name} is listed by more than one domain; fix that by hand first`);
   const owner = owners[0];
-  if (owner?.source.path === UMBRELLAS) return refuse(`${name} is listed by an umbrella in ${UMBRELLAS}, which Rad Agent doesn't change; move it by hand`);
+  if (owner?.source.path === UMBRELLAS) return refuse(`${name} is listed by an umbrella in ${UMBRELLAS}, which ${PRODUCT.name} doesn't change; move it by hand`);
   if (owner?.group.name === to) return refuse(`${name} is already in ${to}`);
 
   const repoPath = located.source.path;
@@ -348,8 +349,8 @@ function planEditDomain(change: Extract<Change, { kind: "edit-domain" }>, space:
   if (problem) return refuse(problem);
   const located = locateGroup(space.sources, name);
   if (!located.ok) return located;
-  if (located.source.path === UMBRELLAS) return refuse(`${name} is an umbrella, which Rad Agent doesn't edit`);
-  if (located.group.kind !== "domain") return refuse(`${name} isn't a domain (its kind isn't domain), which Rad Agent doesn't edit`);
+  if (located.source.path === UMBRELLAS) return refuse(`${name} is an umbrella, which ${PRODUCT.name} doesn't edit`);
+  if (located.group.kind !== "domain") return refuse(`${name} isn't a domain (its kind isn't domain), which ${PRODUCT.name} doesn't edit`);
   const path = located.source.path;
   const step = space.apply(path, (text) => setGroupDescription(path, text, name, description), unchanged);
   if (!step.ok) return step;

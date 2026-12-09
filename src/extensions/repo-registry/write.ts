@@ -29,10 +29,6 @@ import {
   holdsReposAnswer,
   moveRepoChange,
   noDraftAnswer,
-  NO_PORT_CHANGE,
-  NO_PORT_CHECK,
-  NO_PORT_MERGE,
-  NO_PORT_SHARE,
   notPersonalAnswer,
   REFUSE_GROUP_EDIT,
   REFUSE_PERSONAL_OVER_SHARED,
@@ -80,6 +76,7 @@ interface Flow {
   index: RegistryIndex;
   ui: WriteUI;
   cwd: string;
+  port: SharedPort;
 }
 
 const KEEP = "Keep it personal (this machine only)";
@@ -105,13 +102,13 @@ const isPlainDomain = (index: RegistryIndex, group: GroupEntry): boolean => grou
  * enforced here: without a UI nothing runs, every personal write and every share waits for the person's choice, and
  * nothing in the request can answer it. The whole flow holds the write lock once; port methods run inside it. Never throws.
  */
-export async function runWriteFlow(session: RegistrySession, req: WriteRequest, ui: WriteUI, o: { hasUI: boolean; cwd: string }): Promise<string> {
+export async function runWriteFlow(session: RegistrySession, req: WriteRequest, ui: WriteUI, o: { hasUI: boolean; cwd: string; port: SharedPort }): Promise<string> {
   if (!o.hasUI) return WRITE_NO_UI;
   try {
     return await withWriteLock(session, async () => {
       const { index } = session;
       if (!index) return notAvailableAnswer(session.unavailable ?? "no copy yet");
-      return await dispatch({ session, index, ui, cwd: o.cwd }, req);
+      return await dispatch({ session, index, ui, cwd: o.cwd, port: o.port }, req);
     });
   } catch {
     return WRITE_FAILED;
@@ -199,12 +196,11 @@ async function addRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   const problems = checkRepo(draft, f.index);
   if (problems.length > 0) return problemsAnswer(problems);
 
-  const port = f.session.sharedPort;
   const pending = f.index.group(draft.domain)?.personal?.pending;
-  const canShare = port !== undefined && pending === undefined;
+  const canShare = pending === undefined;
   const choice = await f.ui.select(repoPreview(draft, pending?.number).join("\n"), [KEEP, ...(canShare ? [SHARE] : []), CANCEL]);
   if (choice === KEEP) return save(f, (entries) => addRepo(entries, draft), savedRepoAnswer(draft, canShare));
-  if (choice === SHARE && canShare) return port.propose({ kind: "add-repo", draft, consented: true }, f.ui);
+  if (choice === SHARE && canShare) return f.port.propose({ kind: "add-repo", draft, consented: true }, f.ui);
   return DECLINED;
 }
 
@@ -226,10 +222,9 @@ async function addDomainFlow(f: Flow, req: WriteRequest): Promise<string> {
   const problems = checkDomain(draft, f.index);
   if (problems.length > 0) return problemsAnswer(problems);
 
-  const port = f.session.sharedPort;
-  const choice = await f.ui.select(domainPreview(draft).join("\n"), [KEEP, ...(port !== undefined ? [SHARE] : []), CANCEL]);
-  if (choice === KEEP) return save(f, (entries) => addDomain(entries, draft), savedDomainAnswer(draft, port !== undefined));
-  if (choice === SHARE && port !== undefined) return port.propose({ kind: "add-domain", draft, consented: true }, f.ui);
+  const choice = await f.ui.select(domainPreview(draft).join("\n"), [KEEP, SHARE, CANCEL]);
+  if (choice === KEEP) return save(f, (entries) => addDomain(entries, draft), savedDomainAnswer(draft));
+  if (choice === SHARE) return f.port.propose({ kind: "add-domain", draft, consented: true }, f.ui);
   return DECLINED;
 }
 
@@ -253,10 +248,8 @@ async function editRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   if (problems.length > 0) return problemsAnswer(problems);
 
   if (!isPersonal(entry)) {
-    const port = f.session.sharedPort;
-    if (!port) return NO_PORT_CHANGE;
     const before: RepoDraft = { ...current, domain: f.index.ownerDomain(entry.name)?.name ?? "" };
-    return port.propose({ kind: "edit-repo", name: entry.name, fields: edit, before }, f.ui);
+    return f.port.propose({ kind: "edit-repo", name: entry.name, fields: edit, before }, f.ui);
   }
   if (!(await confirmed(f, editRepoChange(current, edit)))) return DECLINED;
   return save(f, (entries) => editRepo(entries, entry.name, edit), changedRepoAnswer(entry.name, "edited"));
@@ -276,9 +269,7 @@ async function moveRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   const from = f.index.ownerDomain(entry.name)?.name ?? "";
 
   if (!isPersonal(entry)) {
-    const port = f.session.sharedPort;
-    if (!port) return NO_PORT_CHANGE;
-    return port.propose({ kind: "move-repo", name: entry.name, to: target.name, repo: fieldsOf(entry) }, f.ui);
+    return f.port.propose({ kind: "move-repo", name: entry.name, to: target.name, repo: fieldsOf(entry) }, f.ui);
   }
   if (!(await confirmed(f, moveRepoChange(entry.name, from, target.name)))) return DECLINED;
   return save(f, (entries) => moveRepo(entries, entry.name, target.name), changedRepoAnswer(entry.name, "moved"));
@@ -295,8 +286,7 @@ async function removeRepoFlow(f: Flow, name: string): Promise<string> {
   if (!entry) return unknownRepoAnswer(name);
   if (entry.personal?.pending) return waitingAnswer(entry.name, entry.personal.pending.number);
   if (!isPersonal(entry)) {
-    const port = f.session.sharedPort;
-    return port ? port.propose({ kind: "remove-repo", name: entry.name }, f.ui) : NO_PORT_CHANGE;
+    return f.port.propose({ kind: "remove-repo", name: entry.name }, f.ui);
   }
   if (!(await confirmed(f, removeRepoChange(entry.name, f.index.ownerDomain(entry.name)?.name ?? "", entry.description)))) return DECLINED;
   return save(f, (entries) => removeRepo(entries, entry.name), changedRepoAnswer(entry.name, "removed"));
@@ -324,8 +314,7 @@ async function editDomainFlow(f: Flow, req: WriteRequest): Promise<string> {
 
   const { description } = req;
   if (!isPersonal(group)) {
-    const port = f.session.sharedPort;
-    return port ? port.propose({ kind: "edit-domain", name: group.name, description }, f.ui) : NO_PORT_CHANGE;
+    return f.port.propose({ kind: "edit-domain", name: group.name, description }, f.ui);
   }
   if (!(await confirmed(f, editDomainChange(group.name, group.description, description)))) return DECLINED;
   return save(f, (entries) => editDomain(entries, group.name, description), changedDomainAnswer(group.name, "edited"));
@@ -349,14 +338,10 @@ function shareFlow(f: Flow, req: WriteRequest): Promise<string> | string {
     const own = f.index.ownerDomain(repo.name);
     if (own?.personal?.pending) return shareBlockedAnswer(repo.name, own.personal.pending.number);
   }
-  const port = f.session.sharedPort;
-  if (!port) return NO_PORT_SHARE;
-  return port.propose({ kind: "share", ...(repo ? { repo: repo.name } : {}), ...(group ? { domain: group.name } : {}) }, f.ui);
+  return f.port.propose({ kind: "share", ...(repo ? { repo: repo.name } : {}), ...(group ? { domain: group.name } : {}) }, f.ui);
 }
 
 function pullFlow(f: Flow, req: WriteRequest): Promise<string> | string {
   if (req.pr === undefined) return usageAnswer(req.action, "pr");
-  const port = f.session.sharedPort;
-  if (req.action === "check") return port ? port.check(req.pr, f.ui) : NO_PORT_CHECK;
-  return port ? port.merge(req.pr, f.ui) : NO_PORT_MERGE;
+  return req.action === "check" ? f.port.check(req.pr, f.ui) : f.port.merge(req.pr, f.ui);
 }

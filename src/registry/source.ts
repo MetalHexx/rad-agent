@@ -14,6 +14,7 @@ import { validGithub } from "./model.js";
 import { gitEnv, neutralCwd, promptlessGitEnv, runCommand, type RunCommand, type RunResult } from "./run.js";
 import { writeAtomic, type RegistryFiles } from "./store.js";
 import { sanitizeRegistryText } from "./text.js";
+import { PRODUCT } from "../product.js";
 
 /** The program and leading arguments that make "npm". */
 export interface NpmCommand {
@@ -60,7 +61,7 @@ export const NO_GIT = "git isn't installed; shared changes need git";
 const NO_SIGN_IN =
   "git couldn't sign in to GitHub without a prompt; set up your git credentials for github.com (for example `gh auth setup-git`), then try again";
 const NOT_REPLACED = "the registry clone couldn't be replaced; close anything using it and try again";
-const NO_NPM = "npm wasn't found next to Rad Agent's Node; shared changes need npm to run the registry's own checks";
+const NO_NPM = `npm wasn't found next to ${PRODUCT.name}'s Node; shared changes need npm to run the registry's own checks`;
 const TIMED_OUT = "git took too long and was stopped; try again";
 
 const problem = (step: SourceProblem["step"], text: string, extra: Pick<SourceProblem, "output" | "timedOut"> = {}): SourceProblem => ({
@@ -506,7 +507,7 @@ export function writeTree(dir: string, writes: Array<{ path: string; text: strin
     const root = realpathSync(dir);
     for (const { path, text } of writes) {
       const shown = sanitizeRegistryText(path, 200);
-      if (!isRegistryPath(path)) return `${shown} is not a path Rad Agent will write`;
+      if (!isRegistryPath(path)) return `${shown} is not a path ${PRODUCT.name} will write`;
       const target = join(root, ...path.split("/"));
       mkdirSync(dirname(target), { recursive: true });
       if (!insideOf(root, realpathSync(dirname(target)))) return `${shown} is not inside the registry clone`;

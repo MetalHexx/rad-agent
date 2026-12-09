@@ -6,6 +6,7 @@ import { remoteIdentity } from "./identity.js";
 import { BRANCH, GITHUB, OWNER_TEAM, REMOTE, validGithub } from "./model.js";
 import { sanitizeRegistryText } from "./text.js";
 import type { RegistryIndex } from "./tree.js";
+import { PRODUCT } from "../product.js";
 
 export const WRITTEN_DESCRIPTION_MAX = 500;
 /** The registry's slug rule, for every new name Rad Agent writes. */
@@ -78,7 +79,7 @@ export function checkDescription(text: string): Problem[] {
     problems.push(
       problem(
         "description",
-        `${length} characters, over Rad Agent's limit of ${WRITTEN_DESCRIPTION_MAX}. Shorten it, keeping the key point in the first ${LISTED_DESCRIPTION} characters, which is all lists and search show.`,
+        `${length} characters, over ${PRODUCT.name}'s limit of ${WRITTEN_DESCRIPTION_MAX}. Shorten it, keeping the key point in the first ${LISTED_DESCRIPTION} characters, which is all lists and search show.`,
       ),
     );
   }

@@ -94,13 +94,13 @@ describe("answers to the agent", () => {
     expectInert(noDraftAnswer(HOSTILE), { lines: 1 });
   });
 
-  it("say personal, where it lives and, only when a port exists, how to share", () => {
+  it("say personal, where it lives and, for a repo in a domain open to sharing, how to share", () => {
     const plain = savedRepoAnswer({ ...draft, name: "scratch", domain: "payments" }, false);
     expect(plain).toContain("personal");
     expect(plain).toContain("scratch");
     expect(plain).not.toContain("share");
     expect(savedRepoAnswer({ ...draft, name: "scratch", domain: "payments" }, true)).toContain("action share");
-    expect(savedDomainAnswer({ name: "labs", umbrella: "acme", description: "x" }, true)).toContain("action share");
+    expect(savedDomainAnswer({ name: "labs", umbrella: "acme", description: "x" })).toContain("action share");
   });
 
   it("list the draft so far, what is missing and how to find it, with every value quoted", () => {

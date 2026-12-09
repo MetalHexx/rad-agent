@@ -52,14 +52,15 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
     if (connected) {
       for (const tool of createQueryTools(session)) pi.registerTool(tool);
       pi.registerTool(createBindTool(session, { env: o.env, now, ...(o.run ? { run: o.run } : {}) }));
-      pi.registerTool(createWriteTool(session));
-      session.sharedPort = createSharedPort(session, {
+      const port = createSharedPort(session, {
         env: o.env,
         githubApi: o.githubApi,
         now,
         ...(o.fetch ? { fetch: o.fetch } : {}),
         ...(o.run ? { run: o.run } : {}),
       });
+      session.sharedPort = port;
+      pi.registerTool(createWriteTool(session, port));
     }
     registerRepoRegistryCommand(pi, {
       product: o.product,

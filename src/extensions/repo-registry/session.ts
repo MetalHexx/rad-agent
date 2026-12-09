@@ -57,7 +57,7 @@ export interface RegistrySession {
   section?: string;
   /** This process's last refresh. */
   lastRefresh?: LastRefresh;
-  /** What changes to the shared registry go through. Undefined until a build provides one. */
+  /** What changes to the shared registry go through. Set at load when a registry is connected; the write tool is given the same port. */
   sharedPort?: SharedPort;
 }
 

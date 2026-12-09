@@ -61,25 +61,13 @@ import {
 import { updatePersonal, type RegistrySession } from "./session.js";
 import type { SharedPort, SharedRequest, WriteUI } from "./shared-port.js";
 
-/** The registry's side of a shared change: the real functions, or stand-ins a unit test injects to observe the order of calls without a registry clone. */
-export interface SharedEngine {
-  prepareChange: typeof prepareChange;
-  openChange: typeof openChange;
-  checkPull: typeof checkPull;
-  prepareMerge: typeof prepareMerge;
-  mergeChange: typeof mergeChange;
-}
-
 export interface SharedPortOptions {
   env: NodeJS.ProcessEnv;
   githubApi: string;
   now: () => Date;
   fetch?: FetchLike;
   run?: RunCommand;
-  engine?: SharedEngine;
 }
-
-const REAL_ENGINE: SharedEngine = { prepareChange, openChange, checkPull, prepareMerge, mergeChange };
 
 type Step = (entries: PersonalEntries) => PersonalOp;
 
@@ -228,7 +216,6 @@ function savePersonal(session: RegistrySession, step: Step): string | undefined 
  * The registry is `session.settings.registry`; the personal file is written only after a pull request is open.
  */
 export function createSharedPort(session: RegistrySession, o: SharedPortOptions): SharedPort {
-  const engine = o.engine ?? REAL_ENGINE;
   const via = { ...(o.fetch ? { fetch: o.fetch } : {}), ...(o.run ? { run: o.run } : {}) };
   const pullsEnv = (registry: string): PullsEnv => ({ env: o.env, registry, apiBase: o.githubApi, ...via });
   const proposeEnv = (registry: string): ProposeEnv => ({ env: o.env, files: session.files, registry, apiBase: o.githubApi, now: o.now(), ...via });
@@ -251,17 +238,17 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
       }
 
       const env = proposeEnv(registry);
-      const prepared = await engine.prepareChange(resolved.change, env);
+      const prepared = await prepareChange(resolved.change, env);
       if (!prepared.ok) return prepareFailureAnswer(prepared, resolved.canKeepPersonal);
 
       const { prepared: ready } = prepared;
       let handedOver = false;
-      let opened: Awaited<ReturnType<SharedEngine["openChange"]>>;
+      let opened: Awaited<ReturnType<typeof openChange>>;
       try {
         const confirm = openConfirm(ready);
         if ((await ui.confirm(confirm.title, confirm.message)) !== true) return OPEN_DECLINED;
         handedOver = true;
-        opened = await engine.openChange(ready, env);
+        opened = await openChange(ready, env);
       } finally {
         if (!handedOver) ready.release();
       }
@@ -292,7 +279,7 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
         if ((await ui.confirm(consent.title, consent.message)) !== true) return CHECK_DECLINED;
       }
 
-      const result = await engine.checkPull(pr, pullsEnv(registry));
+      const result = await checkPull(pr, pullsEnv(registry));
       if (!result.ok) return pullFailureAnswer(result.text, pullUrl(registry, pr));
       if (result.pull.merged) return mergedAnswer(pr, result.url);
       if (result.pull.state === "open") return (opts?.forPerson === true ? checkOpenWords : checkOpenAnswer)(pr, result.url, result.checks);
@@ -320,7 +307,7 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
       if ((await ui.confirm(consent.title, consent.message)) !== true) return MERGE_DECLINED;
 
       const env = pullsEnv(registry);
-      const prepared = await engine.prepareMerge(pr, env);
+      const prepared = await prepareMerge(pr, env);
       if (!prepared.ok) return pullFailureAnswer(prepared.text, pullUrl(registry, pr));
       const { pull, checks, ownership, url } = prepared;
       if (pull.state !== "open" || pull.merged) return mergeNotOpenAnswer(pr, pull.merged, url);
@@ -333,7 +320,7 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
         ownership.files.map((file) => file.path),
       );
       if ((await ui.confirm(confirm.title, confirm.message)) !== true) return MERGE_DECLINED;
-      const merged = await engine.mergeChange(pr, prepared.method, pull.headSha, env);
+      const merged = await mergeChange(pr, prepared.method, pull.headSha, env);
       return merged.ok ? mergedAnswer(pr, merged.url) : mergeFailedAnswer(merged.text, url);
     },
   };

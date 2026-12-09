@@ -3,18 +3,39 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRegistrySession, rebuildIndex, type RegistrySession } from "../../../src/extensions/repo-registry/session.js";
-import { createSharedPort, type SharedEngine } from "../../../src/extensions/repo-registry/shared.js";
+import { createSharedPort } from "../../../src/extensions/repo-registry/shared.js";
 import { createWriteTool } from "../../../src/extensions/repo-registry/tools.js";
 import { runWriteFlow, type WriteRequest, type WriteUI } from "../../../src/extensions/repo-registry/write.js";
 import type { Change } from "../../../src/registry/change.js";
 import type { Ownership } from "../../../src/registry/codeowners.js";
 import type { ChecksState } from "../../../src/registry/github.js";
 import { readPersonal, writePersonal, type PersonalEntries } from "../../../src/registry/personal.js";
-import type { Prepared, ProposeFailure } from "../../../src/registry/propose.js";
+import type { Prepared, ProposeFailure, openChange, prepareChange } from "../../../src/registry/propose.js";
+import type { checkPull, mergeChange, prepareMerge } from "../../../src/registry/pulls.js";
 import { acquireSourceLock } from "../../../src/registry/source.js";
 import { registryFiles } from "../../../src/registry/store.js";
 import { WRITE_FAILED } from "../../../src/registry/write-answers.js";
 import { HOSTILE, makeGitRepo, smallRegistries, toRegistry } from "../../support/registry-fixtures.js";
+
+// The registry's own functions are replaced so the tests see the order of calls without a registry clone; the real ones run in the integration suite.
+const engine = vi.hoisted(() => ({
+  prepareChange: vi.fn<typeof prepareChange>(),
+  openChange: vi.fn<typeof openChange>(),
+  checkPull: vi.fn<typeof checkPull>(),
+  prepareMerge: vi.fn<typeof prepareMerge>(),
+  mergeChange: vi.fn<typeof mergeChange>(),
+}));
+vi.mock("../../../src/registry/propose.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/registry/propose.js")>()),
+  prepareChange: engine.prepareChange,
+  openChange: engine.openChange,
+}));
+vi.mock("../../../src/registry/pulls.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/registry/pulls.js")>()),
+  checkPull: engine.checkPull,
+  prepareMerge: engine.prepareMerge,
+  mergeChange: engine.mergeChange,
+}));
 
 const REGISTRY = "Acme/registry";
 const NOW = new Date("2026-12-09T08:00:00.000Z");
@@ -37,7 +58,6 @@ let temp: string;
 let here: string;
 let session: RegistrySession;
 let log: string[];
-let engine: ReturnType<typeof makeEngine>;
 
 function prepared(change: Change, ownership: Ownership = OWNS, release: () => void = () => {}): Prepared {
   return {
@@ -51,51 +71,49 @@ function prepared(change: Change, ownership: Ownership = OWNS, release: () => vo
   };
 }
 
-function makeEngine() {
-  return {
-    prepareChange: vi.fn<SharedEngine["prepareChange"]>(async (change) => {
-      log.push("prepareChange");
-      return { ok: true, prepared: prepared(change, OWNS, vi.fn()) };
-    }),
-    openChange: vi.fn<SharedEngine["openChange"]>(async (ready) => {
-      log.push("openChange");
-      ready.release();
-      return { ok: true, number: 7, url: pullUrl(7) };
-    }),
-    checkPull: vi.fn<SharedEngine["checkPull"]>(async (number) => {
-      log.push("checkPull");
-      return { ok: true, pull: { number, state: "open", merged: false, headSha: "a".repeat(40), base: "main" }, checks: { kind: "passed", total: 2 }, url: pullUrl(number) };
-    }),
-    prepareMerge: vi.fn<SharedEngine["prepareMerge"]>(async (number) => {
-      log.push("prepareMerge");
-      return {
-        ok: true,
-        pull: { number, state: "open", merged: false, headSha: "a".repeat(40), base: "main" },
-        checks: { kind: "passed", total: 2 },
-        ownership: OWNS,
-        method: "squash",
-        url: pullUrl(number),
-      };
-    }),
-    mergeChange: vi.fn<SharedEngine["mergeChange"]>(async (number) => {
-      log.push("mergeChange");
-      return { ok: true, url: pullUrl(number) };
-    }),
-  };
+function resetEngine(): void {
+  engine.prepareChange.mockReset().mockImplementation(async (change) => {
+    log.push("prepareChange");
+    return { ok: true, prepared: prepared(change, OWNS, vi.fn()) };
+  });
+  engine.openChange.mockReset().mockImplementation(async (ready) => {
+    log.push("openChange");
+    ready.release();
+    return { ok: true, number: 7, url: pullUrl(7) };
+  });
+  engine.checkPull.mockReset().mockImplementation(async (number) => {
+    log.push("checkPull");
+    return { ok: true, pull: { number, state: "open", merged: false, headSha: "a".repeat(40), base: "main" }, checks: { kind: "passed", total: 2 }, url: pullUrl(number) };
+  });
+  engine.prepareMerge.mockReset().mockImplementation(async (number) => {
+    log.push("prepareMerge");
+    return {
+      ok: true,
+      pull: { number, state: "open", merged: false, headSha: "a".repeat(40), base: "main" },
+      checks: { kind: "passed", total: 2 },
+      ownership: OWNS,
+      method: "squash",
+      url: pullUrl(number),
+    };
+  });
+  engine.mergeChange.mockReset().mockImplementation(async (number) => {
+    log.push("mergeChange");
+    return { ok: true, url: pullUrl(number) };
+  });
 }
 
 function startSession(doc = smallRegistries.uses): void {
   session = createRegistrySession({ syncSuccessNotice: "near", domainSiblingLimit: 20, registry: REGISTRY }, registryFiles(join(temp, "state")));
   session.shared = toRegistry(doc);
   rebuildIndex(session);
-  session.sharedPort = createSharedPort(session, { env: {}, githubApi: "http://127.0.0.1:1", now: () => NOW, engine: engine as SharedEngine });
+  session.sharedPort = createSharedPort(session, { env: {}, githubApi: "http://127.0.0.1:1", now: () => NOW });
 }
 
 beforeEach(() => {
   temp = mkdtempSync(join(tmpdir(), "rr-shared-"));
   here = makeGitRepo(join(temp, "new-thing"), { origin: "https://github.com/me/new-thing" });
   log = [];
-  engine = makeEngine();
+  resetEngine();
   startSession();
 });
 afterEach(() => rmSync(temp, { recursive: true, force: true }));
@@ -141,7 +159,7 @@ function fakeUI(says: Says = {}) {
 }
 type UI = ReturnType<typeof fakeUI>;
 
-const run = (req: WriteRequest, f: UI = fakeUI()) => runWriteFlow(session, req, f.ui, { hasUI: true, cwd: here });
+const run = (req: WriteRequest, f: UI = fakeUI()) => runWriteFlow(session, req, f.ui, { hasUI: true, cwd: here, port: session.sharedPort! });
 const addNew = (extra: Partial<WriteRequest> = {}): WriteRequest => ({ action: "add", domain: "payments", description: "A new thing", ...extra });
 const personalFile = (): PersonalEntries => {
   const read = readPersonal(session.files.personal);
@@ -541,7 +559,7 @@ describe("check", () => {
 });
 
 describe("merge", () => {
-  const open = (extra: Partial<Awaited<ReturnType<SharedEngine["prepareMerge"]>> & { ok: true }>) =>
+  const open = (extra: Partial<Awaited<ReturnType<typeof prepareMerge>> & { ok: true }>) =>
     engine.prepareMerge.mockResolvedValueOnce({
       ok: true,
       pull: { number: 7, state: "open", merged: false, headSha: "a".repeat(40), base: "main" },
@@ -643,7 +661,7 @@ describe("merge", () => {
 
 describe("through the write tool, which holds the write lock once", () => {
   const callTool = async (params: unknown, f: UI) => {
-    const result = await createWriteTool(session).execute("id", params, undefined, undefined, { hasUI: true, ui: f.ui, cwd: here } as never);
+    const result = await createWriteTool(session, session.sharedPort!).execute("id", params, undefined, undefined, { hasUI: true, ui: f.ui, cwd: here } as never);
     return (result.content[0] as { text: string }).text;
   };
 

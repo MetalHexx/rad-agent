@@ -8,6 +8,7 @@ import { ownershipWords, type Ownership } from "./codeowners.js";
 import type { ChecksState } from "./github.js";
 import type { ProposeFailure } from "./propose.js";
 import { dataBlock, quoteRegistryText, sanitizeRegistryText } from "./text.js";
+import { PRODUCT } from "../product.js";
 
 const MAX_NAME = 200;
 const MAX_GITHUB = 140;
@@ -23,15 +24,11 @@ export const WRITE_NO_UI = "Registry writes need the person at the keyboard; not
 export const WRITE_FAILED = "The registry write could not be completed; nothing was saved.";
 export const DECLINED = "The person declined; nothing was saved.";
 export const UNSAFE_PATH = "That path has characters that can't be shown safely; nothing was done.";
-export const NO_PORT_CHANGE = "Changing the shared registry needs a pull request, which this build can't make yet.";
-export const NO_PORT_SHARE = "Sharing an entry needs a pull request, which this build can't make yet.";
-export const NO_PORT_CHECK = "Checking a pull request is not available in this build yet.";
-export const NO_PORT_MERGE = "Merging a pull request is not available in this build yet.";
-export const NAME_CHANGE = "Nothing was changed: changing a name isn't something Rad Agent does, because other entries refer to it by name.";
+export const NAME_CHANGE = `Nothing was changed: changing a name isn't something ${PRODUCT.name} does, because other entries refer to it by name.`;
 
 const refused = (words: string): string => `Nothing was changed: ${words}.`;
 export const REFUSE_GROUP_EDIT = refused("umbrellas and deployables are changed by the registry's owner, by hand");
-export const REFUSE_SHARED_DOMAIN_REMOVE = refused("removing a shared domain isn't something Rad Agent does; ask the registry's owner");
+export const REFUSE_SHARED_DOMAIN_REMOVE = refused(`removing a shared domain isn't something ${PRODUCT.name} does; ask the registry's owner`);
 export const REFUSE_PERSONAL_OVER_SHARED = refused("a personal entry can't change a shared one");
 
 export const usageAnswer = (action: string, needs: string): string => `Usage: repo_registry_write with action ${action} needs ${needs}.`;
@@ -58,16 +55,16 @@ export const saveProblemAnswer = (problem: string): string => `Nothing was saved
 export const noDraftAnswer = (problem: string): string =>
   `Couldn't draft the repo from that folder: ${sanitizeRegistryText(problem, MAX_PROBLEM)}. Pass github, remote and default_branch instead, with domain and description. Nothing was saved.`;
 
-const shareHint = (canShare: boolean, kind: "repo" | "domain", entry: string): string =>
-  canShare ? ` To share it, call repo_registry_write with action share and ${kind} ${quoted(entry)}.` : "";
+const shareHint = (kind: "repo" | "domain", entry: string): string =>
+  ` To share it, call repo_registry_write with action share and ${kind} ${quoted(entry)}.`;
 
 const personalMarks = "repo_registry_show and repo_registry_browse mark it personal.";
 
 export const savedRepoAnswer = (draft: RepoDraft, canShare: boolean): string =>
-  `Added ${quoted(draft.name)} as a personal repo in ${quoted(draft.domain)}; it stays on this machine. ${personalMarks}${shareHint(canShare, "repo", draft.name)}`;
+  `Added ${quoted(draft.name)} as a personal repo in ${quoted(draft.domain)}; it stays on this machine. ${personalMarks}${canShare ? shareHint("repo", draft.name) : ""}`;
 
-export const savedDomainAnswer = (draft: DomainDraft, canShare: boolean): string =>
-  `Added ${quoted(draft.name)} as a personal domain under ${quoted(draft.umbrella)}; it stays on this machine. ${personalMarks} Add repos to it with action add and domain ${quoted(draft.name)}.${shareHint(canShare, "domain", draft.name)}`;
+export const savedDomainAnswer = (draft: DomainDraft): string =>
+  `Added ${quoted(draft.name)} as a personal domain under ${quoted(draft.umbrella)}; it stays on this machine. ${personalMarks} Add repos to it with action add and domain ${quoted(draft.name)}.${shareHint("domain", draft.name)}`;
 
 export const changedRepoAnswer = (repo: string, what: "edited" | "moved" | "removed"): string =>
   `${quoted(repo)} was ${what} in the personal registry on this machine.`;
@@ -362,7 +359,7 @@ export function checkOpenWords(number: number, url: string, checks: ChecksState)
 }
 
 export const MERGED_WORDS =
-  "Merged. The shared entry appears once the registry republishes and Rad Agent refreshes (/repo-registry, Refresh now); the personal stand-in covers the gap.";
+  `Merged. The shared entry appears once the registry republishes and ${PRODUCT.name} refreshes (/repo-registry, Refresh now); the personal stand-in covers the gap.`;
 
 export const mergedAnswer = (number: number, url: string): string => `${pull(number)}: ${MERGED_WORDS} ${link(url)}`;
 

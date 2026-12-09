@@ -312,10 +312,10 @@ describe("fetchPullFiles", () => {
     expect(files).toEqual(expect.arrayContaining(["new.md", "old.md"]));
   });
 
-  it("stops after three pages", async () => {
+  it("refuses a list that fills every page it may read, rather than return a partial one", async () => {
     const full = Array.from({ length: 100 }, (_v, i) => ({ filename: `f${i}` }));
     const { fetch, calls: seen } = recorder(() => json(full));
-    await fetchPullFiles(real(fetch), 4);
+    expect(await kindOf(fetchPullFiles(real(fetch), 4))).toBe("too-large");
     expect(seen).toHaveLength(3);
   });
 

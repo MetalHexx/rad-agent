@@ -13,11 +13,11 @@ const KEEP = "Keep it personal (this machine only)";
 const SHARE = "Share it (open a pull request)";
 const PULL = "https://github.com/Acme/registry/pull/7";
 const PROMOTION = { state: "pending" as const, number: 7, url: PULL, openedAt: "2026-12-08T00:00:00.000Z" };
-const NO_PORT = "which this build can't make yet";
 
 let temp: string;
 let here: string;
 let session: RegistrySession;
+let fake: ReturnType<typeof fakePort>;
 
 function documentWith(change: (doc: { repos: Record<string, { description: string }> }) => void): RegistryDocument {
   const doc = structuredClone(smallRegistries.uses) as unknown as { repos: Record<string, { description: string }> };
@@ -34,6 +34,7 @@ function startSession(doc: RegistryDocument = smallRegistries.uses): void {
 beforeEach(() => {
   temp = mkdtempSync(join(tmpdir(), "rr-write-"));
   here = makeGitRepo(join(temp, "new-thing"), { origin: "https://github.com/me/new-thing" });
+  fake = fakePort();
   startSession();
 });
 afterEach(() => rmSync(temp, { recursive: true, force: true }));
@@ -58,7 +59,7 @@ function fakePort() {
   return { port: { propose, check, merge } as unknown as SharedPort, propose, check, merge };
 }
 
-const run = (req: WriteRequest, f = fakeUI(), hasUI = true) => runWriteFlow(session, req, f.ui, { hasUI, cwd: here });
+const run = (req: WriteRequest, f = fakeUI(), hasUI = true) => runWriteFlow(session, req, f.ui, { hasUI, cwd: here, port: fake.port });
 const addNew = (extra: Partial<WriteRequest> = {}): WriteRequest => ({ action: "add", domain: "payments", description: "A new thing", ...extra });
 const personalFile = () => {
   const read = readPersonal(session.files.personal);
@@ -105,13 +106,13 @@ describe("add", () => {
     expect(g.select).toHaveBeenCalledTimes(1);
     const [title, options] = g.select.mock.calls[0]!;
     expect(title).toContain("new-thing");
-    expect(options).toEqual([KEEP, "Cancel"]);
+    expect(options).toEqual([KEEP, SHARE, "Cancel"]);
     expect(personalFile().repos.map((repo) => repo.name)).toEqual(["new-thing"]);
     expect(session.index?.repo("new-thing")?.personal).toEqual({});
     expect(session.index?.ownerDomain("new-thing")?.name).toBe("payments");
   });
 
-  it.each([["Cancel"], [undefined], ["something else"], [SHARE]])("writes nothing when the select answers %s", async (choice) => {
+  it.each([["Cancel"], [undefined], ["something else"]])("writes nothing when the select answers %s", async (choice) => {
     const f = fakeUI({ select: choice });
     expect(await run(addNew(), f)).toContain("declined");
     expect(existsSync(session.files.personal)).toBe(false);
@@ -170,9 +171,8 @@ describe("add", () => {
     expect(readFileSync(session.files.personal, "utf8")).toBe("{ nope");
   });
 
-  it("offers Share it only with a port, and hands the draft over as consented", async () => {
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+  it("offers Share it, and hands the draft over as consented", async () => {
+    const { propose } = fake;
     const f = fakeUI({ select: SHARE });
     expect(await run(addNew(), f)).toBe("proposed");
     expect(f.select.mock.calls[0]![1]).toEqual([KEEP, SHARE, "Cancel"]);
@@ -181,7 +181,6 @@ describe("add", () => {
   });
 
   it("offers no Share it into a personal domain waiting on a pull request, and says why", async () => {
-    session.sharedPort = fakePort().port;
     seedPersonal({ repos: [], domains: [labs({ promotion: PROMOTION })] });
     const f = fakeUI({ select: KEEP });
     await run(addNew({ domain: "labs" }), f);
@@ -209,8 +208,7 @@ describe("add_domain", () => {
   });
 
   it("hands a shared domain to the port as consented", async () => {
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+    const { propose } = fake;
     const f = fakeUI({ select: SHARE });
     await run({ action: "add_domain", domain: "labs", umbrella: "acme", description: "x" }, f);
     expect(propose).toHaveBeenCalledWith(expect.objectContaining({ kind: "add-domain", consented: true }), f.ui);
@@ -293,8 +291,7 @@ describe("changing personal entries", () => {
 
   it("refuses to share a repo whose personal domain is waiting on a pull request", async () => {
     seedPersonal({ repos: [mine("scratch", { domain: "labs" })], domains: [labs({ promotion: PROMOTION })] });
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+    const { propose } = fake;
     expect(await run({ action: "share", repo: "scratch" })).toContain("wait for pull request #7 to resolve first");
     expect(propose).not.toHaveBeenCalled();
   });
@@ -304,8 +301,7 @@ describe("the permanent refusals", () => {
   it.each([
     [{ action: "edit_domain", domain: "acme", description: "x" }, "umbrellas and deployables are changed by the registry's owner, by hand"],
     [{ action: "remove", domain: "payments" }, "removing a shared domain isn't something Rad Agent does; ask the registry's owner"],
-  ] as const)("answers %j with its fixed words, with or without a port", async (req, words) => {
-    session.sharedPort = fakePort().port;
+  ] as const)("answers %j with its fixed words", async (req, words) => {
     const f = fakeUI({ confirm: true, select: KEEP });
     expect(await run(req, f)).toContain(words);
     expect(dialogs(f)).toBe(0);
@@ -313,8 +309,7 @@ describe("the permanent refusals", () => {
 
   it("refuses to move a shared repo into a personal domain", async () => {
     seedPersonal({ repos: [], domains: [labs()] });
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+    const { propose } = fake;
     expect(await run({ action: "move", repo: "pay-api", domain: "labs" })).toContain("a personal entry can't change a shared one");
     expect(propose).not.toHaveBeenCalled();
   });
@@ -323,7 +318,7 @@ describe("the permanent refusals", () => {
     startSession(smallRegistries.deployable);
     expect(await run({ action: "edit_domain", domain: "payments-prod", description: "x" })).toContain("changed by the registry's owner");
 
-    const tool = createWriteTool(session);
+    const tool = createWriteTool(session, fake.port);
     const ctx = { hasUI: true, ui: fakeUI({ confirm: true }).ui, cwd: here } as never;
     const call = async (params: unknown) => ((await tool.execute("id", params, undefined, undefined, ctx)).content[0] as { text: string }).text;
     expect(await call({ action: "edit", repo: "pay-api", new_name: "pay" })).toContain("changing a name");
@@ -335,22 +330,8 @@ describe("changing shared entries", () => {
   const longDescription = "d".repeat(612);
   beforeEach(() => startSession(documentWith((doc) => void (doc.repos["pay-api"]!.description = longDescription))));
 
-  it("says a pull request isn't available yet, after the checks pass and with no dialog", async () => {
-    const f = fakeUI({ confirm: true, select: KEEP });
-    for (const req of [
-      { action: "edit", repo: "pay-api", defaultBranch: "trunk" },
-      { action: "move", repo: "pay-api", domain: "storefront" },
-      { action: "remove", repo: "pay-api" },
-      { action: "edit_domain", domain: "payments", description: "Better" },
-    ] as const) {
-      expect(await run(req, f)).toContain(NO_PORT);
-    }
-    expect(dialogs(f)).toBe(0);
-  });
-
   it("reaches the port when only default_branch changes on a 612-character description", async () => {
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+    const { propose } = fake;
     const f = fakeUI();
     expect(await run({ action: "edit", repo: "pay-api", defaultBranch: "trunk" }, f)).toBe("proposed");
     expect(propose).toHaveBeenCalledWith(
@@ -360,16 +341,14 @@ describe("changing shared entries", () => {
   });
 
   it("returns an over-500 description for a shared edit and a shared domain edit, without calling the port", async () => {
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+    const { propose } = fake;
     expect(await run({ action: "edit", repo: "pay-api", description: "x".repeat(501) })).toContain("501 characters");
     expect(await run({ action: "edit_domain", domain: "payments", description: "x".repeat(501) })).toContain("501 characters");
     expect(propose).not.toHaveBeenCalled();
   });
 
   it("hands each supported change to the port, resolved", async () => {
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+    const { propose } = fake;
     await run({ action: "move", repo: "pay-api", domain: "STOREFRONT" });
     await run({ action: "remove", repo: "ledger" });
     await run({ action: "edit_domain", domain: "payments", description: "Better" });
@@ -384,9 +363,7 @@ describe("changing shared entries", () => {
 describe("share, check and merge", () => {
   it("shares a personal entry through the port, and refuses a shared one", async () => {
     seedPersonal({ repos: [mine("scratch")], domains: [] });
-    expect(await run({ action: "share", repo: "scratch" })).toContain(NO_PORT);
-    const { port, propose } = fakePort();
-    session.sharedPort = port;
+    const { propose } = fake;
     const f = fakeUI();
     expect(await run({ action: "share", repo: "scratch" }, f)).toBe("proposed");
     expect(propose).toHaveBeenCalledWith({ kind: "share", repo: "scratch" }, f.ui);
@@ -394,12 +371,9 @@ describe("share, check and merge", () => {
     expect(await run({ action: "share" })).toContain("Usage");
   });
 
-  it("needs a pr, and answers 'not available' without a port", async () => {
+  it("needs a pr, then reaches the port", async () => {
     expect(await run({ action: "check" })).toContain("Usage");
-    expect(await run({ action: "check", pr: 7 })).toContain("not available in this build yet");
-    expect(await run({ action: "merge", pr: 7 })).toContain("not available in this build yet");
-    const { port, check, merge } = fakePort();
-    session.sharedPort = port;
+    const { check, merge } = fake;
     expect(await run({ action: "check", pr: 7 })).toBe("checked 7");
     expect(await run({ action: "merge", pr: 7 })).toBe("merged 7");
     expect(check).toHaveBeenCalledWith(7, expect.anything());
@@ -409,9 +383,7 @@ describe("share, check and merge", () => {
 
 describe("the tool", () => {
   it("is declared sequential and destructive, and takes the lock once when a port stub resolves", async () => {
-    const { port } = fakePort();
-    session.sharedPort = port;
-    const tool = createWriteTool(session);
+    const tool = createWriteTool(session, fake.port);
     expect(tool).toMatchObject({ name: "repo_registry_write", executionMode: "sequential", annotations: { readOnlyHint: false, destructiveHint: true } });
     const ctx = { hasUI: true, ui: fakeUI().ui, cwd: here } as never;
     const result = await tool.execute("id", { action: "check", pr: 3 }, undefined, undefined, ctx);
