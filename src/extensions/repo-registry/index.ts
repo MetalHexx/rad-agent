@@ -4,17 +4,18 @@ import { awarenessSection } from "../../registry/awareness.js";
 import { readBindings } from "../../registry/bindings.js";
 import { borrowGitHubToken } from "../../registry/credentials.js";
 import type { FetchLike } from "../../registry/github.js";
-import { damagedCopyNotice, refreshNotice, settingsNotice, type Notice } from "../../registry/notices.js";
+import { draftFromFolder } from "../../registry/draft.js";
+import { clashNotice, damagedCopyNotice, personalUnreadableNotice, refreshNotice, settingsNotice, type Notice } from "../../registry/notices.js";
+import { EMPTY_PERSONAL, readPersonal } from "../../registry/personal.js";
 import { findStanding } from "../../registry/recognize.js";
 import { refreshRegistry } from "../../registry/refresh.js";
 import type { RunCommand } from "../../registry/run.js";
 import { loadRepoRegistrySettings, REPO_REGISTRY, repoRegistrySettingsSpec } from "../../registry/settings.js";
 import { readCopy, readSyncState, registryFiles } from "../../registry/store.js";
-import { indexRegistry } from "../../registry/tree.js";
 import { builtinDir, ensureSchemaCopy, settingsSchema } from "../../settings/index.js";
 import { isOn } from "../../update/notice.js";
 import { registerRepoRegistryCommand } from "./command.js";
-import { applyRefresh, copyDateOf, createRegistrySession, nearDomains, type RegistrySession } from "./session.js";
+import { applyRefresh, copyDateOf, createRegistrySession, nearDomains, rebuildIndex, type RegistrySession } from "./session.js";
 import { createBindTool, createQueryTools } from "./tools.js";
 
 export interface RepoRegistryExtensionOptions {
@@ -114,7 +115,7 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
               source: { apiBase: o.githubApi, repo: settings.registry!, ...(token ? { token } : {}), ...(o.fetch ? { fetch: o.fetch } : {}) },
               now: now(),
             });
-            applyRefresh(session, outcome, now());
+            const clashes = applyRefresh(session, outcome, now());
             if (shutDown || startedIn !== epoch) return;
             const notice = refreshNotice(outcome, {
               mode: settings.syncSuccessNotice,
@@ -123,6 +124,8 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
               ...(session.freshness ? { copyDate: session.freshness.copyDate } : {}),
             });
             if (notice) ctx.ui.notify(notice.text, notice.level);
+            const clash = clashNotice(clashes);
+            if (clash) ctx.ui.notify(clash.text, clash.level);
           } catch {}
         })();
       });
@@ -130,22 +133,32 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
   };
 }
 
-/** Reads the copy, bindings and standing from disk and builds both section variants from one index snapshot. */
-function buildSession(
+/**
+ * Reads the copy, the personal entries, bindings and standing from disk and builds both section variants from one
+ * index snapshot. An unreadable personal file is reported and read as empty; it never hides the shared registry.
+ */
+export function buildSession(
   o: RepoRegistryExtensionOptions,
   session: RegistrySession,
   ctx: ExtensionContext,
   notify: (notice: Notice | undefined) => void,
 ): void {
+  delete session.shared;
   delete session.index;
+  delete session.standing;
+  delete session.offerIdentity;
+  delete session.personalProblem;
   delete session.unavailable;
   delete session.freshness;
   delete session.sections;
   delete session.section;
+  session.clashes = [];
+  session.personal = EMPTY_PERSONAL;
+  session.offered = false;
 
   const copy = readCopy(session.files);
   if (copy.kind === "ok") {
-    session.index = indexRegistry(copy.registry);
+    session.shared = copy.registry;
   } else if (copy.kind === "bad") {
     session.unavailable = "the local copy is damaged";
     notify(
@@ -159,6 +172,15 @@ function buildSession(
   } else {
     session.unavailable = "no copy yet";
   }
+
+  const personal = readPersonal(session.files.personal);
+  if (personal.ok) {
+    session.personal = personal.entries;
+  } else {
+    session.personalProblem = personal.problem;
+    notify(personalUnreadableNotice());
+  }
+  notify(clashNotice(rebuildIndex(session)));
 
   const index = session.index;
   if (index) {
@@ -176,6 +198,11 @@ function buildSession(
 
   if (index) {
     const standing = findStanding(index, ctx.cwd, session.bindings);
+    session.standing = standing;
+    if (standing.kind === "unregistered") {
+      const draft = draftFromFolder(ctx.cwd, index);
+      if (draft.ok) session.offerIdentity = draft.facts.github.toLowerCase();
+    }
     const limit = session.settings.domainSiblingLimit;
     session.sections = {
       plain: awarenessSection(index, standing, { siblingLimit: limit, includeHabits: false }),

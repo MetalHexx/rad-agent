@@ -26,8 +26,9 @@ A change to `settings.json` applies the next time Rad Agent starts or you run `/
 - `registry.json`: your copy of the published registry, exactly as GitHub served it. It is replaced only by a copy that passes validation.
 - `registry.sync.json`: which published commit the copy came from, when it was fetched, and how the last refresh went.
 - `registry.local.json`: your bindings, which repo lives in which folder on this machine. Binding is always confirmed by you first.
+- `registry.personal.json`: your personal entries and any promotions that are waiting on a pull request. Deleting it deletes them.
 
-Delete any of these to start that part over.
+Delete `registry.json`, `registry.sync.json` or `registry.local.json` to start that part over. Delete `registry.personal.json` only when you want to lose your personal entries.
 
 ### Credentials
 
@@ -35,7 +36,7 @@ To read a registry repo you can access, the extension borrows a GitHub credentia
 
 ### Connect
 
-Run `/repo-registry` and give the registry's `owner/name`. It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo. Its "Set up repos" action only says that guided setup is not built yet. The status says "Repo setup not done" until the first repo is bound.
+Run `/repo-registry` and give the registry's `owner/name`. It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo. Its "Set up repos" action only says that guided setup is not built yet. The status says "Repo setup not done" until the first repo is bound. When you have personal entries it also shows how many there are and how many are waiting on pull requests (and how many wait on a pull request in another registry), and how many are hidden because the shared registry already has the same name or GitHub repo.
 
 At startup, in interactive and RPC sessions, the extension asks GitHub whether the published branch changed and downloads it when it did. `PI_OFFLINE=1` and `--offline` stop that.
 

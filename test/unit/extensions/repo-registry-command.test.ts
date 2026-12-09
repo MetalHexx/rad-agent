@@ -177,6 +177,47 @@ describe("status", () => {
     sync: { publishedCommit: SHA, fetchedAt: "2026-12-07T10:00:00.000Z", lastRefresh: { at: "2026-12-07T10:00:00.000Z", ok: true } },
   };
 
+  it("adds the personal counts, the other-registry count and the hidden count when they apply", async () => {
+    const entry = (name: string, extra: Record<string, unknown> = {}) => ({
+      remote: `https://github.com/me/${name}`,
+      github: `me/${name}`,
+      default_branch: "main",
+      description: name,
+      domain: "payments",
+      ...extra,
+    });
+    const pending = (registry: string) => ({ state: "pending", number: 7, url: `https://github.com/${registry}/pull/7`, opened_at: "2026-12-08T00:00:00Z" });
+    seed({ ...connected, bindings: { bindings: {} } });
+    writeFileSync(
+      join(dir, "registry.personal.json"),
+      json({
+        version: 1,
+        repos: {
+          plain: entry("plain"),
+          here: entry("here", { promotion: pending("Acme/registry") }),
+          there: entry("there", { promotion: pending("Other/registry") }),
+          web: entry("web"),
+        },
+      }),
+    );
+    const h = harness();
+    h.select.mockResolvedValueOnce("Close");
+    await h.run();
+    const lines = titleOf(h).split("\n");
+    expect(lines).toContain("4 personal entries (1 waiting on pull requests)");
+    expect(lines).toContain("1 waiting on pull requests in another registry");
+    expect(lines).toContain("1 personal entry hidden by shared ones");
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(76);
+  });
+
+  it("shows no personal lines without personal entries", async () => {
+    seed({ ...connected, bindings: { bindings: {} } });
+    const h = harness();
+    h.select.mockResolvedValueOnce("Close");
+    await h.run();
+    expect(titleOf(h)).not.toContain("personal");
+  });
+
   it("shows five short lines with the registry, counts, copy date and source", async () => {
     seed({ ...connected, bindings: { bindings: { "pay-api": { path: "/x", boundAt: "2026-12-01T00:00:00Z" } } } });
     const h = harness();

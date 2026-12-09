@@ -5,6 +5,7 @@ import { statsSentence } from "../../registry/awareness.js";
 import { readBindings } from "../../registry/bindings.js";
 import { borrowGitHubToken } from "../../registry/credentials.js";
 import type { FetchLike } from "../../registry/github.js";
+import { pendingPulls } from "../../registry/personal.js";
 import { refreshNotice, refreshProblemWords, type Notice } from "../../registry/notices.js";
 import { refreshRegistry, type RefreshOutcome } from "../../registry/refresh.js";
 import type { RunCommand } from "../../registry/run.js";
@@ -74,6 +75,14 @@ function statusTitle(session: RegistrySession, registry: string): string {
     const why = session.unavailable;
     lines.push(why === undefined || why === "no copy yet" ? "No copy yet" : `No copy yet: ${why}`);
   }
+  const personal = session.personal.repos.length + session.personal.domains.length;
+  if (personal > 0) {
+    const pulls = pendingPulls(session.personal, registry);
+    const waiting = pulls.here.reduce((sum, pull) => sum + pull.names.length, 0);
+    lines.push(`${personal} personal ${personal === 1 ? "entry" : "entries"} (${waiting} waiting on pull requests)`);
+    if (pulls.elsewhere > 0) lines.push(`${pulls.elsewhere} waiting on pull requests in another registry`);
+  }
+  if (session.clashes.length > 0) lines.push(`${session.clashes.length} personal ${session.clashes.length === 1 ? "entry" : "entries"} hidden by shared ones`);
   const last = session.lastRefresh ?? readSyncState(session.files).lastRefresh;
   lines.push(`Last refresh: ${last === undefined ? "not run yet" : last.ok ? `worked at ${clock(last.at)}` : `failed: ${last.problem ? refreshProblemWords(last.problem) : "unknown problem"}`}`);
   const bound = Object.keys(session.bindings.bindings).length;
