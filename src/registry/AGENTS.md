@@ -12,7 +12,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `bind.ts`: the write side of bindings: `verifyBindingPath`, `writeBinding`, `defaultCloneParent`, `cloneRepo`.
 - `recognize.ts`: `findStanding`, registered, unregistered, bound-folder or elsewhere.
 - `impact.ts`: `computeImpact`, the registry README's three tiers for a repo (declared, same domain, other groups under the root).
-- `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown.
+- `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown; `LISTED_DESCRIPTION`, the 160 characters lists and search show of a description.
 - `answers.ts`: the four bounded answers (`browseAnswer`, `showAnswer`, `impactAnswer`, `searchAnswer`) and `notAvailableAnswer`.
 - `settings.ts`: `REPO_REGISTRY`, `repoRegistrySettingsSpec`, `loadRepoRegistrySettings`.
 - `store.ts`: the files in `<state>/builtin/repo-registry/` (the copy, its sync record, `registry.local.json`, `registry.personal.json`, and the write clone `source/` with its install record, scripts marker and lock) and their atomic reads and writes.

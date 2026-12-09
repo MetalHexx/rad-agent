@@ -9,6 +9,9 @@ const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 const UNSAFE_PATH = /[\p{Cc}\p{Cf}\u2028\u2029<>"]/u;
 const MAX_PATH = 200;
 
+/** What lists and search show of a description: the length `answers.ts` caps it at and `checks.ts` tells a writer to front-load. */
+export const LISTED_DESCRIPTION = 160;
+
 /**
  * Makes a registry string one short, inert line: whitespace collapsed to single spaces, control characters removed,
  * `<` and `>` turned into parentheses and `"` into `'`, then capped at `max` characters with a trailing `...`.

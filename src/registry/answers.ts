@@ -3,7 +3,7 @@ import { computeImpact } from "./impact.js";
 import type { GroupEntry, RepoEntry } from "./model.js";
 import { pullUrl } from "./personal.js";
 import type { RegistryIndex } from "./tree.js";
-import { dataBlock, footer, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
+import { LISTED_DESCRIPTION, dataBlock, footer, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
 
 /** The fixed bounds on every answer, so an answer's size never grows with the registry. */
 export const ANSWER_CAPS = {
@@ -12,7 +12,7 @@ export const ANSWER_CAPS = {
   domainsPerUmbrella: 15,
   searchResults: 8,
   impactPerTier: 15,
-  description: 160,
+  description: LISTED_DESCRIPTION,
   /** Cap for one repo's own answer (`show`), where the agent needs the whole description to act on it. */
   fullDescription: 1000,
 } as const;

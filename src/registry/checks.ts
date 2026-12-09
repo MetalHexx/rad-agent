@@ -4,7 +4,7 @@
  */
 import { remoteIdentity } from "./identity.js";
 import { BRANCH, GITHUB, OWNER_TEAM, REMOTE, validGithub } from "./model.js";
-import { sanitizeRegistryText } from "./text.js";
+import { LISTED_DESCRIPTION, sanitizeRegistryText } from "./text.js";
 import type { RegistryIndex } from "./tree.js";
 import { PRODUCT } from "../product.js";
 
@@ -13,8 +13,6 @@ export const WRITTEN_DESCRIPTION_MAX = 500;
 export const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const MAX_NAME = 200;
-/** What lists and search show of a description. */
-const LISTED_DESCRIPTION = 160;
 const MAX_PROBLEM_TEXT = 600;
 const HIDDEN = /[\p{Cc}\p{Cf}]/u;
 const LINE_BREAK = /[\n\r\u2028\u2029]/;
