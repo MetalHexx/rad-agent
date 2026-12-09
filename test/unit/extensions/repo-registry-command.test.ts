@@ -39,15 +39,19 @@ interface Server {
   content: string;
   fail?: boolean;
   commit?: string;
+  /** Answers a GitHub API request the registry copy does not serve, as JSON; `undefined` leaves it to the copy. */
+  api?: (url: string) => unknown;
 }
 
-function harness(server: Server = { content: SMALL }) {
+function harness(server: Server = { content: SMALL }, env: NodeJS.ProcessEnv = {}) {
   const urls: string[] = [];
   const settingsWhenFetched: boolean[] = [];
   const fetch: FetchLike = async (url) => {
     urls.push(url);
     settingsWhenFetched.push(existsSync(join(dir, "settings.json")));
     if (server.fail) throw new Error("offline");
+    const api = server.api?.(url);
+    if (api !== undefined) return new Response(JSON.stringify(api));
     return new Response(url.includes("/commits/") ? (server.commit ?? SHA) : server.content);
   };
   const clones: string[][] = [];
@@ -65,7 +69,7 @@ function harness(server: Server = { content: SMALL }) {
   createRepoRegistryExtension({
     product: PRODUCT,
     stateDir,
-    env: {},
+    env,
     githubApi: "http://127.0.0.1:1",
     now: () => new Date("2026-12-08T10:00:00.000Z"),
     fetch,
@@ -402,6 +406,96 @@ describe("status", () => {
       await h.run();
       expect(h.notices()).toEqual([]);
       expect(h.confirm).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("check pending pull requests", () => {
+    const entry = (name: string, extra: Record<string, unknown> = {}) => ({
+      remote: `https://github.com/me/${name}`,
+      github: `me/${name}`,
+      default_branch: "main",
+      description: name,
+      domain: "payments",
+      ...extra,
+    });
+    const pending = (registry: string, number = 7) => ({ state: "pending", number, url: `https://github.com/${registry}/pull/${number}`, opened_at: "2026-12-08T00:00:00Z" });
+    const seedPending = (): void => {
+      seed({ ...connected, bindings: { bindings: {} } });
+      writeFileSync(
+        join(dir, "registry.personal.json"),
+        json({ version: 1, repos: { here: entry("here", { promotion: pending("Acme/registry") }), there: entry("there", { promotion: pending("Other/registry") }), plain: entry("plain") } }),
+      );
+    };
+    const pullApi = (state: "open" | "closed", merged: boolean) => (url: string): unknown => {
+      if (url.endsWith("/repos/Acme/registry/pulls/7")) return { number: 7, state, merged, head: { sha: SHA }, base: { ref: "main" } };
+      if (url.includes(`/commits/${SHA}/check-runs`)) return { total_count: 1, check_runs: [{ name: "validate", status: "completed", conclusion: "success" }] };
+      return undefined;
+    };
+    const personalFile = (): { repos: Record<string, { promotion?: { url: string } }> } => readJson("registry.personal.json") as never;
+    const asked = (h: ReturnType<typeof harness>, n: number): string[] => h.select.mock.calls[n]![1] as string[];
+
+    it("adds the action only while a pull request waits in the connected registry", async () => {
+      seed({ ...connected, bindings: { bindings: {} } });
+      writeFileSync(join(dir, "registry.personal.json"), json({ version: 1, repos: { there: entry("there", { promotion: pending("Other/registry") }) } }));
+      const none = harness();
+      none.select.mockResolvedValueOnce("Close");
+      await none.run();
+      expect(asked(none, 0)).not.toContain("Check pending pull requests");
+
+      seedPending();
+      const some = harness();
+      some.select.mockResolvedValueOnce("Close");
+      await some.run();
+      expect(asked(some, 0)).toEqual(["Refresh now", "Change registry", "Set up repos", "Bind a repo", "Check pending pull requests", "Close"]);
+    });
+
+    it("lists the pull requests with their entries and Back, checks the chosen one without asking again, and drops a closed one", async () => {
+      seedPending();
+      const h = harness({ content: SMALL, api: pullApi("closed", false) }, { GH_TOKEN: "test-token" });
+      h.select.mockResolvedValueOnce("Check pending pull requests").mockResolvedValueOnce("#7 here").mockResolvedValueOnce("Drop it");
+      await h.run();
+
+      expect(asked(h, 1)).toEqual(["#7 here", "Back"]);
+      expect(h.confirm).not.toHaveBeenCalled();
+      expect(h.urls.filter((url) => url.includes("/pulls/7"))).toHaveLength(1);
+      expect(String(h.select.mock.calls[2]![0])).toContain("#7");
+      expect(asked(h, 2)).toEqual(["Keep it personal", "Drop it", "Decide later"]);
+      const repos = personalFile().repos;
+      expect(Object.keys(repos).sort()).toEqual(["plain", "there"]);
+      expect(repos["there"]?.promotion?.url).toBe("https://github.com/Other/registry/pull/7");
+      expect(h.notices()).toEqual([[expect.stringContaining("https://github.com/Acme/registry/pull/7"), "info"]]);
+    });
+
+    it.each(["Back", undefined])("checks nothing when the person picks %s", async (pick) => {
+      seedPending();
+      const h = harness({ content: SMALL, api: pullApi("open", false) }, { GH_TOKEN: "test-token" });
+      h.select.mockResolvedValueOnce("Check pending pull requests").mockResolvedValueOnce(pick);
+      await h.run();
+      expect(h.urls.filter((url) => url.includes("/pulls/"))).toEqual([]);
+      expect(h.notices()).toEqual([]);
+    });
+
+    it("runs its check under the write lock, behind a tool call that already holds it", async () => {
+      seedPending();
+      const h = harness({ content: SMALL, api: pullApi("open", false) }, { GH_TOKEN: "test-token" });
+      await h.emit("session_start", { reason: "reload" });
+      const writeTool = h.tools.get("repo_registry_write") as { execute(...args: unknown[]): Promise<unknown> };
+
+      let release: (answer: boolean) => void = () => {};
+      h.confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => (release = resolve)));
+      const toolCall = writeTool.execute("id", { action: "check", pr: 7 }, undefined, undefined, h.ctx);
+      await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1));
+
+      h.select.mockResolvedValueOnce("Check pending pull requests").mockResolvedValueOnce("#7 here");
+      const command = h.run();
+      await vi.waitFor(() => expect(h.select).toHaveBeenCalledTimes(2));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(h.urls.filter((url) => url.includes("/pulls/7"))).toEqual([]);
+
+      release(false);
+      await toolCall;
+      await command;
+      expect(h.urls.filter((url) => url.includes("/pulls/7"))).toHaveLength(1);
     });
   });
 

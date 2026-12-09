@@ -31,10 +31,10 @@ the skills. Read a module's `AGENTS.md` before editing it.
 A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` skill) and one line here. A change that contradicts a guide updates it in the same commit.
 
 - [src/host](src/host/AGENTS.md): the `rad-agent` command: sets up pi's environment and state, routes `update`, loads pi.
-- [src/extensions](src/extensions/AGENTS.md): the built-in pi extensions, one folder each: branding (header, terminal title), welcome and repo-registry (prompt section, query, bind and write tools, `/repo-registry`).
+- [src/extensions](src/extensions/AGENTS.md): the built-in pi extensions, one folder each: branding (header, terminal title), welcome and repo-registry (prompt section, query, bind and write tools, shared changes as pull requests, `/repo-registry`).
 - [src/tui-components](src/tui-components/AGENTS.md): drawing helpers that know nothing of pi: brand colours and the banner.
 - [src/settings](src/settings/AGENTS.md): the shared, pi-free settings resolver for the built-ins' own folders.
-- [src/registry](src/registry/AGENTS.md): the repo registry's pi-free logic: model, recognition, impact, answers, personal entries, entry checks, refresh and bindings.
+- [src/registry](src/registry/AGENTS.md): the repo registry's pi-free logic: model, recognition, impact, answers, personal entries, entry checks, refresh and bindings, and shared changes: pull requests, the write-only clone and CODEOWNERS.
 - [src/update](src/update/AGENTS.md): the launch-time update check and `rad-agent update`.
 - [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
 - [test](test/AGENTS.md): unit, integration and end-to-end suites, and their support code.

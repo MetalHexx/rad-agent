@@ -16,6 +16,7 @@ import { builtinDir, ensureSchemaCopy, settingsSchema } from "../../settings/ind
 import { isOn } from "../../update/notice.js";
 import { registerRepoRegistryCommand } from "./command.js";
 import { applyRefresh, copyDateOf, createRegistrySession, nearDomains, rebuildIndex, type RegistrySession } from "./session.js";
+import { createSharedPort } from "./shared.js";
 import { createBindTool, createQueryTools, createWriteTool } from "./tools.js";
 
 export interface RepoRegistryExtensionOptions {
@@ -52,6 +53,13 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
       for (const tool of createQueryTools(session)) pi.registerTool(tool);
       pi.registerTool(createBindTool(session, { env: o.env, now, ...(o.run ? { run: o.run } : {}) }));
       pi.registerTool(createWriteTool(session));
+      session.sharedPort = createSharedPort(session, {
+        env: o.env,
+        githubApi: o.githubApi,
+        now,
+        ...(o.fetch ? { fetch: o.fetch } : {}),
+        ...(o.run ? { run: o.run } : {}),
+      });
     }
     registerRepoRegistryCommand(pi, {
       product: o.product,
