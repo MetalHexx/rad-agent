@@ -27,6 +27,8 @@ describe("loadRepoRegistrySettings", () => {
   it.each([
     ["registry", "not a repo"],
     ["registry", "a/b/c"],
+    ["registry", "owner/.."],
+    ["registry", "owner/."],
     ["registry", 5],
     ["syncSuccessNotice", "loud"],
     ["domainSiblingLimit", 101],
@@ -71,6 +73,9 @@ describe("registryFromAddress", () => {
     "not a repo",
     "a/b/c",
     "https://github.com/Acme",
+    "https://github.com/Acme/..",
+    "https://github.com/Acme/../",
+    "git@github.com:Acme/.",
     "https://github.com/Acme/registry/tree/main",
     "https://github.com/Acme/registry?tab=readme",
     "https://github.com/Acme/registry#readme",
