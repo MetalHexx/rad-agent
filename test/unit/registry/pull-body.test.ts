@@ -92,6 +92,31 @@ describe("pullBody", () => {
     expect([...description].length).toBeLessThan(540);
   });
 
+  it("stays under GitHub's limit for a domain with hundreds of repos, and says how many it left out", () => {
+    const repos = Array.from({ length: 200 }, (_v, i) => ({ ...widget, name: `repo-${i}`, github: `Acme/repo-${i}`, remote: `https://github.com/Acme/repo-${i}`, description: "d".repeat(500) }));
+    const summary = repos.map((repo) => `Add repo ${repo.name} to domain labs (registry/acme/labs.yml)`);
+    const body = pullBody(input({ kind: "add-domain", domain: { name: "labs", umbrella: "acme", description: "Experiments" }, repos }, { summary }), "x".repeat(900));
+    expect(body.length).toBeLessThan(65_536);
+    expect(body).toContain("- And 185 more repos:");
+    expect(body).toContain("- 160 more changes in the files below");
+    expect(body).toContain("- Repo: `repo-14`");
+    expect(body).not.toContain("- Repo: `repo-15`");
+    expect(headings(body)).toEqual(["## What changes", "## Entry", "## Why", "## Review", "## Checked"]);
+  });
+
+  it("cuts a description that is still too long, saying so, rather than send one GitHub refuses", () => {
+    const long = { ...widget, name: "w", description: "d".repeat(500) };
+    const files = Array.from({ length: 25 }, (_v, i) => `registry/${"p".repeat(280)}-${i}.yml`);
+    const summary = Array.from({ length: 40 }, () => "s".repeat(500));
+    const body = pullBody(
+      input(
+        { kind: "add-domain", domain: { name: "labs", umbrella: "acme", description: "x" }, repos: Array.from({ length: 15 }, (_v, i) => ({ ...long, name: `${"n".repeat(190)}-${i}`, github: `A/${"g".repeat(130)}`, remote: `https://github.com/A/${"r".repeat(290)}` })) },
+        { summary, files },
+      ),
+    );
+    expect(body.length).toBeLessThan(65_536);
+  });
+
   it("names the reviewers and what could not be confirmed when the person does not own every file", () => {
     const body = pullBody(input(addWidget, { ownership: NOT_OWNED }));
     expect(body).toContain("- Reviewers: `@octocat`, `@acme/payments`");

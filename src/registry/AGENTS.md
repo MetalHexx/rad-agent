@@ -12,7 +12,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `bind.ts`: the write side of bindings: `verifyFolder`, `verifyBindingPath`, `planFolderBinding` (the folder an add records), `writeBinding`, `defaultCloneParent`, `cloneRepo`.
 - `recognize.ts`: `findStanding`, registered, unregistered, bound-folder or elsewhere.
 - `impact.ts`: `computeImpact`, the registry README's three tiers for a repo (declared, same domain, other groups under the root).
-- `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown; `LISTED_DESCRIPTION`, the 160 characters lists and search show of a description.
+- `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown; `LISTED_DESCRIPTION`, the 160 characters lists and search show of a description; `MAX_REASON`, the 500 characters a person's reason for a shared change may run to.
 - `answers.ts`: the four bounded answers (`browseAnswer`, `showAnswer`, `impactAnswer`, `searchAnswer`) and `notAvailableAnswer`.
 - `settings.ts`: `REPO_REGISTRY`, `repoRegistrySettingsSpec`, `loadRepoRegistrySettings`, and `registryFromAddress`, which reduces a GitHub address typed at the `/repo-registry` prompt to `owner/name`. The setting itself still takes only `owner/name`, and so does `settings.json`.
 - `store.ts`: the files in `<state>/builtin/repo-registry/` (the copy, its sync record, `registry.local.json`, `registry.personal.json`, and the write clone `source/` with its install record, scripts marker and lock) and their atomic reads and writes.
@@ -24,7 +24,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `draft.ts`: a repo's `github`, `remote`, `default_branch` and slug from git files alone; `asFolderWrites` and `writtenAsGitHub`, which put an agent's `github` and `remote` in the casing GitHub writes them in.
 - `run.ts`: `RunCommand`, the only way this folder spawns a process, and `promptlessGitEnv`, the prompt-off environment for a git call that must never ask.
 - `source.ts`: the write-only clone of the registry, the registry's npm scripts run on it, the commit and push, and the cross-process source lock.
-- `propose.ts`: `prepareChange` and `openChange`, the two steps the shell puts a confirm dialog between; `pullBody`, the pull request's description (the commit keeps its own short message).
+- `propose.ts`: `prepareChange` and `openChange`, the two steps the shell puts a confirm dialog between; `pullBody`, the pull request's description, its lists capped so it stays under GitHub's 65,536-character limit (the commit keeps its own short message).
 - `credentials.ts`: `borrowGitHubToken`. `github.ts`: every GitHub call, and `fetchErrorWords`, the one set of fixed failure words.
 - `codeowners.ts`: GitHub's CODEOWNERS subset and `ownershipOf`: does the person own every file a change touches.
 - `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange` (which can delete the merged branch afterwards) and `ownBranch`; each borrows its own token and returns fixed-word failures.

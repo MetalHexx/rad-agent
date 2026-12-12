@@ -119,6 +119,10 @@ const MAX_GITHUB = 140;
 const MAX_DESCRIPTION = 500;
 const MAX_FILES_LISTED = 25;
 const MAX_OWNERS_LISTED = 5;
+const MAX_SUMMARY_LISTED = 40;
+const MAX_REPOS_LISTED = 15;
+/** GitHub refuses a description over 65,536 characters; the lists above keep every real change far below it. */
+const MAX_BODY = 60_000;
 
 /**
  * Registry and entry text as an inline code span: sanitized and capped, so GitHub shows it as it is and links no
@@ -147,7 +151,8 @@ function entryLines(change: Change): string[] {
         field("Umbrella", domain.umbrella, MAX_NAME),
         ...(domain.ownerTeam !== undefined ? [field("Owner team", domain.ownerTeam, MAX_LINE)] : []),
         field("Description", domain.description, MAX_DESCRIPTION),
-        ...repos.flatMap((repo) => [field("Repo", repo.name, MAX_NAME), ...repoLines(repo).map((line) => `  ${line}`)]),
+        ...repos.slice(0, MAX_REPOS_LISTED).flatMap((repo) => [field("Repo", repo.name, MAX_NAME), ...repoLines(repo).map((line) => `  ${line}`)]),
+        ...(repos.length > MAX_REPOS_LISTED ? [`- And ${repos.length - MAX_REPOS_LISTED} more repos: ${codeList(repos.slice(MAX_REPOS_LISTED).map((repo) => repo.name), MAX_NAME, MAX_FILES_LISTED)}`] : []),
       ];
     }
     case "edit-repo":
@@ -178,6 +183,11 @@ const codeList = (items: string[], max: number, limit: number): string => {
  * capped but may mention people, because the person wrote it.
  */
 export function pullBody(prepared: Pick<Prepared, "change" | "plan" | "files" | "ownership">, reason?: string): string {
+  const body = pullBodyText(prepared, reason);
+  return body.length <= MAX_BODY ? body : `${body.slice(0, MAX_BODY).trimEnd()}\n\n(cut short: the description was too long for GitHub. The pull request's Files tab holds the whole change.)`;
+}
+
+function pullBodyText(prepared: Pick<Prepared, "change" | "plan" | "files" | "ownership">, reason?: string): string {
   const why = reason === undefined ? "" : sanitizeRegistryText(reason, MAX_REASON);
   const { ownership } = prepared;
   const review = ownership.ownsAll
@@ -189,7 +199,8 @@ export function pullBody(prepared: Pick<Prepared, "change" | "plan" | "files" | 
   return [
     "## What changes",
     "",
-    ...prepared.plan.summary.map((line) => `- ${code(line, MAX_LINE)}`),
+    ...prepared.plan.summary.slice(0, MAX_SUMMARY_LISTED).map((line) => `- ${code(line, MAX_LINE)}`),
+    ...(prepared.plan.summary.length > MAX_SUMMARY_LISTED ? [`- ${prepared.plan.summary.length - MAX_SUMMARY_LISTED} more changes in the files below`] : []),
     "",
     "## Entry",
     "",
