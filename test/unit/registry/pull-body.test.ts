@@ -61,10 +61,10 @@ describe("pullBody", () => {
   });
 
   it("keeps the person's own mentions, strips control characters and markup from their reason, and caps it", () => {
-    const body = pullBody(input(addWidget), `Ask @octocat to look: <b>fast</b>\n\u0007‮${"x".repeat(900)}`);
+    const body = pullBody(input(addWidget), `Ask @octocat to look: <b>fast</b>\n\u0007\u202e${"x".repeat(900)}`);
     const why = body.split("## Why\n\n")[1]!.split("\n\n## Review")[0]!;
     expect(why).toContain("@octocat");
-    expect(why).not.toMatch(/[<>\u0007‮​\n]/);
+    expect(why).not.toMatch(/[<>\u0007\u202e\u200b\n]/);
     expect([...why].length).toBeLessThanOrEqual(MAX_REASON);
     expect(why.endsWith("...")).toBe(true);
   });
@@ -74,7 +74,7 @@ describe("pullBody", () => {
     const body = pullBody(
       input({ kind: "add-repo", repo: { ...hostile, domain: HOSTILE } }, { summary: [`Add repo ${HOSTILE} @octocat #7`], files: [`registry/@octocat/${HOSTILE}.yml`], ownership: { ...NOT_OWNED, reviewers: [HOSTILE, "@octocat"] } }),
     );
-    expect(body).not.toMatch(/[<>"\u0007‮​]/);
+    expect(body).not.toMatch(/[<>"\u0007\u202e\u200b]/);
     const outsideCode = body.replace(/`[^`\n]*`/g, "");
     expect(outsideCode).not.toContain("@octocat");
     expect(outsideCode).not.toContain("evil");

@@ -117,8 +117,8 @@ describe("planFolderBinding", () => {
     mkdirSync(join(temp, "plain"));
     expect(planFolderBinding("MeOrg/Thing", join(temp, "plain"))).toEqual({ kind: "none", why: "unverified" });
     expect(planFolderBinding("MeOrg/Thing", join(temp, "gone"))).toEqual({ kind: "none", why: "unverified" });
-    // Sized from the temp folder, so the path is 215 characters wherever it runs: over the 200 a path may be shown at, under Windows' 260.
-    const long = makeGitRepo(join(temp, "x".repeat(215 - (temp.length + 1))), { origin: "https://github.com/MeOrg/Thing" });
+    // Sized from the temp folder, so the path is 215 characters wherever it runs (over the 200 a path may be shown at, under Windows' 260), and over 200 anyway when the temp folder is already long.
+    const long = makeGitRepo(join(temp, "x".repeat(Math.max(1, 215 - (temp.length + 1)))), { origin: "https://github.com/MeOrg/Thing" });
     expect(long.length).toBeGreaterThan(200);
     expect(planFolderBinding("MeOrg/Thing", long)).toEqual({ kind: "none", why: "unsafe" });
   });
