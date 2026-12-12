@@ -5,13 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRegistrySession, rebuildIndex, type RegistrySession } from "../../../src/extensions/repo-registry/session.js";
 import { createWriteTool } from "../../../src/extensions/repo-registry/tools.js";
 import { runWriteFlow, type SharedPort, type WriteRequest, type WriteUI } from "../../../src/extensions/repo-registry/write.js";
+import { readBindings } from "../../../src/registry/bindings.js";
 import { readPersonal, writePersonal, type PersonalEntries } from "../../../src/registry/personal.js";
 import { registryFiles } from "../../../src/registry/store.js";
-import { HOSTILE, makeGitRepo, smallRegistries, toRegistry, type RegistryDocument } from "../../support/registry-fixtures.js";
+import { HOSTILE, makeGitRepo, makeWorktree, smallRegistries, toRegistry, type RegistryDocument } from "../../support/registry-fixtures.js";
 
 const KEEP = "Keep it personal (this machine only)";
 const SHARE = "Share it (open a pull request)";
 const PULL = "https://github.com/Acme/registry/pull/7";
+const NOW = new Date("2026-12-12T08:00:00.000Z");
 const PROMOTION = { state: "pending" as const, number: 7, url: PULL, openedAt: "2026-12-08T00:00:00.000Z" };
 
 let temp: string;
@@ -59,7 +61,7 @@ function fakePort() {
   return { port: { propose, check, merge } as unknown as SharedPort, propose, check, merge };
 }
 
-const run = (req: WriteRequest, f = fakeUI(), hasUI = true) => runWriteFlow(session, req, f.ui, { hasUI, cwd: here, port: fake.port });
+const run = (req: WriteRequest, f = fakeUI(), hasUI = true) => runWriteFlow(session, req, f.ui, { hasUI, cwd: here, port: fake.port, now: () => NOW });
 const addNew = (extra: Partial<WriteRequest> = {}): WriteRequest => ({ action: "add", domain: "payments", description: "A new thing", ...extra });
 const personalFile = () => {
   const read = readPersonal(session.files.personal);
@@ -239,6 +241,134 @@ describe("add", () => {
     expect(options).toEqual([KEEP, "Cancel"]);
     expect(title).toContain("pull request #7");
     expect(personalFile().repos.map((repo) => repo.name)).toEqual(["new-thing"]);
+  });
+});
+
+describe("add: recording the folder in the same yes", () => {
+  const folderLine = (f: ReturnType<typeof fakeUI>): string | undefined => f.select.mock.calls[0]![0].split("\n").find((line) => /^(Folder|No folder)/.test(line));
+  const bound = () => {
+    const read = readBindings(session.files.local);
+    if (!read.ok) throw new Error(read.problem);
+    return read.file.bindings;
+  };
+
+  it("shows the folder in the dialog, and records it when the entry is kept", async () => {
+    const f = fakeUI({ select: KEEP });
+    const answer = await run(addNew(), f);
+    expect(folderLine(f)).toBe(`Folder: ${here} will be recorded as where new-thing lives on this machine once the entry is saved.`);
+    expect(bound()).toEqual({ "new-thing": { path: here, boundAt: NOW.toISOString() } });
+    expect(session.bindings.bindings["new-thing"]?.path).toBe(here);
+    expect(answer).toContain(`The folder "${here}" is recorded as where "new-thing" lives on this machine.`);
+    expect(f.select).toHaveBeenCalledTimes(1);
+    expect(f.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each([["Cancel"], [undefined], ["something else"]])("records nothing when the select answers %s", async (choice) => {
+    await run(addNew(), fakeUI({ select: choice }));
+    expect(existsSync(session.files.local)).toBe(false);
+    expect(session.bindings.bindings).toEqual({});
+  });
+
+  it("records nothing with no UI, and nothing for a request that only asks what is missing", async () => {
+    await run(addNew(), fakeUI({ select: KEEP }), false);
+    await run({ action: "add" }, fakeUI({ select: KEEP }));
+    expect(existsSync(session.files.local)).toBe(false);
+  });
+
+  it("records nothing when the entry could not be saved", async () => {
+    mkdirSync(join(temp, "state"), { recursive: true });
+    writeFileSync(session.files.personal, "{ nope");
+    const answer = await run(addNew(), fakeUI({ select: KEEP }));
+    expect(answer).toContain("Nothing was saved");
+    expect(answer).not.toContain("recorded");
+    expect(existsSync(session.files.local)).toBe(false);
+  });
+
+  it("keeps the entry and says no folder was recorded when the bindings file is unreadable, leaving it as it was", async () => {
+    mkdirSync(join(temp, "state"), { recursive: true });
+    writeFileSync(session.files.local, "{ my notes");
+    const answer = await run(addNew(), fakeUI({ select: KEEP }));
+    expect(personalFile().repos.map((repo) => repo.name)).toEqual(["new-thing"]);
+    expect(answer).toContain("Added");
+    expect(answer).toContain("No folder was recorded");
+    expect(answer).toContain("the bindings file could not be written");
+    expect(readFileSync(session.files.local, "utf8")).toBe("{ my notes");
+  });
+
+  it("records the main checkout, not the worktree the person stands in, and the dialog says so", async () => {
+    const worktree = makeWorktree(here, join(temp, "wt", "feature"));
+    const f = fakeUI({ select: KEEP });
+    await run(addNew({ path: worktree }), f);
+    expect(folderLine(f)).toBe(`Folder: ${here} (the main checkout; you are in a worktree) will be recorded as where new-thing lives on this machine once the entry is saved.`);
+    expect(bound()["new-thing"]?.path).toBe(here);
+  });
+
+  it("offers no folder for a repo that is not the folder's own, and records none", async () => {
+    const f = fakeUI({ select: KEEP });
+    await run(addNew({ github: "Other/widget", remote: "https://github.com/Other/widget", defaultBranch: "trunk" }), f);
+    expect(folderLine(f)).toBeUndefined();
+    expect(personalFile().repos.map((repo) => repo.name)).toEqual(["widget"]);
+    expect(existsSync(session.files.local)).toBe(false);
+  });
+
+  it("says no folder will be recorded when its path can't be shown whole, and still keeps the entry", async () => {
+    const long = makeGitRepo(join(temp, "x".repeat(170)), { origin: "https://github.com/me/new-thing" });
+    const f = fakeUI({ select: KEEP });
+    const answer = await runWriteFlow(session, addNew(), f.ui, { hasUI: true, cwd: long, port: fake.port, now: () => NOW });
+    expect(folderLine(f)).toBe("No folder will be recorded: its path can't be shown safely.");
+    expect(answer).toContain("No folder was recorded");
+    expect(personalFile().repos.map((repo) => repo.name)).toEqual(["new-thing"]);
+    expect(existsSync(session.files.local)).toBe(false);
+  });
+
+  it("replaces an older binding for the same name and keeps the others", async () => {
+    mkdirSync(join(temp, "state"), { recursive: true });
+    writeFileSync(
+      session.files.local,
+      JSON.stringify({ bindings: { "New-Thing": { path: join(temp, "old"), boundAt: "2026-01-01T00:00:00.000Z" }, ledger: { path: join(temp, "ledger"), boundAt: "2026-01-02T00:00:00.000Z" } } }),
+    );
+    await run(addNew(), fakeUI({ select: KEEP }));
+    expect(bound()).toEqual({ ledger: { path: join(temp, "ledger"), boundAt: "2026-01-02T00:00:00.000Z" }, "new-thing": { path: here, boundAt: NOW.toISOString() } });
+  });
+
+  describe("when it is shared", () => {
+    const standIn = () => seedPersonal({ repos: [mine("new-thing", { promotion: PROMOTION })], domains: [] });
+
+    it("records the folder once the pull request has opened and the stand-in is saved", async () => {
+      fake.propose.mockImplementationOnce(async () => {
+        standIn();
+        return "Pull request #7: opened";
+      });
+      const f = fakeUI({ select: SHARE });
+      const answer = await run(addNew(), f);
+      expect(folderLine(f)).toContain(`Folder: ${here} will be recorded`);
+      expect(answer).toContain("Pull request #7: opened");
+      expect(answer).toContain(`The folder "${here}" is recorded`);
+      expect(bound()["new-thing"]?.path).toBe(here);
+    });
+
+    it("records nothing when the pull request did not open, so no stand-in was saved", async () => {
+      const answer = await run(addNew(), fakeUI({ select: SHARE }));
+      expect(answer).toBe("proposed");
+      expect(existsSync(session.files.local)).toBe(false);
+    });
+
+    it("records nothing when sharing an entry that is already personal", async () => {
+      seedPersonal({ repos: [mine("scratch")], domains: [] });
+      fake.propose.mockImplementationOnce(async () => {
+        seedPersonal({ repos: [mine("scratch", { promotion: PROMOTION })], domains: [] });
+        return "Pull request #7: opened";
+      });
+      await run({ action: "share", repo: "scratch" }, fakeUI());
+      expect(existsSync(session.files.local)).toBe(false);
+    });
+  });
+
+  it("adds no folder line to a new domain", async () => {
+    const f = fakeUI({ select: KEEP });
+    await run({ action: "add_domain", domain: "labs", umbrella: "acme", description: "Experiments" }, f);
+    expect(f.select.mock.calls[0]![0]).not.toMatch(/Folder/i);
+    expect(existsSync(session.files.local)).toBe(false);
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cloneRepo, defaultCloneParent, verifyBindingPath, writeBinding } from "../../../src/registry/bind.js";
+import { cloneRepo, defaultCloneParent, planFolderBinding, verifyBindingPath, verifyFolder, writeBinding } from "../../../src/registry/bind.js";
 import { readBindings, type BindingsFile } from "../../../src/registry/bindings.js";
 import { findGitLocation } from "../../../src/registry/location.js";
 import { neutralCwd, type RunCommand, type RunOptions, type RunResult } from "../../../src/registry/run.js";
@@ -41,6 +41,57 @@ describe("verifyBindingPath", () => {
     const main = makeGitRepo(join(temp, "main"), { origin: "https://github.com/acme/pay-api" });
     const worktree = makeWorktree(main, join(temp, "wt", "feature"));
     expect(verifyBindingPath(index, "pay-api", worktree)).toEqual({ ok: false, problem: "that folder is a worktree", mainCheckout: main });
+  });
+});
+
+describe("verifyFolder", () => {
+  it("checks a folder against a GitHub identity with no registry, ignoring case", () => {
+    const folder = makeGitRepo(join(temp, "thing"), { origin: "https://github.com/MeOrg/Thing" });
+    expect(verifyFolder("meorg/thing", folder)).toEqual({ ok: true, root: folder });
+    expect(verifyFolder("MEORG/THING", folder)).toEqual({ ok: true, root: folder });
+    expect(verifyFolder("meorg/other", folder)).toEqual({ ok: false, problem: "that folder holds a different repo" });
+    expect(verifyFolder("meorg/thing", join(temp, "gone"))).toEqual({ ok: false, problem: "that folder doesn't exist" });
+  });
+});
+
+describe("planFolderBinding", () => {
+  it("records the repo's root for a folder, or a folder inside it", () => {
+    const folder = makeGitRepo(join(temp, "thing"), { origin: "https://github.com/MeOrg/Thing" });
+    mkdirSync(join(folder, "src"));
+    expect(planFolderBinding("MeOrg/Thing", folder)).toEqual({ kind: "record", path: folder, worktree: false });
+    expect(planFolderBinding("meorg/thing", join(folder, "src"))).toEqual({ kind: "record", path: folder, worktree: false });
+  });
+
+  it("records the main checkout for a worktree, and says it was one", () => {
+    const main = makeGitRepo(join(temp, "main"), { origin: "https://github.com/MeOrg/Thing" });
+    const worktree = makeWorktree(main, join(temp, "wt", "feature"));
+    expect(planFolderBinding("MeOrg/Thing", worktree)).toEqual({ kind: "record", path: main, worktree: true });
+  });
+
+  it("records nothing for a worktree whose main checkout is not a .git folder's parent", () => {
+    const bare = join(temp, "bare.git");
+    const gitDir = join(bare, "worktrees", "wt");
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(join(bare, "config"), '[remote "origin"]\n\turl = https://github.com/MeOrg/Thing\n');
+    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/feature\n");
+    writeFileSync(join(gitDir, "commondir"), "../..\n");
+    const worktree = join(temp, "wt");
+    mkdirSync(worktree);
+    writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+    expect(findGitLocation(worktree)).toMatchObject({ worktree: true });
+    expect(findGitLocation(worktree)?.mainCheckout).toBeUndefined();
+    expect(planFolderBinding("MeOrg/Thing", worktree)).toEqual({ kind: "none", why: "worktree" });
+  });
+
+  it("records nothing for another repo, a folder outside git, or a path that can't be shown whole", () => {
+    const folder = makeGitRepo(join(temp, "thing"), { origin: "https://github.com/MeOrg/Thing" });
+    expect(planFolderBinding("other/thing", folder)).toEqual({ kind: "none", why: "unverified" });
+    mkdirSync(join(temp, "plain"));
+    expect(planFolderBinding("MeOrg/Thing", join(temp, "plain"))).toEqual({ kind: "none", why: "unverified" });
+    expect(planFolderBinding("MeOrg/Thing", join(temp, "gone"))).toEqual({ kind: "none", why: "unverified" });
+    const long = makeGitRepo(join(temp, "x".repeat(170)), { origin: "https://github.com/MeOrg/Thing" });
+    expect(long.length).toBeGreaterThan(200);
+    expect(planFolderBinding("MeOrg/Thing", long)).toEqual({ kind: "none", why: "unsafe" });
   });
 });
 

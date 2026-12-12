@@ -60,7 +60,7 @@ export function createRepoRegistryExtension(o: RepoRegistryExtensionOptions): Ex
         ...(o.run ? { run: o.run } : {}),
       });
       session.sharedPort = port;
-      pi.registerTool(createWriteTool(session, port));
+      pi.registerTool(createWriteTool(session, port, { now }));
     }
     registerRepoRegistryCommand(pi, {
       product: o.product,

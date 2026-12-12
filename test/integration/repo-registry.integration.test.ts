@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { borrowGitHubToken } from "../../src/registry/credentials.js";
 import { GITHUB_API } from "../../src/registry/github.js";
@@ -13,7 +13,7 @@ import { readCopy, registryFiles } from "../../src/registry/store.js";
 import { indexRegistry } from "../../src/registry/tree.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
 import { ENV_GITHUB_API_URL, PRODUCT } from "../../src/product.js";
-import { MERGED_WORDS, WRITE_NO_UI } from "../../src/registry/write-answers.js";
+import { MERGED_STAND_IN, MERGED_WORDS, WRITE_NO_UI } from "../../src/registry/write-answers.js";
 import { startFakeGitHub, type FakeGitHub } from "../support/fake-github.js";
 import { REPO_ROOT, runOnce, startRpc, type RpcSession } from "../support/rad-agent-process.js";
 import { makeGitRepo } from "../support/registry-fixtures.js";
@@ -187,6 +187,8 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
   let stub: StubModel | undefined;
   const personalFile = () => join(sandbox.stateDir, "builtin", "repo-registry", "registry.personal.json");
   const readPersonalFile = () => JSON.parse(readFileSync(personalFile(), "utf8")) as { repos: Record<string, Record<string, unknown>> };
+  const bindingsFile = () => join(sandbox.stateDir, "builtin", "repo-registry", "registry.local.json");
+  const readBindingsFile = () => JSON.parse(readFileSync(bindingsFile(), "utf8")) as { bindings: Record<string, { path: string }> };
 
   beforeEach(async () => {
     sandbox = await createSandbox();
@@ -257,6 +259,9 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     expect(result).toContain("personal");
     expect(readPersonalFile().repos["beta"]).toMatchObject({ github: "Example/Beta", domain: "payments" });
     expect(readPersonalFile().repos["beta"]).not.toHaveProperty("promotion");
+    expect(result).toContain("is recorded as where");
+    expect(Object.keys(readBindingsFile().bindings)).toEqual(["beta"]);
+    expect(resolve(readBindingsFile().bindings["beta"]!.path)).toBe(resolve(sandbox.cwd));
     expect(source.branches()).toEqual(["main"]);
     expect(github.requests.filter((r) => r.method === "POST")).toEqual([]);
   }, 240_000);
@@ -275,6 +280,8 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     expect(opened).toHaveLength(1);
     expect(opened[0]!.body).toMatchObject({ head: branches[0], base: "main" });
     expect(readPersonalFile().repos["beta"]?.["promotion"]).toMatchObject({ state: "pending", url: `https://github.com/${source.registry}/pull/1` });
+    expect(result).toContain("is recorded as where");
+    expect(resolve(readBindingsFile().bindings["beta"]!.path)).toBe(resolve(sandbox.cwd));
     expect(github.requests.filter((r) => r.authorization !== undefined)).toEqual([]);
   }, 300_000);
 
@@ -282,6 +289,7 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     const result = await runWrite({ action: "merge", pr: 1 }, [{ confirm: true }, { confirm: true }]);
 
     expect(result).toContain(MERGED_WORDS);
+    expect(result).not.toContain(MERGED_STAND_IN);
     const merges = github.requests.filter((r) => r.method === "PUT" && r.path === `/repos/${source.registry}/pulls/1/merge`);
     expect(merges).toHaveLength(1);
     expect(merges[0]!.body).toEqual({ merge_method: "merge", sha: "b".repeat(40) });
@@ -294,6 +302,7 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     expect(run.code, run.stderr).toBe(0);
     expect(toolResult(stub!, 1)).toContain(WRITE_NO_UI);
     expect(existsSync(personalFile())).toBe(false);
+    expect(existsSync(bindingsFile())).toBe(false);
     expect(source.branches()).toEqual(["main"]);
     expect(github.requests.filter((r) => r.method !== "GET")).toEqual([]);
   }, 240_000);

@@ -284,6 +284,22 @@ describe("status", () => {
     expect(titleOf(after).split("\n")[4]).toBe("0 repos bound on this machine");
   });
 
+  it("counts the folder an add recorded, so one add ends 'repo setup not done'", async () => {
+    seed(connected);
+    const folder = makeGitRepo(join(root, "code", "new-thing"), { origin: "https://github.com/me/new-thing" });
+    const h = harness();
+    await h.emit("session_start", { reason: "reload" });
+    h.select.mockResolvedValueOnce("Keep it personal (this machine only)");
+    const write = h.tools.get("repo_registry_write") as { execute(...args: unknown[]): Promise<{ content: Array<{ text: string }> }> };
+    const result = await write.execute("id", { action: "add", domain: "payments", description: "A new thing" }, undefined, undefined, { hasUI: true, ui: h.ctx.ui, cwd: folder });
+    expect(result.content[0]!.text).toContain("is recorded as where");
+    expect(readJson("registry.local.json")).toEqual({ bindings: { "new-thing": { path: folder, boundAt: "2026-12-08T10:00:00.000Z" } } });
+
+    h.select.mockReset().mockResolvedValueOnce("Close");
+    await h.run();
+    expect(titleOf(h).split("\n").at(-1)).toBe("1 repo bound on this machine");
+  });
+
   describe("set up repos", () => {
     it("says guided setup is not built yet and does nothing else", async () => {
       seed(connected);

@@ -13,6 +13,7 @@ import {
   type RepoFields,
 } from "../../registry/checks.js";
 import { notAvailableAnswer } from "../../registry/answers.js";
+import { planFolderBinding, type FolderPlan } from "../../registry/bind.js";
 import { asFolderWrites, draftFromFolder, type RepoFacts } from "../../registry/draft.js";
 import type { GroupEntry, RepoEntry } from "../../registry/model.js";
 import { addDomain, addRepo, editDomain, editRepo, moveRepo, removeDomain, removeRepo, type PersonalOp, type PersonalEntries } from "../../registry/personal.js";
@@ -26,6 +27,7 @@ import {
   domainPreview,
   editDomainChange,
   editRepoChange,
+  folderAnswer,
   holdsReposAnswer,
   moveRepoChange,
   noDraftAnswer,
@@ -49,7 +51,9 @@ import {
   WRITE_FAILED,
   WRITE_NO_UI,
   type Change,
+  type FolderOutcome,
 } from "../../registry/write-answers.js";
+import { recordBinding } from "./bind.js";
 import { updatePersonal, withWriteLock, type RegistrySession } from "./session.js";
 import type { SharedPort, WriteUI } from "./shared-port.js";
 
@@ -77,6 +81,7 @@ interface Flow {
   ui: WriteUI;
   cwd: string;
   port: SharedPort;
+  now: () => Date;
 }
 
 const KEEP = "Keep it personal (this machine only)";
@@ -102,13 +107,18 @@ const isPlainDomain = (index: RegistryIndex, group: GroupEntry): boolean => grou
  * enforced here: without a UI nothing runs, every personal write and every share waits for the person's choice, and
  * nothing in the request can answer it. The whole flow holds the write lock once; port methods run inside it. Never throws.
  */
-export async function runWriteFlow(session: RegistrySession, req: WriteRequest, ui: WriteUI, o: { hasUI: boolean; cwd: string; port: SharedPort }): Promise<string> {
+export async function runWriteFlow(
+  session: RegistrySession,
+  req: WriteRequest,
+  ui: WriteUI,
+  o: { hasUI: boolean; cwd: string; port: SharedPort; now?: () => Date },
+): Promise<string> {
   if (!o.hasUI) return WRITE_NO_UI;
   try {
     return await withWriteLock(session, async () => {
       const { index } = session;
       if (!index) return notAvailableAnswer(session.unavailable ?? "no copy yet");
-      return await dispatch({ session, index, ui, cwd: o.cwd, port: o.port }, req);
+      return await dispatch({ session, index, ui, cwd: o.cwd, port: o.port, now: o.now ?? (() => new Date()) }, req);
     });
   } catch {
     return WRITE_FAILED;
@@ -199,13 +209,34 @@ async function addRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   const problems = checkRepo(draft, f.index);
   if (problems.length > 0) return problemsAnswer(problems);
 
+  // The folder the draft came from is where the repo lives here, and the person sees that before the one yes.
+  const recording = drafted.ok && same(draft.github, drafted.facts.github) ? planFolderBinding(draft.github, req.path !== undefined ? absolute(req.path, f.cwd) : f.cwd) : undefined;
   const pending = f.index.group(draft.domain)?.personal?.pending;
   const canShare = pending === undefined;
-  const choice = await f.ui.select(repoPreview(draft, pending?.number).join("\n"), [KEEP, ...(canShare ? [SHARE] : []), CANCEL]);
-  if (choice === KEEP) return save(f, (entries) => addRepo(entries, draft), savedRepoAnswer(draft, canShare));
-  if (choice === SHARE && canShare) return f.port.propose({ kind: "add-repo", draft, consented: true }, f.ui);
+  const choice = await f.ui.select(repoPreview(draft, pending?.number, recording).join("\n"), [KEEP, ...(canShare ? [SHARE] : []), CANCEL]);
+  if (choice === KEEP) {
+    const problem = updatePersonal(f.session, (entries) => addRepo(entries, draft));
+    if (problem !== undefined) return saveProblemAnswer(problem);
+    return withFolder(savedRepoAnswer(draft, canShare), recordFolder(f, draft.name, recording), draft.name);
+  }
+  if (choice === SHARE && canShare) {
+    const answer = await f.port.propose({ kind: "add-repo", draft, consented: true }, f.ui);
+    // The stand-in is saved only once the pull request has opened; without it nothing here waits on the repo.
+    const kept = f.session.index?.repo(draft.name)?.personal !== undefined;
+    return kept ? withFolder(answer, recordFolder(f, draft.name, recording), draft.name) : answer;
+  }
   return DECLINED;
 }
+
+/** Records the folder the add offered, after the entry is saved. `undefined`: no folder was offered. A failure keeps the entry. */
+function recordFolder(f: Flow, repo: string, plan: FolderPlan | undefined): FolderOutcome | undefined {
+  if (plan === undefined) return undefined;
+  if (plan.kind === "none") return { kind: "not-recorded", why: plan.why };
+  return recordBinding(f.session, repo, plan.path, f.now()) === undefined ? { kind: "recorded", path: plan.path } : { kind: "not-recorded", why: "write" };
+}
+
+const withFolder = (answer: string, outcome: FolderOutcome | undefined, repo: string): string =>
+  outcome === undefined ? answer : `${answer}\n${folderAnswer(outcome, repo)}`;
 
 async function addDomainFlow(f: Flow, req: WriteRequest): Promise<string> {
   const { domain: name, umbrella, description } = req;

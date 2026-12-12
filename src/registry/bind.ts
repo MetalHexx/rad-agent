@@ -5,7 +5,7 @@ import { remoteIdentity } from "./identity.js";
 import { findGitLocation, type GitLocation } from "./location.js";
 import { REMOTE } from "./model.js";
 import { neutralCwd, promptlessGitEnv, runCommand, type RunCommand } from "./run.js";
-import { sanitizeRegistryText } from "./text.js";
+import { safeDisplayPath, sanitizeRegistryText } from "./text.js";
 import type { RegistryIndex } from "./tree.js";
 
 const CLONE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -22,17 +22,15 @@ const isDirectory = (path: string): boolean => {
 };
 
 /**
- * Whether a folder is a working checkout of the registry repo `repo`, from files alone. Problems are fixed words
+ * Whether a folder is a working checkout of the GitHub repo `github`, from files alone. Problems are fixed words
  * that echo nothing read from the folder. A worktree is refused with `mainCheckout` so the caller can offer it.
  */
-export function verifyBindingPath(index: RegistryIndex, repo: string, path: string): VerifyResult {
-  const entry = index.repo(repo);
-  if (!entry) return { ok: false, problem: "that repo isn't in the registry" };
+export function verifyFolder(github: string, path: string): VerifyResult {
   const folder = resolve(path);
   if (!isDirectory(folder)) return { ok: false, problem: "that folder doesn't exist" };
   const location = findGitLocation(folder);
   if (!location) return { ok: false, problem: "that folder isn't a git repo" };
-  const wanted = entry.github.toLowerCase();
+  const wanted = github.toLowerCase();
   if (!location.remotes.some((remote) => remoteIdentity(remote.url) === wanted)) {
     return { ok: false, problem: "that folder holds a different repo" };
   }
@@ -40,6 +38,34 @@ export function verifyBindingPath(index: RegistryIndex, repo: string, path: stri
     return { ok: false, problem: "that folder is a worktree", ...(location.mainCheckout ? { mainCheckout: location.mainCheckout } : {}) };
   }
   return { ok: true, root: location.root };
+}
+
+/** `verifyFolder` for a repo that is in the registry, by name. */
+export function verifyBindingPath(index: RegistryIndex, repo: string, path: string): VerifyResult {
+  const entry = index.repo(repo);
+  if (!entry) return { ok: false, problem: "that repo isn't in the registry" };
+  return verifyFolder(entry.github, path);
+}
+
+/** Why an add records no folder: a worktree whose main checkout isn't known, a path that can't be shown, or a folder that isn't the repo. */
+export type NoFolderWhy = "worktree" | "unsafe" | "unverified";
+
+/** The folder an add records as where the repo lives, or why none is. `worktree`: the person stands in one, and `path` is its main checkout. */
+export type FolderPlan = { kind: "record"; path: string; worktree: boolean } | { kind: "none"; why: NoFolderWhy };
+
+/**
+ * The folder to record for a repo just added from `folder`: its root, or for a worktree its main checkout (worktrees
+ * are never bound). Nothing is recorded unless the folder is a checkout of `github` whose path can be shown whole.
+ */
+export function planFolderBinding(github: string, folder: string): FolderPlan {
+  const location = findGitLocation(folder);
+  if (!location) return { kind: "none", why: "unverified" };
+  const path = location.worktree ? location.mainCheckout : location.root;
+  if (path === undefined) return { kind: "none", why: "worktree" };
+  const verified = verifyFolder(github, path);
+  if (!verified.ok) return { kind: "none", why: "unverified" };
+  if (safeDisplayPath(verified.root) === undefined) return { kind: "none", why: "unsafe" };
+  return { kind: "record", path: verified.root, worktree: location.worktree };
 }
 
 /**

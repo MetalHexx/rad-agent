@@ -3,11 +3,12 @@
  * Names, `github`, `remote`, branches and descriptions come from the agent, a folder's git files or the registry, so
  * none reaches a dialog or an answer except through `sanitizeRegistryText`; the shell never formats one itself.
  */
+import type { FolderPlan, NoFolderWhy } from "./bind.js";
 import type { DomainDraft, RepoDraft, RepoEdit, RepoFields } from "./checks.js";
 import { ownershipWords, type Ownership } from "./codeowners.js";
 import type { ChecksState } from "./github.js";
 import type { ProposeFailure } from "./propose.js";
-import { dataBlock, quoteRegistryText, sanitizeRegistryText } from "./text.js";
+import { dataBlock, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
 import { PRODUCT } from "../product.js";
 
 const MAX_NAME = 200;
@@ -62,6 +63,27 @@ const personalMarks = "repo_registry_show and repo_registry_browse mark it perso
 
 export const savedRepoAnswer = (draft: RepoDraft, canShare: boolean): string =>
   `Added ${quoted(draft.name)} as a personal repo in ${quoted(draft.domain)}; it stays on this machine. ${personalMarks}${canShare ? shareHint("repo", draft.name) : ""}`;
+
+/** What happened to the folder an add offered to record. */
+export type FolderOutcome = { kind: "recorded"; path: string } | { kind: "not-recorded"; why: NoFolderWhy | "write" };
+
+const NO_FOLDER: Record<NoFolderWhy | "write", string> = {
+  worktree: "you are in a worktree and its main checkout can't be found",
+  unsafe: "its path can't be shown safely",
+  unverified: "it can't be confirmed as this repo",
+  write: "the bindings file could not be written",
+};
+
+/** One line for the agent after an add: the folder is recorded as where the repo lives, or it was not and why. */
+export function folderAnswer(outcome: FolderOutcome, repo: string): string {
+  if (outcome.kind === "not-recorded") {
+    return `No folder was recorded for ${quoted(repo)} (${NO_FOLDER[outcome.why]}); repo_registry_bind records one later, after the person confirms.`;
+  }
+  const shown = safeDisplayPath(outcome.path);
+  return shown === undefined
+    ? `The folder is recorded as where ${quoted(repo)} lives on this machine.`
+    : `The folder "${shown}" is recorded as where ${quoted(repo)} lives on this machine.`;
+}
 
 export const savedDomainAnswer = (draft: DomainDraft): string =>
   `Added ${quoted(draft.name)} as a personal domain under ${quoted(draft.umbrella)}; it stays on this machine. ${personalMarks} Add repos to it with action add and domain ${quoted(draft.name)}.${shareHint("domain", draft.name)}`;
@@ -124,8 +146,17 @@ export function domainMissingAnswer(draft: Partial<DomainDraft>, missing: string
 
 const waitingNote = (number: number): string => `Its domain is waiting on pull request #${number}, so it can only be kept personal for now.`;
 
-/** The dialog title for a new repo: every field, then the pending-domain note when it applies. */
-export function repoPreview(draft: RepoDraft, pendingDomain?: number): string[] {
+/** The dialog line about the folder an add records, for the person: unquoted, and only a path that can be shown whole. */
+function folderLine(plan: FolderPlan, repo: string): string {
+  if (plan.kind === "none") return `No folder will be recorded: ${NO_FOLDER[plan.why]}.`;
+  const shown = safeDisplayPath(plan.path);
+  if (shown === undefined) return `No folder will be recorded: ${NO_FOLDER.unsafe}.`;
+  const where = plan.worktree ? `${shown} (the main checkout; you are in a worktree)` : shown;
+  return `Folder: ${where} will be recorded as where ${name(repo)} lives on this machine once the entry is saved.`;
+}
+
+/** The dialog title for a new repo: every field, the folder line when there is one, then the pending-domain note when it applies. */
+export function repoPreview(draft: RepoDraft, pendingDomain?: number, folder?: FolderPlan): string[] {
   return [
     "Add this repo to the registry?",
     `Name: ${name(draft.name)}`,
@@ -134,6 +165,7 @@ export function repoPreview(draft: RepoDraft, pendingDomain?: number): string[] 
     `Remote: ${sanitizeRegistryText(draft.remote, MAX_LONG)}`,
     `Default branch: ${sanitizeRegistryText(draft.defaultBranch, MAX_BRANCH)}`,
     `Description: ${sanitizeRegistryText(draft.description, MAX_DESCRIPTION)}`,
+    ...(folder !== undefined ? [folderLine(folder, draft.name)] : []),
     ...(pendingDomain !== undefined ? [waitingNote(pendingDomain)] : []),
   ];
 }

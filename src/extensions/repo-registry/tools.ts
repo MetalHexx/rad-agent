@@ -231,7 +231,7 @@ function writeRequestOf(given: Record<string, unknown>): WriteRequest | undefine
  * `repo_registry_write`. The person's dialog is the gate and it is enforced in `runWriteFlow`, not requested of the
  * model: without a UI nothing runs, and no parameter answers a dialog or skips it.
  */
-export function createWriteTool(session: RegistrySession, port: SharedPort): ToolDefinition {
+export function createWriteTool(session: RegistrySession, port: SharedPort, o: { now?: () => Date } = {}): ToolDefinition {
   const string = { type: "string" } as const;
   return {
     name: "repo_registry_write",
@@ -265,7 +265,7 @@ export function createWriteTool(session: RegistrySession, port: SharedPort): Too
       const req = writeRequestOf(given);
       if (!req) return reply(`Usage: repo_registry_write needs an "action": ${WRITE_ACTIONS.join(", ")}.`);
       if (RENAME_KEYS.some((key) => trimmed(given[key]) !== undefined)) return reply(NAME_CHANGE);
-      return reply(await runWriteFlow(session, req, ctx.ui, { hasUI: ctx.hasUI, cwd: ctx.cwd, port }));
+      return reply(await runWriteFlow(session, req, ctx.ui, { hasUI: ctx.hasUI, cwd: ctx.cwd, port, ...(o.now ? { now: o.now } : {}) }));
     },
   };
 }

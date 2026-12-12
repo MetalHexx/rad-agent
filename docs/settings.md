@@ -25,7 +25,7 @@ A change to `settings.json` applies the next time Rad Agent starts or you run `/
 
 - `registry.json`: your copy of the published registry, exactly as GitHub served it. It is replaced only by a copy that passes validation.
 - `registry.sync.json`: which published commit the copy came from, when it was fetched, and how the last refresh went.
-- `registry.local.json`: your bindings, which repo lives in which folder on this machine. Binding is always confirmed by you first.
+- `registry.local.json`: your bindings, which repo lives in which folder on this machine. Binding is always confirmed by you first. Adding the repo you are standing in records its folder in the same yes, and the dialog names the folder.
 - `registry.personal.json`: your personal entries and any promotions that are waiting on a pull request. Deleting it deletes them.
 - `source/`: Rad Agent's own clone of the registry, used only to prepare shared changes and never read for answers.
 - `source.install.json`: records the dependencies installed in that clone.
@@ -40,7 +40,7 @@ To read a registry repo you can access, the extension borrows a GitHub credentia
 
 ### Connect
 
-Run `/repo-registry` and give the registry's `owner/name`, or its GitHub address such as `https://github.com/owner/name` (only `owner/name` is kept). It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo. Its "Set up repos" action only says that guided setup is not built yet. The status says "Repo setup not done" until the first repo is bound. When you have personal entries it also shows how many there are and how many are waiting on pull requests (and how many wait on a pull request in another registry), and how many are hidden because the shared registry already has the same name or GitHub repo. "Check pending pull requests" appears when any are pending.
+Run `/repo-registry` and give the registry's `owner/name`, or its GitHub address such as `https://github.com/owner/name` (only `owner/name` is kept). It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo. Its "Set up repos" action only says that guided setup is not built yet. The status says "Repo setup not done" until the first repo is bound (or added from inside its own folder, which records the folder). When you have personal entries it also shows how many there are and how many are waiting on pull requests (and how many wait on a pull request in another registry), and how many are hidden because the shared registry already has the same name or GitHub repo. "Check pending pull requests" appears when any are pending.
 
 At startup, in interactive and RPC sessions, the extension asks GitHub whether the published branch changed and downloads it when it did. `PI_OFFLINE=1` and `--offline` stop that.
 

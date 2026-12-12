@@ -113,10 +113,16 @@ function refusal(verified: { problem: string; mainCheckout?: string }): string {
   return `That folder is a worktree, and worktrees are never bound. ${offer}`;
 }
 
-/** Writes the binding and refreshes the session's view of the bindings file. */
-function record(session: RegistrySession, repo: string, root: string, now: Date, said: string): BindResult {
-  if (writeBinding(session.files.local, repo, root, now) !== undefined) return no("The binding could not be saved; nothing was bound.");
+/** Writes the binding and refreshes the session's view of the bindings file. Returns a problem, or `undefined`. */
+export function recordBinding(session: RegistrySession, repo: string, root: string, now: Date): string | undefined {
+  const problem = writeBinding(session.files.local, repo, root, now);
+  if (problem !== undefined) return problem;
   const read = readBindings(session.files.local);
   if (read.ok) session.bindings = read.file;
+  return undefined;
+}
+
+function record(session: RegistrySession, repo: string, root: string, now: Date, said: string): BindResult {
+  if (recordBinding(session, repo, root, now) !== undefined) return no("The binding could not be saved; nothing was bound.");
   return { ok: true, text: said };
 }

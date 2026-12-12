@@ -20,6 +20,7 @@ import {
   addRepoLines,
   editRepoLines,
   domainMissingAnswer,
+  folderAnswer,
   domainPreview,
   editDomainChange,
   editRepoChange,
@@ -61,6 +62,33 @@ describe("dialog texts", () => {
     expect(lines).toHaveLength(8);
     expectInert(lines.join("\n"), { lines: 8 });
     expect(lines.at(-1)).toContain("#7");
+  });
+
+  it("add one folder line, unquoted, saying the folder is recorded once the entry is saved", () => {
+    const plain = repoPreview({ ...draft, name: "thing" }, undefined, { kind: "record", path: "C:\\work\\thing", worktree: false });
+    expect(plain).toHaveLength(8);
+    expect(plain[7]).toBe("Folder: C:\\work\\thing will be recorded as where thing lives on this machine once the entry is saved.");
+    const worktree = repoPreview({ ...draft, name: "thing" }, undefined, { kind: "record", path: "/work/thing", worktree: true });
+    expect(worktree[7]).toContain("/work/thing (the main checkout; you are in a worktree) will be recorded");
+    expect(worktree[7]).not.toContain('"');
+  });
+
+  it("say why no folder is recorded, and keep the pending-domain note last", () => {
+    for (const why of ["worktree", "unsafe", "unverified"] as const) {
+      const lines = repoPreview({ ...draft, name: "thing" }, 7, { kind: "none", why });
+      expect(lines).toHaveLength(9);
+      expect(lines[7]).toMatch(/^No folder will be recorded: .+\.$/);
+      expect(lines.at(-1)).toContain("#7");
+    }
+    expect(repoPreview({ ...draft, name: "thing" }, undefined, { kind: "none", why: "worktree" })[7]).toContain("main checkout can't be found");
+  });
+
+  it("show no folder line when none was offered, and refuse to show a path that can't be shown whole", () => {
+    expect(repoPreview({ ...draft, name: "thing" })).toHaveLength(7);
+    for (const path of ['/work/"quoted"', "/work/<tag>", `/work/${HOSTILE}`, `/${"x".repeat(250)}`]) {
+      const line = repoPreview({ ...draft, name: "thing" }, undefined, { kind: "record", path, worktree: false })[7]!;
+      expect(line).toBe("No folder will be recorded: its path can't be shown safely.");
+    }
   });
 
   it("keep a hostile domain on one line per field", () => {
@@ -210,6 +238,21 @@ describe("shared change texts", () => {
     expect(failed).not.toMatch(/[<>"\u0007\u202e\u200b]/);
     expect(failed.split("\n")).toHaveLength(1);
     for (const text of [passed, failed]) expect(text).toContain(url);
+  });
+
+  it("say the folder was recorded, quoted, or that none was and why", () => {
+    const recorded = folderAnswer({ kind: "recorded", path: "C:\\work\\thing" }, "thing");
+    expect(recorded).toBe('The folder "C:\\work\\thing" is recorded as where "thing" lives on this machine.');
+    for (const why of ["worktree", "unsafe", "unverified", "write"] as const) {
+      const text = folderAnswer({ kind: "not-recorded", why }, HOSTILE);
+      expect(text).toContain("No folder was recorded");
+      expect(text).toContain("repo_registry_bind");
+      expect(text.split("\n")).toHaveLength(1);
+      expect(text).not.toMatch(/[<>\u0007\u202e\u200b]/);
+      expect((text.match(/"/g) ?? []).length).toBe(2);
+    }
+    expect(folderAnswer({ kind: "recorded", path: '/work/"x"' }, "thing")).not.toContain("/work");
+    expect(folderAnswer({ kind: "recorded", path: `/work/${HOSTILE}` }, HOSTILE)).not.toMatch(/[<>\u0007\u202e\u200b]/);
   });
 
   it("say a personal stand-in covers the gap after a merge only when one waits on the pull request", () => {
