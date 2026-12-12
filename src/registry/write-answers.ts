@@ -72,6 +72,7 @@ const NO_FOLDER: Record<NoFolderWhy | "write", string> = {
   worktree: "you are in a worktree and its main checkout can't be found",
   unsafe: "its path can't be shown safely",
   unverified: "it can't be confirmed as this repo",
+  bindings: "the bindings file can't be read",
   write: "the bindings file could not be written",
 };
 
@@ -153,7 +154,9 @@ function folderLine(plan: FolderPlan, repo: string): string {
   const shown = safeDisplayPath(plan.path);
   if (shown === undefined) return `No folder will be recorded: ${NO_FOLDER.unsafe}.`;
   const where = plan.worktree ? `${shown} (the main checkout; you are in a worktree)` : shown;
-  return `Folder: ${where} will be recorded as where ${name(repo)} lives on this machine once the entry is saved.`;
+  const old = plan.replaces === undefined ? undefined : safeDisplayPath(plan.replaces);
+  const replaces = plan.replaces === undefined ? "" : old === undefined ? " It replaces the folder recorded for it now." : ` It replaces the folder recorded for it now, ${old}.`;
+  return `Folder: ${where} will be recorded as where ${name(repo)} lives on this machine once the entry is saved.${replaces}`;
 }
 
 /** The dialog title for a new repo: every field, the folder line when there is one, then the pending-domain note when it applies. */

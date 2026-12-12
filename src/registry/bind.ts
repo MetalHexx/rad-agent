@@ -47,17 +47,22 @@ export function verifyBindingPath(index: RegistryIndex, repo: string, path: stri
   return verifyFolder(entry.github, path);
 }
 
-/** Why an add records no folder: a worktree whose main checkout isn't known, a path that can't be shown, or a folder that isn't the repo. */
-export type NoFolderWhy = "worktree" | "unsafe" | "unverified";
+/** Why an add records no folder: a worktree whose main checkout isn't known, a path that can't be shown, a folder that isn't the repo, or a bindings file that can't be read. */
+export type NoFolderWhy = "worktree" | "unsafe" | "unverified" | "bindings";
 
-/** The folder an add records as where the repo lives, or why none is. `worktree`: the person stands in one, and `path` is its main checkout. */
-export type FolderPlan = { kind: "record"; path: string; worktree: boolean } | { kind: "none"; why: NoFolderWhy };
+/**
+ * The folder an add records as where the repo lives, or why none is. `worktree`: the person stands in one, and `path`
+ * is its main checkout. `replaces`: the folder already recorded under the same name, which the new one takes the place of.
+ */
+export type FolderPlan = { kind: "record"; path: string; worktree: boolean; replaces?: string } | { kind: "none"; why: NoFolderWhy };
 
 /**
  * The folder to record for a repo just added from `folder`: its root, or for a worktree its main checkout (worktrees
- * are never bound). Nothing is recorded unless the folder is a checkout of `github` whose path can be shown whole.
+ * are never bound). Nothing is recorded unless the folder is a checkout of `github` whose path can be shown whole. With
+ * `bindings` (the name the entry will have and the bindings file), nothing is recorded either when that file can't be
+ * read, and a folder already recorded under that name is named as the one it replaces.
  */
-export function planFolderBinding(github: string, folder: string): FolderPlan {
+export function planFolderBinding(github: string, folder: string, bindings?: { name: string; file: string }): FolderPlan {
   const location = findGitLocation(folder);
   if (!location) return { kind: "none", why: "unverified" };
   const path = location.worktree ? location.mainCheckout : location.root;
@@ -65,7 +70,13 @@ export function planFolderBinding(github: string, folder: string): FolderPlan {
   const verified = verifyFolder(github, path);
   if (!verified.ok) return { kind: "none", why: "unverified" };
   if (safeDisplayPath(verified.root) === undefined) return { kind: "none", why: "unsafe" };
-  return { kind: "record", path: verified.root, worktree: location.worktree };
+  if (bindings === undefined) return { kind: "record", path: verified.root, worktree: location.worktree };
+  const read = readBindings(bindings.file);
+  if (!read.ok) return { kind: "none", why: "bindings" };
+  const lower = bindings.name.toLowerCase();
+  const old = Object.entries(read.file.bindings).find(([name]) => name.toLowerCase() === lower)?.[1].path;
+  const replaces = old !== undefined && resolve(old) !== resolve(verified.root) ? old : undefined;
+  return { kind: "record", path: verified.root, worktree: location.worktree, ...(replaces !== undefined ? { replaces } : {}) };
 }
 
 /**

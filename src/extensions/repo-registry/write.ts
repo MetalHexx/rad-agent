@@ -211,7 +211,7 @@ async function addRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   if (problems.length > 0) return problemsAnswer(problems);
 
   // The folder the draft came from is where the repo lives here, and the person sees that before the one yes.
-  const recording = drafted.ok && same(draft.github, drafted.facts.github) ? planFolderBinding(draft.github, req.path !== undefined ? absolute(req.path, f.cwd) : f.cwd) : undefined;
+  const recording = drafted.ok && same(draft.github, drafted.facts.github) ? planFolderBinding(draft.github, req.path !== undefined ? absolute(req.path, f.cwd) : f.cwd, { name: draft.name, file: f.session.files.local }) : undefined;
   const pending = f.index.group(draft.domain)?.personal?.pending;
   const canShare = pending === undefined;
   const choice = await f.ui.select(repoPreview(draft, pending?.number, recording).join("\n"), [KEEP, ...(canShare ? [SHARE] : []), CANCEL]);

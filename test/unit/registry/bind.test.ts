@@ -83,6 +83,34 @@ describe("planFolderBinding", () => {
     expect(planFolderBinding("MeOrg/Thing", worktree)).toEqual({ kind: "none", why: "worktree" });
   });
 
+  describe("with the bindings file", () => {
+    const file = () => join(temp, "state", "registry.local.json");
+    const repo = () => makeGitRepo(join(temp, "thing"), { origin: "https://github.com/MeOrg/Thing" });
+    const bindings = (name: string) => ({ name, file: file() });
+
+    it("is the same plan when there is no file or nothing recorded under the name", () => {
+      const folder = repo();
+      expect(planFolderBinding("MeOrg/Thing", folder, bindings("thing"))).toEqual({ kind: "record", path: folder, worktree: false });
+      writeBinding(file(), "other", join(temp, "other"), new Date());
+      expect(planFolderBinding("MeOrg/Thing", folder, bindings("thing"))).toEqual({ kind: "record", path: folder, worktree: false });
+    });
+
+    it("records nothing when the file can't be read, and leaves it as it is", () => {
+      mkdirSync(join(temp, "state"));
+      writeFileSync(file(), "{ my notes");
+      expect(planFolderBinding("MeOrg/Thing", repo(), bindings("thing"))).toEqual({ kind: "none", why: "bindings" });
+      expect(readFileSync(file(), "utf8")).toBe("{ my notes");
+    });
+
+    it("names the folder already recorded under the name, whatever its case, and only when it is another folder", () => {
+      const folder = repo();
+      writeBinding(file(), "Thing", join(temp, "old-place"), new Date());
+      expect(planFolderBinding("MeOrg/Thing", folder, bindings("thing"))).toEqual({ kind: "record", path: folder, worktree: false, replaces: join(temp, "old-place") });
+      writeBinding(file(), "thing", folder, new Date());
+      expect(planFolderBinding("MeOrg/Thing", folder, bindings("thing"))).toEqual({ kind: "record", path: folder, worktree: false });
+    });
+  });
+
   it("records nothing for another repo, a folder outside git, or a path that can't be shown whole", () => {
     const folder = makeGitRepo(join(temp, "thing"), { origin: "https://github.com/MeOrg/Thing" });
     expect(planFolderBinding("other/thing", folder)).toEqual({ kind: "none", why: "unverified" });

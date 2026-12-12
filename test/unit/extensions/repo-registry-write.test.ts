@@ -315,11 +315,13 @@ describe("add: recording the folder in the same yes", () => {
   it("keeps the entry and says no folder was recorded when the bindings file is unreadable, leaving it as it was", async () => {
     mkdirSync(join(temp, "state"), { recursive: true });
     writeFileSync(session.files.local, "{ my notes");
-    const answer = await run(addNew(), fakeUI({ select: KEEP }));
+    const f = fakeUI({ select: KEEP });
+    const answer = await run(addNew(), f);
+    expect(folderLine(f)).toBe("No folder will be recorded: the bindings file can't be read.");
     expect(personalFile().repos.map((repo) => repo.name)).toEqual(["new-thing"]);
     expect(answer).toContain("Added");
     expect(answer).toContain("No folder was recorded");
-    expect(answer).toContain("the bindings file could not be written");
+    expect(answer).toContain("the bindings file can't be read");
     expect(readFileSync(session.files.local, "utf8")).toBe("{ my notes");
   });
 
@@ -357,7 +359,9 @@ describe("add: recording the folder in the same yes", () => {
       session.files.local,
       JSON.stringify({ bindings: { "New-Thing": { path: join(temp, "old"), boundAt: "2026-01-01T00:00:00.000Z" }, ledger: { path: join(temp, "ledger"), boundAt: "2026-01-02T00:00:00.000Z" } } }),
     );
-    await run(addNew(), fakeUI({ select: KEEP }));
+    const f = fakeUI({ select: KEEP });
+    await run(addNew(), f);
+    expect(folderLine(f)).toBe(`Folder: ${here} will be recorded as where new-thing lives on this machine once the entry is saved. It replaces the folder recorded for it now, ${join(temp, "old")}.`);
     expect(bound()).toEqual({ ledger: { path: join(temp, "ledger"), boundAt: "2026-01-02T00:00:00.000Z" }, "new-thing": { path: here, boundAt: NOW.toISOString() } });
   });
 

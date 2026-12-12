@@ -75,8 +75,19 @@ describe("dialog texts", () => {
     expect(worktree[7]).not.toContain('"');
   });
 
+  it("say which recorded folder the new one replaces, and leave its path out when it can't be shown whole", () => {
+    const base = { kind: "record" as const, path: "/work/thing", worktree: false };
+    expect(repoPreview({ ...draft, name: "thing" }, undefined, { ...base, replaces: "/old/place" })[7]).toBe(
+      "Folder: /work/thing will be recorded as where thing lives on this machine once the entry is saved. It replaces the folder recorded for it now, /old/place.",
+    );
+    const hidden = repoPreview({ ...draft, name: "thing" }, undefined, { ...base, replaces: '/old/"zzz"' })[7]!;
+    expect(hidden).toContain("It replaces the folder recorded for it now.");
+    expect(hidden).not.toContain("zzz");
+    expect(repoPreview({ ...draft, name: "thing" }, undefined, { ...base })[7]).not.toContain("replaces");
+  });
+
   it("say why no folder is recorded, and keep the pending-domain note last", () => {
-    for (const why of ["worktree", "unsafe", "unverified"] as const) {
+    for (const why of ["worktree", "unsafe", "unverified", "bindings"] as const) {
       const lines = repoPreview({ ...draft, name: "thing" }, 7, { kind: "none", why });
       expect(lines).toHaveLength(9);
       expect(lines[7]).toMatch(/^No folder will be recorded: .+\.$/);
@@ -297,7 +308,7 @@ describe("shared change texts", () => {
   it("say the folder was recorded, quoted, or that none was and why", () => {
     const recorded = folderAnswer({ kind: "recorded", path: "C:\\work\\thing" }, "thing");
     expect(recorded).toBe('The folder "C:\\work\\thing" is recorded as where "thing" lives on this machine.');
-    for (const why of ["worktree", "unsafe", "unverified", "write"] as const) {
+    for (const why of ["worktree", "unsafe", "unverified", "bindings", "write"] as const) {
       const text = folderAnswer({ kind: "not-recorded", why }, HOSTILE);
       expect(text).toContain("No folder was recorded");
       expect(text).toContain("repo_registry_bind");
