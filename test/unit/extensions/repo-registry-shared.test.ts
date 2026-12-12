@@ -497,7 +497,16 @@ describe("check", () => {
     const answer = await check(fakeUI({ check: true }));
     expect(answer).toContain(pullUrl(7));
     expect(answer).toContain("Refresh now");
+    expect(answer).toContain("personal stand-in covers the gap");
     expect(promotionsOf(personalFile())).toMatchObject({ scratch: 7, labs: 7 });
+  });
+
+  it("does not say a stand-in covers the gap for a merged pull request nothing here waits on", async () => {
+    engine.checkPull.mockResolvedValueOnce({ ok: true, pull: { number: 9, state: "closed", merged: true, headSha: "a".repeat(40), base: "main" }, checks: { kind: "passed", total: 1 }, url: pullUrl(9) });
+    const answer = await session.sharedPort!.check(9, fakeUI().ui, { confirmed: true });
+    expect(answer).toContain("Refresh now");
+    expect(answer).toContain(pullUrl(9));
+    expect(answer).not.toContain("stand-in");
   });
 
   it("offers keep, drop and later for a closed pull request, naming what waits on it", async () => {
@@ -583,6 +592,23 @@ describe("merge", () => {
     expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", "a".repeat(40), expect.objectContaining({ registry: REGISTRY }));
     expect(answer).toContain(pullUrl(7));
     expect(answer).toContain("Merged");
+  });
+
+  it("says the personal stand-in covers the gap only when one waits on the merged pull request", async () => {
+    const without = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, merge: true }));
+    expect(without).toContain("Merged");
+    expect(without).not.toContain("stand-in");
+
+    seedPersonal({ repos: [mine("scratch", { domain: "labs", promotion: promotion(7) })], domains: [labs({ promotion: promotion(7) })] });
+    const withStandIn = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, merge: true }));
+    expect(withStandIn).toContain("personal stand-in covers the gap");
+  });
+
+  it("does not count a stand-in promoted to another registry or waiting on another pull request", async () => {
+    seedPersonal({ repos: [mine("elsewhere", { promotion: promotion(7, "Other/registry") }), mine("later", { promotion: promotion(8) })], domains: [] });
+    const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, merge: true }));
+    expect(answer).toContain("Merged");
+    expect(answer).not.toContain("stand-in");
   });
 
   it.each<[string, Say]>([

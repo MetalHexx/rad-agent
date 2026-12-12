@@ -358,10 +358,13 @@ export function checkOpenWords(number: number, url: string, checks: ChecksState)
   return `${pull(number)} is open, but these checks failed: ${plainList(checks.failed, MAX_FILES_SHOWN)}. ${link(url)}`;
 }
 
-export const MERGED_WORDS =
-  `Merged. The shared entry appears once the registry republishes and ${PRODUCT.name} refreshes (/repo-registry, Refresh now); the personal stand-in covers the gap.`;
+export const MERGED_WORDS = `Merged. The shared entry appears once the registry republishes and ${PRODUCT.name} refreshes (/repo-registry, Refresh now).`;
 
-export const mergedAnswer = (number: number, url: string): string => `${pull(number)}: ${MERGED_WORDS} ${link(url)}`;
+/** Said only when a personal entry waits on the pull request: an edit, a move and a removal keep none. */
+export const MERGED_STAND_IN = "Until then, the personal stand-in covers the gap.";
+
+export const mergedAnswer = (number: number, url: string, standIn: boolean): string =>
+  `${pull(number)}: ${MERGED_WORDS}${standIn ? ` ${MERGED_STAND_IN}` : ""} ${link(url)}`;
 
 export const closedAnswer = (number: number, url: string): string => `${pull(number)} was closed without merging, and nothing on this machine waits on it. ${link(url)}`;
 

@@ -6,8 +6,11 @@ import {
   checkOpenWords,
   closedResolvedAnswer,
   closedTitle,
+  MERGED_STAND_IN,
+  MERGED_WORDS,
   mergeFailedAnswer,
   mergeNotOwnerAnswer,
+  mergedAnswer,
   openConfirm,
   openedAnswer,
   pendingLabel,
@@ -207,6 +210,21 @@ describe("shared change texts", () => {
     expect(failed).not.toMatch(/[<>"\u0007\u202e\u200b]/);
     expect(failed.split("\n")).toHaveLength(1);
     for (const text of [passed, failed]) expect(text).toContain(url);
+  });
+
+  it("say a personal stand-in covers the gap after a merge only when one waits on the pull request", () => {
+    const url = "https://github.com/Acme/registry/pull/7";
+    const withStandIn = mergedAnswer(7, url, true);
+    const without = mergedAnswer(7, url, false);
+    for (const text of [withStandIn, without]) {
+      expect(text).toContain(MERGED_WORDS);
+      expect(text).toContain(`Pull request #7`);
+      expect(text).toContain(url);
+      expect(text.split("\n")).toHaveLength(1);
+    }
+    expect(withStandIn).toContain(MERGED_STAND_IN);
+    expect(without).not.toContain("stand-in");
+    expect(without).not.toContain("covers the gap");
   });
 
   it("name what a closed pull request held, and say what was done with it", () => {

@@ -281,10 +281,10 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
 
       const result = await checkPull(pr, pullsEnv(registry));
       if (!result.ok) return pullFailureAnswer(result.text, pullUrl(registry, pr));
-      if (result.pull.merged) return mergedAnswer(pr, result.url);
+      const waiting = pendingPulls(session.personal, registry).here.find((entry) => entry.number === pr);
+      if (result.pull.merged) return mergedAnswer(pr, result.url, waiting !== undefined);
       if (result.pull.state === "open") return (opts?.forPerson === true ? checkOpenWords : checkOpenAnswer)(pr, result.url, result.checks);
 
-      const waiting = pendingPulls(session.personal, registry).here.find((entry) => entry.number === pr);
       if (!waiting) return closedAnswer(pr, result.url);
       const choice = await ui.select(closedTitle(pr, waiting.names), [KEEP_CLOSED, DROP_CLOSED, LATER_CLOSED]);
       let problem: string | undefined;
@@ -321,7 +321,9 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
       );
       if ((await ui.confirm(confirm.title, confirm.message)) !== true) return MERGE_DECLINED;
       const merged = await mergeChange(pr, prepared.method, pull.headSha, env);
-      return merged.ok ? mergedAnswer(pr, merged.url) : mergeFailedAnswer(merged.text, url);
+      if (!merged.ok) return mergeFailedAnswer(merged.text, url);
+      const standIn = pendingPulls(session.personal, registry).here.some((entry) => entry.number === pr);
+      return mergedAnswer(pr, merged.url, standIn);
     },
   };
 }
