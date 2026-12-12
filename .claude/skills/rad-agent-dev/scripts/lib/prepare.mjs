@@ -231,7 +231,7 @@ export function buildChildEnv(base, { set = {}, pathAppend = [] }, platform = pr
  * Merges a scenario's `agent` settings (a small model and a low thinking level, so a hand run costs little and shows
  * whether the tool text works for a weak model) into `<state>/agent/settings.json`, keeping every other key. The launcher
  * does this each time the app opens, because `/login` writes the provider's default model there and would otherwise
- * replace it. Returns a problem when the file can't be merged, and then leaves it as it was; `undefined` otherwise.
+ * replace it. Returns a problem when the file can't be read or written, and then leaves it as it was; `undefined` otherwise.
  */
 export function applyAgentSettings(state, agent) {
   if (!agent || Object.keys(agent).length === 0) return undefined;
@@ -245,8 +245,12 @@ export function applyAgentSettings(state, agent) {
     }
     if (!current || typeof current !== "object" || Array.isArray(current)) return `${file} is not a JSON object, so the agent settings were not applied`;
   }
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ ...current, ...agent }, null, 2)}\n`);
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify({ ...current, ...agent }, null, 2)}\n`);
+  } catch (error) {
+    return `${file} could not be written (${error?.code ?? "error"}), so the agent settings were not applied`;
+  }
   return undefined;
 }
 

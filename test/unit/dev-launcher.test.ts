@@ -278,6 +278,12 @@ describe("the app's agent settings", () => {
     expect(existsSync(join(scratch, "agent"))).toBe(false);
   });
 
+  it("returns a problem instead of throwing when the settings cannot be written", () => {
+    writeFileSync(join(scratch, "agent"), "I am a file, not a folder");
+    expect(prepare.applyAgentSettings(scratch, agent)).toMatch(/could not be written .*so the agent settings were not applied/);
+    expect(readFileSync(join(scratch, "agent"), "utf8")).toBe("I am a file, not a folder");
+  });
+
   it.each([["is not JSON", "{nope"], ["is a list", "[]"], ["is null", "null"]])("leaves a file that %s as it was and says so", (_what, text) => {
     mkdirSync(join(scratch, "agent"), { recursive: true });
     writeFileSync(settings(scratch), text);
