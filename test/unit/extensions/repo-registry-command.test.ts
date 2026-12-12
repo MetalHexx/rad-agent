@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRepoRegistryExtension } from "../../../src/extensions/repo-registry/index.js";
 import { PRODUCT } from "../../../src/product.js";
 import type { FetchLike } from "../../../src/registry/github.js";
+import { refreshProblemWords } from "../../../src/registry/notices.js";
 import type { RunCommand } from "../../../src/registry/run.js";
 import { generateRegistry, makeGitRepo, smallRegistries } from "../../support/registry-fixtures.js";
 import { createFakePi } from "./fake-pi.js";
@@ -146,7 +147,7 @@ describe("setup", () => {
       await h.run();
       expect(existsSync(join(dir, "settings.json"))).toBe(false);
       expect(existsSync(join(dir, "registry.json"))).toBe(false);
-      expect(h.notices()).toEqual([[expect.stringContaining("Repo registry is not available yet"), "error"]]);
+      expect(h.notices()).toEqual([[expect.stringMatching(/^Couldn't connect Acme\/registry \(.+\)\. Nothing was changed\.$/), "error"]]);
       rmSync(root, { recursive: true, force: true });
       mkdirSync(root, { recursive: true });
     }
@@ -376,7 +377,9 @@ describe("status", () => {
       typing(h, "Other/reg");
       await h.run();
       expect(["settings.json", "registry.json", "registry.sync.json"].map(read)).toEqual(before);
-      expect(h.notices()).toEqual([[expect.stringContaining("Repo registry refresh failed"), "error"]]);
+      expect(h.notices()).toEqual([
+        [`Couldn't connect Other/reg (${refreshProblemWords("unreachable")}). Nothing was changed; still using Acme/registry.`, "error"],
+      ]);
     });
   });
 

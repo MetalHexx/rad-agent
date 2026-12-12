@@ -28,7 +28,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `credentials.ts`: `borrowGitHubToken`. `github.ts`: every GitHub call, and `fetchErrorWords`, the one set of fixed failure words.
 - `codeowners.ts`: GitHub's CODEOWNERS subset and `ownershipOf`: does the person own every file a change touches.
 - `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange`; each borrows its own token and returns fixed-word failures.
-- `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `refreshProblemWords`.
+- `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `connectFailedNotice` (a registry the person typed that could not be connected: it names it and says nothing changed), `refreshProblemWords`.
 - `awareness.ts`: `awarenessSection`, the system-prompt paragraph by standing, and the fixed `HABITS`.
 
 ## Rules

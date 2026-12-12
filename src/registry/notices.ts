@@ -109,6 +109,17 @@ export function damagedCopyNotice(): Notice {
   return notice("error", "Repo registry copy is damaged; the next refresh will replace it.");
 }
 
+/**
+ * Said when the registry the person typed in `/repo-registry` could not be connected: it names that registry, says
+ * nothing was changed, and names the one still in use. The problem's words hold a colon of their own, so they go in
+ * parentheses.
+ */
+export function connectFailedNotice(registry: string, problem: RefreshProblem, o: { current?: string } = {}): Notice {
+  const tried = sanitizeRegistryText(registry, MAX_NAME);
+  const using = o.current === undefined ? "" : `; still using ${sanitizeRegistryText(o.current, MAX_NAME)}`;
+  return notice("error", `Couldn't connect ${tried} (${refreshProblemWords(problem)}). Nothing was changed${using}.`);
+}
+
 /** Said when `registry.personal.json` cannot be read; the shared registry still works without it. */
 export function personalUnreadableNotice(): Notice {
   return notice("error", "Repo registry personal entries could not be read; they are left out until the file is fixed.");

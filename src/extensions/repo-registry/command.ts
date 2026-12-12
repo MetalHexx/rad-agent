@@ -6,7 +6,7 @@ import { readBindings } from "../../registry/bindings.js";
 import { borrowGitHubToken } from "../../registry/credentials.js";
 import type { FetchLike } from "../../registry/github.js";
 import { pendingPulls } from "../../registry/personal.js";
-import { refreshNotice, refreshProblemWords, type Notice } from "../../registry/notices.js";
+import { connectFailedNotice, refreshNotice, refreshProblemWords, type Notice } from "../../registry/notices.js";
 import { refreshRegistry, type RefreshOutcome } from "../../registry/refresh.js";
 import type { RunCommand } from "../../registry/run.js";
 import { REPO_REGISTRY, repoRegistrySettingsSpec } from "../../registry/settings.js";
@@ -157,9 +157,7 @@ async function connect(o: RepoRegistryCommandOptions, ctx: ExtensionCommandConte
 
   const outcome = await fetchCopy(o, registry, false);
   if (outcome.kind === "failed") {
-    const { kept, ...bare } = outcome;
-    const notice = noticeFor(o, current === undefined ? bare : outcome);
-    if (notice) say(ctx, notice);
+    say(ctx, connectFailedNotice(registry, outcome.problem, current === undefined ? {} : { current }));
     return;
   }
 
