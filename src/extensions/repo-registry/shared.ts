@@ -15,7 +15,7 @@ import {
   type Promotion,
 } from "../../registry/personal.js";
 import { openChange, prepareChange, type ProposeEnv } from "../../registry/propose.js";
-import { checkPull, mergeChange, prepareMerge, type PullsEnv } from "../../registry/pulls.js";
+import { checkPull, mergeChange, ownBranch, prepareMerge, type PullsEnv } from "../../registry/pulls.js";
 import type { RunCommand } from "../../registry/run.js";
 import {
   addDomainLines,
@@ -32,9 +32,13 @@ import {
   editRepoLines,
   KEEP_CLOSED,
   LATER_CLOSED,
+  mergeChoiceTitle,
   mergeConfirm,
   mergeConsent,
+  MERGE_AND_DELETE,
+  MERGE_CANCEL,
   MERGE_DECLINED,
+  MERGE_ONLY,
   mergedAnswer,
   mergeFailedAnswer,
   mergeFailedChecksAnswer,
@@ -319,15 +323,22 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
       if (checks.kind === "failed") return mergeFailedChecksAnswer(pr, checks.failed, url);
       if (!ownership.ownsAll) return mergeNotOwnerAnswer(pr, ownership, url);
 
-      const confirm = mergeConfirm(
-        pr,
-        ownership.files.map((file) => file.path),
-      );
-      if ((await ui.confirm(confirm.title, confirm.message)) !== true) return MERGE_DECLINED;
-      const merged = await mergeChange(pr, prepared.method, pull.headSha, env);
+      const files = ownership.files.map((file) => file.path);
+      // A branch Rad Agent made for this pull request is offered for deletion in the same yes; any other is left alone.
+      const branch = ownBranch(pull);
+      let deleting: string | undefined;
+      if (branch !== undefined) {
+        const choice = await ui.select(mergeChoiceTitle(pr, files, branch), [MERGE_ONLY, MERGE_AND_DELETE, MERGE_CANCEL]);
+        if (choice !== MERGE_ONLY && choice !== MERGE_AND_DELETE) return MERGE_DECLINED;
+        if (choice === MERGE_AND_DELETE) deleting = branch;
+      } else {
+        const confirm = mergeConfirm(pr, files);
+        if ((await ui.confirm(confirm.title, confirm.message)) !== true) return MERGE_DECLINED;
+      }
+      const merged = await mergeChange(pr, prepared.method, pull.headSha, env, deleting);
       if (!merged.ok) return mergeFailedAnswer(merged.text, url);
       const standIn = pendingPulls(session.personal, registry).here.some((entry) => entry.number === pr);
-      return mergedAnswer(pr, merged.url, standIn);
+      return mergedAnswer(pr, merged.url, standIn, deleting !== undefined && merged.branch !== undefined ? { name: deleting, outcome: merged.branch } : undefined);
     },
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   GITHUB_API,
   RegistryFetchError,
+  deleteBranch,
   fetchChecks,
   fetchCodeowners,
   fetchLogin,
@@ -174,6 +175,7 @@ describe("sign-in calls: the token rule", () => {
     ["fetchChecks", (src) => fetchChecks(src, SHA)],
     ["fetchCodeowners", (src) => fetchCodeowners(src, "main")],
     ["mergePull", (src) => mergePull(src, 3, "merge", SHA)],
+    ["deleteBranch", (src) => deleteBranch(src, "rad-agent/add-x-20261212-080000")],
   ];
 
   it.each(calls)("%s needs a token and sends no request without one", async (_name, call) => {
@@ -289,6 +291,23 @@ describe("fetchPull", () => {
     expect(await fetchPull(real(recorder(() => json(body)).fetch), 4)).toEqual({ number: 4, state: "open", merged: false, headSha: SHA, base: "main" });
   });
 
+  it("also reads the head branch and whether it is in the same repo, when GitHub says", async () => {
+    const same = { ...body, head: { sha: SHA, ref: "rad-agent/add-x-20261212-080000", repo: { id: 7 } }, base: { ref: "main", repo: { id: 7 } } };
+    expect(await fetchPull(real(recorder(() => json(same)).fetch), 4)).toMatchObject({ headRef: "rad-agent/add-x-20261212-080000", sameRepo: true });
+    const fork = { ...same, head: { ...same.head, repo: { id: 8 } } };
+    expect(await fetchPull(real(recorder(() => json(fork)).fetch), 4)).toMatchObject({ headRef: "rad-agent/add-x-20261212-080000", sameRepo: false });
+  });
+
+  it("leaves the branch and repo out when GitHub does not say, including a head repo that was deleted", async () => {
+    const gone = { ...body, head: { sha: SHA, ref: "rad-agent/add-x-20261212-080000", repo: null }, base: { ref: "main", repo: { id: 7 } } };
+    const pull = await fetchPull(real(recorder(() => json(gone)).fetch), 4);
+    expect(pull.headRef).toBe("rad-agent/add-x-20261212-080000");
+    expect(pull).not.toHaveProperty("sameRepo");
+    const bare = await fetchPull(real(recorder(() => json({ ...body, head: { sha: SHA, ref: "" } })).fetch), 4);
+    expect(bare).not.toHaveProperty("headRef");
+    expect(bare).not.toHaveProperty("sameRepo");
+  });
+
   it.each([
     ["a state we do not know", { ...body, state: "draft" }],
     ["a head that is not a sha", { ...body, head: { sha: "abc" } }],
@@ -381,6 +400,26 @@ describe("fetchCodeowners", () => {
     const refused = recorder(() => text("", 403));
     expect(await kindOf(fetchCodeowners(real(refused.fetch), "main"))).toBe("access");
     expect(refused.calls).toHaveLength(1);
+  });
+});
+
+describe("deleteBranch", () => {
+  it("deletes the branch ref, encoding each segment, and maps 204 to ok", async () => {
+    const { fetch, calls: seen } = recorder(() => new Response(null, { status: 204 }));
+    expect(await deleteBranch(real(fetch), "rad-agent/add-x y-20261212-080000")).toEqual({ ok: true });
+    expect(seen[0]!.method).toBe("DELETE");
+    expect(seen[0]!.url).toBe(`${GITHUB_API}/repos/Acme/registry/git/refs/heads/rad-agent/add-x%20y-20261212-080000`);
+    expect(seen[0]!.body).toBeUndefined();
+  });
+
+  it("returns 422, the branch being already gone, as a value", async () => {
+    expect(await deleteBranch(real(recorder(() => json({ message: "Reference does not exist" }, 422)).fetch), "rad-agent/x")).toEqual({ ok: false, status: 422 });
+  });
+
+  it("throws for a refusal, a missing branch route and any other failure", async () => {
+    expect(await kindOf(deleteBranch(real(recorder(() => text("", 403)).fetch), "rad-agent/x"))).toBe("access");
+    expect(await kindOf(deleteBranch(real(recorder(() => text("", 404)).fetch), "rad-agent/x"))).toBe("not-found");
+    expect(await kindOf(deleteBranch(real(recorder(() => text("", 500)).fetch), "rad-agent/x"))).toBe("bad-response");
   });
 });
 

@@ -10,9 +10,20 @@ export interface FakeGitHubRequest {
   body?: unknown;
 }
 
+/** What the fake says about the pull request's branch, and how it answers a request to delete it. Tests change it between runs. */
+export interface FakePullState {
+  /** The pull request's head branch. Unset: the fake's pull request reports only a head commit, like an old fixture. */
+  headRef?: string;
+  /** Whether the head branch is in the registry repo itself (true) or a fork's (false). */
+  sameRepo: boolean;
+  /** The status `DELETE .../git/refs/heads/<headRef>` answers: 204 deletes it, 422 says it is already gone, 403 refuses. */
+  deleteStatus: number;
+}
+
 export interface FakeGitHub {
   url: string;
   requests: FakeGitHubRequest[];
+  pull: FakePullState;
   close(): Promise<void>;
 }
 
@@ -51,6 +62,7 @@ export async function startFakeGitHub(o: FakeGitHubOptions): Promise<FakeGitHub>
   const repo = `/repos/${o.registry}`;
   const codeowners = `* @${o.login}\n`;
   let merged = false;
+  const pull: FakePullState = { sameRepo: true, deleteStatus: 204 };
 
   const route = (method: string, path: string, res: ServerResponse): void => {
     if (method === "GET" && path === repo) {
@@ -64,8 +76,8 @@ export async function startFakeGitHub(o: FakeGitHubOptions): Promise<FakeGitHub>
         number: 1,
         state: merged ? "closed" : "open",
         merged,
-        head: { sha: HEAD_SHA },
-        base: { ref: "main" },
+        head: { sha: HEAD_SHA, ...(pull.headRef !== undefined ? { ref: pull.headRef, repo: { id: pull.sameRepo ? 1 : 2 } } : {}) },
+        base: { ref: "main", repo: { id: 1 } },
       });
     } else if (method === "GET" && path === `${repo}/pulls/1/files`) {
       send(res, 200, [{ filename: "registry/acme/payments.yml" }]);
@@ -76,6 +88,8 @@ export async function startFakeGitHub(o: FakeGitHubOptions): Promise<FakeGitHub>
     } else if (method === "PUT" && path === `${repo}/pulls/1/merge`) {
       merged = true;
       send(res, 200, { merged: true });
+    } else if (method === "DELETE" && pull.headRef !== undefined && path === `${repo}/git/refs/heads/${pull.headRef}`) {
+      send(res, pull.deleteStatus, pull.deleteStatus === 204 ? "" : { message: "refused" });
     } else {
       send(res, 404, {});
     }
@@ -107,6 +121,7 @@ export async function startFakeGitHub(o: FakeGitHubOptions): Promise<FakeGitHub>
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
+    pull,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

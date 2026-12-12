@@ -88,7 +88,7 @@ async function readBounded(response: Response): Promise<string> {
 }
 
 interface RequestOptions {
-  method: "GET" | "POST" | "PUT";
+  method: "GET" | "POST" | "PUT" | "DELETE";
   path: string;
   accept: string;
   /** Sent as JSON. */
@@ -263,6 +263,10 @@ export interface PullState {
   headSha: string;
   /** The branch the pull request merges into. */
   base: string;
+  /** The branch the pull request comes from, when GitHub says. */
+  headRef?: string;
+  /** Whether that branch is in the registry repo itself and not a fork. Absent when GitHub does not say. */
+  sameRepo?: boolean;
 }
 
 export async function fetchPull(src: GitHubSource, number: number): Promise<PullState> {
@@ -270,10 +274,32 @@ export async function fetchPull(src: GitHubSource, number: number): Promise<Pull
   if (!isRecord(body) || !isNumber(body.number) || (body.state !== "open" && body.state !== "closed") || typeof body.merged !== "boolean") {
     throw badResponse("the pull request");
   }
-  const sha = isRecord(body.head) ? body.head.sha : undefined;
-  const base = isRecord(body.base) ? body.base.ref : undefined;
+  const head = isRecord(body.head) ? body.head : undefined;
+  const baseSide = isRecord(body.base) ? body.base : undefined;
+  const sha = head?.sha;
+  const base = baseSide?.ref;
   if (typeof sha !== "string" || !COMMIT.test(sha) || typeof base !== "string" || base === "") throw badResponse("the pull request");
-  return { number: body.number, state: body.state, merged: body.merged, headSha: sha, base };
+  const headRepo = isRecord(head?.repo) ? head.repo.id : undefined;
+  const baseRepo = isRecord(baseSide?.repo) ? baseSide.repo.id : undefined;
+  return {
+    number: body.number,
+    state: body.state,
+    merged: body.merged,
+    headSha: sha,
+    base,
+    ...(typeof head?.ref === "string" && head.ref !== "" ? { headRef: head.ref } : {}),
+    ...(isCount(headRepo) && isCount(baseRepo) ? { sameRepo: headRepo === baseRepo } : {}),
+  };
+}
+
+/**
+ * Deletes the branch `branch` of the repo. 204 is done; GitHub's 422 (the branch is already gone) comes back as a value,
+ * and any other refusal throws, a 403 as `access`.
+ */
+export async function deleteBranch(src: GitHubSource, branch: string): Promise<{ ok: true } | { ok: false; status: number }> {
+  const ref = branch.split("/").map(encodeURIComponent).join("/");
+  const reply = await authed(src, { method: "DELETE", path: `${repoApi(src)}/git/refs/heads/${ref}`, passStatuses: [422] });
+  return reply.status < 300 ? { ok: true } : { ok: false, status: reply.status };
 }
 
 /** The paths a pull request touches, renames counting both names. Refuses a list it cannot read whole (300 files or more). */

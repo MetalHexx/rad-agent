@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { GITHUB_API, type FetchLike } from "../../../src/registry/github.js";
-import { checkPull, mergeChange, prepareMerge, type PullsEnv } from "../../../src/registry/pulls.js";
+import { checkPull, mergeChange, ownBranch, prepareMerge, type PullsEnv } from "../../../src/registry/pulls.js";
 import type { RunCommand } from "../../../src/registry/run.js";
 import { HOSTILE } from "../../support/registry-fixtures.js";
+import { PRODUCT } from "../../../src/product.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const TOKEN = "ghp_topsecret";
@@ -170,5 +171,80 @@ describe("mergeChange", () => {
     const { o, calls } = setup(() => json({}), { env: {} });
     expect((await mergeChange(5, "merge", SHA, o)).ok).toBe(false);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("ownBranch", () => {
+  const pull = { number: 5, state: "open" as const, merged: false, headSha: SHA, base: "main" };
+  const mine = `${PRODUCT.command}/add-widget-20261212-080000`;
+
+  it("names the branch of a pull request this tool opened from the registry repo itself", () => {
+    expect(ownBranch({ ...pull, headRef: mine, sameRepo: true })).toBe(mine);
+    expect(ownBranch({ ...pull, headRef: `${PRODUCT.command}/add-domain-labs-20261212-080000`, sameRepo: true })).toBe(`${PRODUCT.command}/add-domain-labs-20261212-080000`);
+  });
+
+  it.each([
+    ["a fork", { headRef: mine, sameRepo: false }],
+    ["no repo information", { headRef: mine }],
+    ["no branch information", { sameRepo: true }],
+    ["a person's own branch", { headRef: "feature/add-widget", sameRepo: true }],
+    ["main", { headRef: "main", sameRepo: true }],
+    ["another tool's prefix", { headRef: "other-tool/add-widget-20261212-080000", sameRepo: true }],
+    ["a name with no stamp", { headRef: `${PRODUCT.command}/add-widget`, sameRepo: true }],
+    ["a name with a path in it", { headRef: `${PRODUCT.command}/../main-20261212-080000`, sameRepo: true }],
+    ["a name with a suffix after the stamp", { headRef: `${mine}-extra`, sameRepo: true }],
+    ["a name with markup", { headRef: `${PRODUCT.command}/add-<b>-20261212-080000`, sameRepo: true }],
+  ])("is undefined for %s", (_name, extra) => {
+    expect(ownBranch({ ...pull, ...extra })).toBeUndefined();
+  });
+});
+
+describe("mergeChange with a branch to delete", () => {
+  const mine = `${PRODUCT.command}/add-widget-20261212-080000`;
+  const refsPath = `/repos/Acme/registry/git/refs/heads/${mine}`;
+  const mergeOk = (path: string): Response | undefined => (path === "/repos/Acme/registry/pulls/5/merge" ? json({ merged: true }) : undefined);
+  const routed = (onDelete: () => Response): Route => (path, call) => (call.method === "DELETE" && path === refsPath ? onDelete() : mergeOk(path));
+
+  it("deletes the branch only after the merge went through", async () => {
+    const { o, calls } = setup(routed(() => new Response(null, { status: 204 })));
+    expect(await mergeChange(5, "merge", SHA, o, mine)).toEqual({ ok: true, url: "https://github.com/Acme/registry/pull/5", branch: "deleted" });
+    expect(calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual(["PUT /repos/Acme/registry/pulls/5/merge", `DELETE ${refsPath}`]);
+    expect(calls[1]!.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it("does not delete when the merge is refused", async () => {
+    const { o, calls } = setup((path, call) => (call.method === "PUT" ? json({ message: "not mergeable" }, 405) : routed(() => new Response(null, { status: 204 }))(path, call)));
+    const result = await mergeChange(5, "merge", SHA, o, mine);
+    expect(result.ok).toBe(false);
+    expect(calls.map((call) => call.method)).toEqual(["PUT"]);
+  });
+
+  it("does not delete when no branch is given, and never deletes a name that is not the tool's own", async () => {
+    const { o, calls } = setup(mergeOk);
+    expect(await mergeChange(5, "merge", SHA, o)).toEqual({ ok: true, url: "https://github.com/Acme/registry/pull/5" });
+    for (const branch of ["main", "feature/x", `${PRODUCT.command}/x`, `${mine}/../main`]) {
+      const result = await mergeChange(5, "merge", SHA, o, branch);
+      expect(result).toEqual({ ok: true, url: "https://github.com/Acme/registry/pull/5" });
+    }
+    expect(calls.every((call) => call.method === "PUT")).toBe(true);
+  });
+
+  it.each([
+    ["is already gone (422)", () => json({ message: "Reference does not exist" }, 422), "gone"],
+    ["is already gone (404)", () => json({ message: "Not Found" }, 404), "gone"],
+    ["is refused (403)", () => json({ message: `${HOSTILE} ${TOKEN}` }, 403), "refused"],
+    ["fails on GitHub's side (500)", () => json({}, 500), "failed"],
+  ] as const)("keeps the merge a success when the branch %s", async (_name, answer, outcome) => {
+    const { o } = setup(routed(answer));
+    const result = await mergeChange(5, "merge", SHA, o, mine);
+    expect(result).toEqual({ ok: true, url: "https://github.com/Acme/registry/pull/5", branch: outcome });
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  it("keeps the merge a success when GitHub cannot be reached for the delete", async () => {
+    const { o } = setup(routed(() => {
+      throw new TypeError("fetch failed");
+    }));
+    expect(await mergeChange(5, "merge", SHA, o, mine)).toMatchObject({ ok: true, branch: "failed" });
   });
 });

@@ -667,7 +667,7 @@ describe("merge", () => {
   it("merges only after its own yes, with the method the registry allows, pinned to the head the checks were read at", async () => {
     const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, merge: true }));
     expect(log).toEqual(["confirm:lookup", "prepareMerge", "confirm:merge", "mergeChange"]);
-    expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", "a".repeat(40), expect.objectContaining({ registry: REGISTRY }));
+    expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", "a".repeat(40), expect.objectContaining({ registry: REGISTRY }), undefined);
     expect(answer).toContain(pullUrl(7));
     expect(answer).toContain("Merged");
   });
@@ -753,6 +753,107 @@ describe("merge", () => {
     const [title, message] = f.confirm.mock.calls[1]!;
     expect(title).toBe("Merge pull request #7?");
     expect(message).toContain("registry/acme/payments.yml");
+  });
+
+  describe("a branch the tool made", () => {
+    const BRANCH = "rad-agent/add-pay-new-20261209-080000";
+    const AND_DELETE = "Merge and delete the branch";
+    const ownPull = { number: 7, state: "open" as const, merged: false, headSha: "a".repeat(40), base: "main", headRef: BRANCH, sameRepo: true };
+    const withBranch = (pull: Record<string, unknown> = {}) => open({ pull: { ...ownPull, ...pull } as never });
+
+    it("asks one question with three choices instead of the confirm, and shows the files and the branch", async () => {
+      withBranch();
+      const f = fakeUI({ lookup: true, select: AND_DELETE });
+      await run({ action: "merge", pr: 7 }, f);
+      expect(log).toEqual(["confirm:lookup", "select", "mergeChange"]);
+      const [title, options] = f.select.mock.calls[0]!;
+      expect(options).toEqual(["Merge", AND_DELETE, "Cancel"]);
+      expect(title).toContain("Merge pull request #7?");
+      expect(title).toContain("registry/acme/payments.yml");
+      expect(title).toContain(`"${BRANCH}"`);
+      expect(f.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it("deletes the branch only when the person chose it, and says so", async () => {
+      withBranch();
+      engine.mergeChange.mockResolvedValueOnce({ ok: true, url: pullUrl(7), branch: "deleted" });
+      const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, select: AND_DELETE }));
+      expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", "a".repeat(40), expect.objectContaining({ registry: REGISTRY }), BRANCH);
+      expect(answer).toContain(`The branch "${BRANCH}" was deleted.`);
+      expect(answer).toContain("Merged");
+    });
+
+    it("merges and leaves the branch when the person chose plain Merge", async () => {
+      withBranch();
+      const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, select: "Merge" }));
+      expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", "a".repeat(40), expect.anything(), undefined);
+      expect(answer).toContain("Merged");
+      expect(answer).not.toContain("branch");
+    });
+
+    it.each<[string, string | undefined]>([
+      ["Cancel", "Cancel"],
+      ["Escape", undefined],
+      ["something else", "Delete everything"],
+    ])("merges nothing on %s", async (_name, select) => {
+      withBranch();
+      const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, select }));
+      expect(answer).toContain("declined");
+      expect(engine.mergeChange).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, "gone" | "refused" | "failed", RegExp]>([
+      ["already gone", "gone", /already gone/],
+      ["refused", "refused", /wouldn't let .* delete the branch/],
+      ["failed", "failed", /couldn't be deleted/],
+    ])("tells the agent the merge went through when the branch is %s", async (_name, outcome, words) => {
+      withBranch();
+      engine.mergeChange.mockResolvedValueOnce({ ok: true, url: pullUrl(7), branch: outcome });
+      const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, select: AND_DELETE }));
+      expect(answer).toContain("Merged");
+      expect(answer).toMatch(words);
+      expect(answer).toContain(pullUrl(7));
+      expect(answer.split("\n")).toHaveLength(1);
+    });
+
+    it("says nothing about a branch when the merge itself failed", async () => {
+      withBranch();
+      engine.mergeChange.mockResolvedValueOnce({ ok: false, text: "GitHub refused the merge (HTTP 405)." });
+      const answer = await run({ action: "merge", pr: 7 }, fakeUI({ lookup: true, select: AND_DELETE }));
+      expect(answer).toContain("Nothing was merged.");
+      expect(answer).not.toContain("branch");
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ["a fork's", { sameRepo: false }],
+      ["an unknown repo's", { sameRepo: undefined }],
+      ["another name", { headRef: "feature/add-pay-new" }],
+      ["no name", { headRef: undefined }],
+    ])("keeps the plain confirm and deletes nothing when the branch is %s", async (_name, pull) => {
+      withBranch(pull);
+      const f = fakeUI({ lookup: true, merge: true, select: AND_DELETE });
+      const answer = await run({ action: "merge", pr: 7 }, f);
+      expect(log).toEqual(["confirm:lookup", "confirm:merge", "mergeChange"]);
+      expect(f.select).not.toHaveBeenCalled();
+      expect(engine.mergeChange).toHaveBeenCalledWith(7, "squash", "a".repeat(40), expect.anything(), undefined);
+      expect(answer).not.toContain("branch");
+    });
+
+    it("does not offer the choice for a pull request that cannot be merged yet", async () => {
+      withBranch({ ...ownPull });
+      engine.prepareMerge.mockReset().mockResolvedValueOnce({
+        ok: true,
+        pull: { ...ownPull },
+        checks: { kind: "pending", total: 1 },
+        ownership: OWNS,
+        method: "squash",
+        url: pullUrl(7),
+      });
+      const f = fakeUI({ lookup: true, select: AND_DELETE });
+      await run({ action: "merge", pr: 7 }, f);
+      expect(f.select).not.toHaveBeenCalled();
+      expect(engine.mergeChange).not.toHaveBeenCalled();
+    });
   });
 
   it("answers a failed look-up in fixed words with the link", async () => {

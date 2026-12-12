@@ -27,7 +27,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `propose.ts`: `prepareChange` and `openChange`, the two steps the shell puts a confirm dialog between; `pullBody`, the pull request's description (the commit keeps its own short message).
 - `credentials.ts`: `borrowGitHubToken`. `github.ts`: every GitHub call, and `fetchErrorWords`, the one set of fixed failure words.
 - `codeowners.ts`: GitHub's CODEOWNERS subset and `ownershipOf`: does the person own every file a change touches.
-- `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange`; each borrows its own token and returns fixed-word failures.
+- `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange` (which can delete the merged branch afterwards) and `ownBranch`; each borrows its own token and returns fixed-word failures.
 - `refresh.ts`: `refreshRegistry`. `notices.ts`: `refreshNotice`, `settingsNotice`, `damagedCopyNotice`, `connectFailedNotice` (a registry the person typed that could not be connected: it names it and says nothing changed), `refreshProblemWords`.
 - `awareness.ts`: `awarenessSection`, the system-prompt paragraph by standing, and the fixed `HABITS`.
 
@@ -65,6 +65,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Scripts run only inside `inScriptsWindow`, which digests `.git/config` and the hooks. A mismatch, a timeout or a marker left by a crash removes the clone before any later `git -C` (`source.test.ts`).
 - Source lock: the clone is shared by every process on the machine, so `prepareChange` holds `files.sourceLock` from before the reset until `openChange` finishes or `prepared.release()`. A change prepared while it is held fails at `clone`.
 - Sign-in calls (`openPull`, `mergePull` and the like) throw `access` without a borrowed token, send it only to `GITHUB_API`, and never retry anonymously.
+- Only a branch this tool made is ever deleted: `ownBranch` wants the name `<product command>/<words>-<yyyymmdd>-<hhmmss>` and a head in the registry repo itself, and `mergeChange` checks the name again and deletes only after the merge succeeded. A 422 or 404 is "already gone", a 403 "refused", anything else "failed"; none turns the merge into a failure.
 - Response text (check-run names, merge refusals, CODEOWNERS owners) is sanitized before it is shown, a pull request url is built with `pullUrl`, and `pulls.ts` failures are fixed words with no token.
 - `fetchPullFiles` throws `too-large` rather than return a partial list, so the ownership check never passes on files it did not see.
 - CODEOWNERS is GitHub's documented subset only (no `!`, no `[...]`); `docs/*` stops at one level while `/docs` or `apps/` covers everything inside. `ownsAll` counts `no-owner` files as fine.

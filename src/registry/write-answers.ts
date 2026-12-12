@@ -8,6 +8,7 @@ import type { DomainDraft, RepoDraft, RepoEdit, RepoFields } from "./checks.js";
 import { ownershipWords, type Ownership } from "./codeowners.js";
 import type { ChecksState } from "./github.js";
 import type { ProposeFailure } from "./propose.js";
+import type { BranchOutcome } from "./pulls.js";
 import { MAX_REASON, dataBlock, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
 import { PRODUCT } from "../product.js";
 
@@ -406,8 +407,23 @@ export const MERGED_WORDS = `Merged. The shared entry appears once the registry 
 /** Said only when a personal entry waits on the pull request: an edit, a move and a removal keep none. */
 export const MERGED_STAND_IN = "Until then, the personal stand-in covers the gap.";
 
-export const mergedAnswer = (number: number, url: string, standIn: boolean): string =>
-  `${pull(number)}: ${MERGED_WORDS}${standIn ? ` ${MERGED_STAND_IN}` : ""} ${link(url)}`;
+/** What became of the branch after a merge the person asked to clean up. The name is the tool's own, but is sanitized anyway. */
+function branchWords(branch: string, outcome: BranchOutcome): string {
+  const named = quoted(branch);
+  switch (outcome) {
+    case "deleted":
+      return `The branch ${named} was deleted.`;
+    case "gone":
+      return `The branch ${named} was already gone.`;
+    case "refused":
+      return `GitHub wouldn't let ${PRODUCT.name} delete the branch ${named}; delete it on GitHub if you want it gone.`;
+    case "failed":
+      return `The branch ${named} couldn't be deleted; delete it on GitHub if you want it gone.`;
+  }
+}
+
+export const mergedAnswer = (number: number, url: string, standIn: boolean, branch?: { name: string; outcome: BranchOutcome }): string =>
+  `${pull(number)}: ${MERGED_WORDS}${standIn ? ` ${MERGED_STAND_IN}` : ""}${branch ? ` ${branchWords(branch.name, branch.outcome)}` : ""} ${link(url)}`;
 
 export const closedAnswer = (number: number, url: string): string => `${pull(number)} was closed without merging, and nothing on this machine waits on it. ${link(url)}`;
 
@@ -442,6 +458,19 @@ export const mergeNotOwnerAnswer = (number: number, ownership: Ownership, url: s
 
 export function mergeConfirm(number: number, files: string[]): Change {
   return { title: `Merge pull request #${number}?`, message: `${plainList(files, MAX_FILES_SHOWN)}. Checks passed. You own every file.` };
+}
+
+export const MERGE_ONLY = "Merge";
+export const MERGE_AND_DELETE = "Merge and delete the branch";
+export const MERGE_CANCEL = "Cancel";
+
+/**
+ * The merge dialog for a pull request whose branch the tool made: the usual confirm's words as one title (a select has no
+ * message), and a line saying which branch the second option deletes, after the merge and nowhere else.
+ */
+export function mergeChoiceTitle(number: number, files: string[], branch: string): string {
+  const confirm = mergeConfirm(number, files);
+  return [confirm.title, confirm.message, `${PRODUCT.name} made the branch ${quoted(branch)} for it; it can delete it once the merge has gone through.`].join("\n");
 }
 
 /** GitHub's refusal or a failed call, as the engine worded it, kept inside a data block with the link. */

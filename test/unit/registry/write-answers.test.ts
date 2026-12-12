@@ -8,6 +8,7 @@ import {
   closedTitle,
   MERGED_STAND_IN,
   MERGED_WORDS,
+  mergeChoiceTitle,
   mergeFailedAnswer,
   mergeNotOwnerAnswer,
   mergedAnswer,
@@ -261,6 +262,36 @@ describe("shared change texts", () => {
     expect(failed).not.toMatch(/[<>"\u0007\u202e\u200b]/);
     expect(failed.split("\n")).toHaveLength(1);
     for (const text of [passed, failed]) expect(text).toContain(url);
+  });
+
+  it("say what became of the branch after a merge, and nothing when none was deleted", () => {
+    const url = "https://github.com/Acme/registry/pull/7";
+    const branch = "rad-agent/add-x-20261212-080000";
+    expect(mergedAnswer(7, url, false)).not.toContain("branch");
+    for (const [outcome, words] of [
+      ["deleted", `The branch "${branch}" was deleted.`],
+      ["gone", `The branch "${branch}" was already gone.`],
+      ["refused", "wouldn't let"],
+      ["failed", "couldn't be deleted"],
+    ] as const) {
+      const text = mergedAnswer(7, url, true, { name: branch, outcome });
+      expect(text).toContain(words);
+      expect(text).toContain(MERGED_WORDS);
+      expect(text).toContain(MERGED_STAND_IN);
+      expect(text.endsWith(url)).toBe(true);
+      expect(text.split("\n")).toHaveLength(1);
+    }
+    expect(mergedAnswer(7, url, false, { name: HOSTILE, outcome: "deleted" })).not.toMatch(/[<>\u0007\u202e\u200b]/);
+  });
+
+  it("title the merge choice with the confirm's words and the branch the tool made", () => {
+    const title = mergeChoiceTitle(7, ["registry/a.yml", "site/b.html"], "rad-agent/add-x-20261212-080000");
+    const lines = title.split("\n");
+    expect(lines[0]).toBe("Merge pull request #7?");
+    expect(lines[1]).toContain("registry/a.yml, site/b.html");
+    expect(lines[2]).toContain('"rad-agent/add-x-20261212-080000"');
+    expect(lines).toHaveLength(3);
+    expect(mergeChoiceTitle(7, [HOSTILE], HOSTILE)).not.toMatch(/[<>\u0007\u202e\u200b]/);
   });
 
   it("say the folder was recorded, quoted, or that none was and why", () => {

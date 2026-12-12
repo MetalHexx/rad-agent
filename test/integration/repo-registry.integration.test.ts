@@ -307,6 +307,36 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     expect(github.requests.filter((r) => r.authorization !== undefined)).toEqual([]);
   }, 240_000);
 
+  it("merges and deletes the branch the tool made, only after the merge, when the person chooses to", async () => {
+    const branch = `${PRODUCT.command}/add-beta-20261212-080000`;
+    github.pull.headRef = branch;
+    const result = await runWrite({ action: "merge", pr: 1 }, [{ confirm: true }, { select: "Merge and delete the branch" }]);
+
+    expect(result).toContain(MERGED_WORDS);
+    expect(result).toContain(`The branch "${branch}" was deleted.`);
+    const sent = github.requests.filter((r) => r.method === "PUT" || r.method === "DELETE").map((r) => `${r.method} ${r.path}`);
+    expect(sent).toEqual([`PUT /repos/${source.registry}/pulls/1/merge`, `DELETE /repos/${source.registry}/git/refs/heads/${branch}`]);
+    expect(github.requests.filter((r) => r.authorization !== undefined)).toEqual([]);
+  }, 240_000);
+
+  it("keeps the merge and says so when GitHub will not delete the branch", async () => {
+    github.pull.headRef = `${PRODUCT.command}/add-beta-20261212-080000`;
+    github.pull.deleteStatus = 403;
+    const result = await runWrite({ action: "merge", pr: 1 }, [{ confirm: true }, { select: "Merge and delete the branch" }]);
+
+    expect(result).toContain(MERGED_WORDS);
+    expect(result).toContain("wouldn't let");
+    expect(github.requests.filter((r) => r.method === "PUT")).toHaveLength(1);
+  }, 240_000);
+
+  it("leaves a branch alone when the person only merges, or when it is not the tool's own", async () => {
+    github.pull.headRef = `${PRODUCT.command}/add-beta-20261212-080000`;
+    const plain = await runWrite({ action: "merge", pr: 1 }, [{ confirm: true }, { select: "Merge" }]);
+    expect(plain).toContain(MERGED_WORDS);
+    expect(plain).not.toContain("branch");
+    expect(github.requests.filter((r) => r.method === "DELETE")).toEqual([]);
+  }, 240_000);
+
   it("does nothing without a person at the keyboard", async () => {
     const run = await runOnce(["-p", "register this repo", ...(await startModel(ADD_BETA))], sandbox, env());
 
