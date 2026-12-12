@@ -8,7 +8,7 @@ import type { DomainDraft, RepoDraft, RepoEdit, RepoFields } from "./checks.js";
 import { ownershipWords, type Ownership } from "./codeowners.js";
 import type { ChecksState } from "./github.js";
 import type { ProposeFailure } from "./propose.js";
-import { dataBlock, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
+import { MAX_REASON, dataBlock, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
 import { PRODUCT } from "../product.js";
 
 const MAX_NAME = 200;
@@ -301,13 +301,24 @@ export function proposeConsent(lines: string[]): Change {
   };
 }
 
-/** The confirm that comes before anything is pushed: what the pull request holds, its files and who reviews it. */
-export function openConfirm(prepared: { plan: { summary: string[] }; files: string[]; ownership: Ownership }): Change {
+/** The question the person is asked for the reason a shared change goes in the pull request. Blank, or no answer, means none. */
+export const REASON_PROMPT = "Why are you proposing this? (optional, Enter to skip)";
+
+/** What the person typed as the reason, ready for the pull request, or `undefined` when they gave none. */
+export function reasonOf(typed: string | undefined): string | undefined {
+  const clean = typed === undefined ? "" : sanitizeRegistryText(typed, MAX_REASON);
+  return clean === "" ? undefined : clean;
+}
+
+/** The confirm that comes before anything is pushed: what the pull request holds, the person's reason, its files and who reviews it. */
+export function openConfirm(prepared: { plan: { summary: string[] }; files: string[]; ownership: Ownership }, reason?: string): Change {
   const { ownsAll } = prepared.ownership;
+  const why = reasonOf(reason);
   return {
     title: ownsAll ? "Open this pull request?" : "Open this pull request? You don't own every file it touches.",
     message: [
       ...prepared.plan.summary.map((line) => sanitizeRegistryText(line, MAX_LONG)),
+      ...(why !== undefined ? [`Reason: ${why}`] : []),
       `Files: ${plainList(prepared.files, MAX_FILES_SHOWN)}`,
       ownershipWords(prepared.ownership),
     ].join("\n"),

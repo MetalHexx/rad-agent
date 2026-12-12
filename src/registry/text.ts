@@ -9,6 +9,9 @@ const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 const UNSAFE_PATH = /[\p{Cc}\p{Cf}\u2028\u2029<>"]/u;
 const MAX_PATH = 200;
 
+/** The longest reason a person gives for a shared change; it goes into the pull request. */
+export const MAX_REASON = 500;
+
 /** What lists and search show of a description: the length `answers.ts` caps it at and `checks.ts` tells a writer to front-load. */
 export const LISTED_DESCRIPTION = 160;
 

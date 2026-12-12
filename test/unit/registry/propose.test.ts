@@ -127,6 +127,30 @@ describe("prepareChange and openChange against a registry", () => {
     expect(existsSync(files.sourceLock)).toBe(false);
   });
 
+  it("opens the pull request with a described body, and leaves the commit message as it was", async () => {
+    const ready = await prepared();
+    const opened = await openChange(ready, env());
+    expect(opened.ok).toBe(true);
+    const body = JSON.parse(requests.find((request) => request.method === "POST")!.body!).body as string;
+    expect(body.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## What changes", "## Entry", "## Review", "## Checked"]);
+    expect(body).toContain("- Repo: `widget`");
+    expect(body).toContain("- Files (2): `registry/acme/payments.yml`, `site/index.html`");
+    expect(body).not.toContain("## Why");
+
+    const commitBody = sh("-C", files.source, "log", "-1", "--format=%b").trim();
+    expect(commitBody).toContain("Add repo widget to domain payments");
+    expect(commitBody).toContain("Checked with the registry's npm run validate");
+    expect(commitBody).not.toContain("## ");
+  });
+
+  it("puts the person's reason in the pull request, and only there", async () => {
+    const ready = await prepared();
+    expect((await openChange(ready, env(), "Needed by the payments team, see @octocat")).ok).toBe(true);
+    const body = JSON.parse(requests.find((request) => request.method === "POST")!.body!).body as string;
+    expect(body).toContain("## Why\n\nNeeded by the payments team, see @octocat\n");
+    expect(sh("-C", files.source, "log", "-1", "--format=%B")).not.toContain("payments team");
+  });
+
   it("keeps the borrowed token out of the registry scripts' environment, every command line and every text", async () => {
     const { GH_TOKEN: _, ...person } = source.env;
     const ready = await prepared(addWidget, { env: person, run: scriptedToken(run) });

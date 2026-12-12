@@ -51,6 +51,8 @@ import {
   prepareFailureAnswer,
   proposeConsent,
   pullFailureAnswer,
+  reasonOf,
+  REASON_PROMPT,
   removeRepoLines,
   SHARE_DECLINED,
   shareBlockedAnswer,
@@ -245,10 +247,12 @@ export function createSharedPort(session: RegistrySession, o: SharedPortOptions)
       let handedOver = false;
       let opened: Awaited<ReturnType<typeof openChange>>;
       try {
-        const confirm = openConfirm(ready);
+        // The person's own words for the pull request. Asked after the checks, so it is about a change that passed them.
+        const reason = reasonOf(await ui.input(REASON_PROMPT));
+        const confirm = openConfirm(ready, reason);
         if ((await ui.confirm(confirm.title, confirm.message)) !== true) return OPEN_DECLINED;
         handedOver = true;
-        opened = await openChange(ready, env);
+        opened = await openChange(ready, env, reason);
       } finally {
         if (!handedOver) ready.release();
       }

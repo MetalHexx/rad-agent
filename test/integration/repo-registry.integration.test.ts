@@ -161,7 +161,7 @@ const KEEP_PERSONAL = "Keep it personal (this machine only)";
 const SHARE_IT = "Share it (open a pull request)";
 const ADD_BETA = { action: "add", domain: "payments", description: "The beta repository" };
 
-type Answer = { select: string } | { confirm: boolean };
+type Answer = { select: string } | { confirm: boolean } | { input: string | undefined };
 
 /** The tool result text the model was sent back: the last `tool` message of the request at `index`. */
 function toolResult(stub: StubModel, index: number): string {
@@ -226,12 +226,19 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
   async function answer(rpc: RpcSession, answers: Answer[]): Promise<void> {
     const seen = new Set<unknown>();
     for (const given of answers) {
-      const request = await rpc.waitFor((r) => r.type === "extension_ui_request" && (r.method === "select" || r.method === "confirm") && !seen.has(r.id), 120_000);
+      const request = await rpc.waitFor(
+        (r) => r.type === "extension_ui_request" && (r.method === "select" || r.method === "confirm" || r.method === "input") && !seen.has(r.id),
+        120_000,
+      );
       seen.add(request.id);
       if ("select" in given) {
         expect(request.method).toBe("select");
         expect(request.options).toContain(given.select);
         rpc.send({ type: "extension_ui_response", id: request.id, value: given.select });
+      } else if ("input" in given) {
+        expect(request.method).toBe("input");
+        expect(String(request.title)).toContain("Why are you proposing this?");
+        rpc.send(given.input === undefined ? { type: "extension_ui_response", id: request.id, cancelled: true } : { type: "extension_ui_response", id: request.id, value: given.input });
       } else {
         expect(request.method).toBe("confirm");
         rpc.send({ type: "extension_ui_response", id: request.id, confirmed: given.confirm });
@@ -267,7 +274,7 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
   }, 240_000);
 
   it("shares a repo as a pull request on the registry, with no token sent to the fake API", async () => {
-    const result = await runWrite(ADD_BETA, [{ select: SHARE_IT }, { confirm: true }]);
+    const result = await runWrite(ADD_BETA, [{ select: SHARE_IT }, { input: "Needed for the beta rollout" }, { confirm: true }]);
 
     expect(result).toContain("Pull request #1");
     const branches = source.branches().filter((name) => name.startsWith(`${PRODUCT.command}/add-beta-`));
@@ -279,6 +286,10 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     const opened = github.requests.filter((r) => r.method === "POST" && r.path === `/repos/${source.registry}/pulls`);
     expect(opened).toHaveLength(1);
     expect(opened[0]!.body).toMatchObject({ head: branches[0], base: "main" });
+    const description = (opened[0]!.body as { body: string }).body;
+    expect(description).toContain("## What changes");
+    expect(description).toContain("## Why\n\nNeeded for the beta rollout");
+    expect(description).toContain("- GitHub: `Example/Beta`");
     expect(readPersonalFile().repos["beta"]?.["promotion"]).toMatchObject({ state: "pending", url: `https://github.com/${source.registry}/pull/1` });
     expect(result).toContain("is recorded as where");
     expect(resolve(readBindingsFile().bindings["beta"]!.path)).toBe(resolve(sandbox.cwd));

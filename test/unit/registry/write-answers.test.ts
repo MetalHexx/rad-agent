@@ -15,6 +15,7 @@ import {
   openedAnswer,
   pendingLabel,
   prepareFailureAnswer,
+  reasonOf,
   proposeConsent,
   addDomainLines,
   addRepoLines,
@@ -180,6 +181,28 @@ describe("shared change texts", () => {
     expect(shared.title).toContain("You don't own every file");
     expect(shared.message).toContain("acme");
     expect(shared.message).not.toMatch(/[<>"\u0007\u202e\u200b]/);
+  });
+
+  it("show the person's reason in the second confirm, sanitized, and leave the line out when there is none", () => {
+    const files = ["registry/a.yml"];
+    const ownership = { ownsAll: true, files: [], reviewers: [], unconfirmed: [] };
+    const none = openConfirm({ plan: { summary: ["Add x"] }, files, ownership });
+    expect(none.message).not.toContain("Reason");
+    expect(openConfirm({ plan: { summary: ["Add x"] }, files, ownership }, "   ").message).not.toContain("Reason");
+    const given = openConfirm({ plan: { summary: ["Add x"] }, files, ownership }, "Needed by payments");
+    expect(given.message.split("\n")).toEqual(["Add x", "Reason: Needed by payments", "Files: registry/a.yml", "You own every file this change touches."]);
+    const hostile = openConfirm({ plan: { summary: ["Add x"] }, files, ownership }, `${HOSTILE} ${"z".repeat(700)}`);
+    expect(hostile.message).not.toMatch(/[<>"\u0007\u202e\u200b]/);
+    expect(hostile.message.split("\n").find((line) => line.startsWith("Reason:"))!.length).toBeLessThanOrEqual(510);
+  });
+
+  it("turn what was typed into a reason, or none", () => {
+    expect(reasonOf(undefined)).toBeUndefined();
+    expect(reasonOf("")).toBeUndefined();
+    expect(reasonOf(" \t\n ")).toBeUndefined();
+    expect(reasonOf("  Needed   by payments ")).toBe("Needed by payments");
+    expect(reasonOf("Ask @octocat <b>now</b>")).toBe("Ask @octocat (b)now(/b)");
+    expect([...reasonOf("x".repeat(600))!]).toHaveLength(500);
   });
 
   it("keep validate output inside the data block and offer a personal copy only for the early steps", () => {

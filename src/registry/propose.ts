@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { PRODUCT } from "../product.js";
 import { ownershipOf, type Ownership } from "./codeowners.js";
 import { planChange, type Change, type PlannedChange } from "./change.js";
+import type { RepoFields } from "./checks.js";
 import { borrowGitHubToken } from "./credentials.js";
 import { RegistryFetchError, fetchErrorWords, fetchLogin, fetchRepoAccess, fetchTeamMembership, openPull, type FetchLike, type GitHubSource } from "./github.js";
 import { pullUrl } from "./personal.js";
@@ -27,7 +28,7 @@ import {
   type SourceEnv,
   type SourceProblem,
 } from "./source.js";
-import { sanitizeRegistryText } from "./text.js";
+import { MAX_REASON, sanitizeRegistryText } from "./text.js";
 
 export interface ProposeEnv extends SourceEnv {
   apiBase: string;
@@ -109,7 +110,103 @@ function stampOf(now: Date): string {
   return `${iso.slice(0, 10).replace(/-/g, "")}-${iso.slice(11, 19).replace(/:/g, "")}`;
 }
 
+/** The commit's message body. The pull request has its own, `pullBody`. */
 const bodyOf = (plan: PlannedChange): string => `${plan.summary.join("\n")}\n\n${CHECKED}`;
+
+const MAX_LINE = 300;
+const MAX_NAME = 200;
+const MAX_GITHUB = 140;
+const MAX_DESCRIPTION = 500;
+const MAX_FILES_LISTED = 25;
+const MAX_OWNERS_LISTED = 5;
+
+/**
+ * Registry and entry text as an inline code span: sanitized and capped, so GitHub shows it as it is and links no
+ * `@mention` or `#number` in it, and the backtick (which would end the span) is turned into an apostrophe.
+ */
+const code = (text: string, max: number): string => `\`${sanitizeRegistryText(text, max).replace(/`/g, "'")}\``;
+
+const field = (label: string, value: string, max: number): string => `- ${label}: ${code(value, max)}`;
+
+const repoLines = (repo: RepoFields): string[] => [
+  field("GitHub", repo.github, MAX_GITHUB),
+  field("Remote", repo.remote, MAX_LINE),
+  field("Default branch", repo.defaultBranch, MAX_NAME),
+  field("Description", repo.description, MAX_DESCRIPTION),
+];
+
+/** The entry the change adds or changes, one line per field. */
+function entryLines(change: Change): string[] {
+  switch (change.kind) {
+    case "add-repo":
+      return [field("Repo", change.repo.name, MAX_NAME), field("Domain", change.repo.domain, MAX_NAME), ...repoLines(change.repo)];
+    case "add-domain": {
+      const { domain, repos } = change;
+      return [
+        field("Domain", domain.name, MAX_NAME),
+        field("Umbrella", domain.umbrella, MAX_NAME),
+        ...(domain.ownerTeam !== undefined ? [field("Owner team", domain.ownerTeam, MAX_LINE)] : []),
+        field("Description", domain.description, MAX_DESCRIPTION),
+        ...repos.flatMap((repo) => [field("Repo", repo.name, MAX_NAME), ...repoLines(repo).map((line) => `  ${line}`)]),
+      ];
+    }
+    case "edit-repo":
+      return [
+        field("Repo", change.name, MAX_NAME),
+        ...(change.fields.github !== undefined ? [field("GitHub", change.fields.github, MAX_GITHUB)] : []),
+        ...(change.fields.remote !== undefined ? [field("Remote", change.fields.remote, MAX_LINE)] : []),
+        ...(change.fields.defaultBranch !== undefined ? [field("Default branch", change.fields.defaultBranch, MAX_NAME)] : []),
+        ...(change.fields.description !== undefined ? [field("Description", change.fields.description, MAX_DESCRIPTION)] : []),
+      ];
+    case "move-repo":
+      return [field("Repo", change.name, MAX_NAME), field("Moves to domain", change.to, MAX_NAME)];
+    case "remove-repo":
+      return [field("Repo", change.name, MAX_NAME)];
+    case "edit-domain":
+      return [field("Domain", change.name, MAX_NAME), field("Description", change.description, MAX_DESCRIPTION)];
+  }
+}
+
+const codeList = (items: string[], max: number, limit: number): string => {
+  const listed = items.slice(0, limit).map((item) => code(item, max)).join(", ");
+  return items.length > limit ? `${listed} (+${items.length - limit} more)` : listed;
+};
+
+/**
+ * The pull request's description: what changes, the entry, why (when the person gave a reason), who reviews and what was
+ * checked. Every registry or entry value is sanitized and in a code span. The person's own reason is sanitized and
+ * capped but may mention people, because the person wrote it.
+ */
+export function pullBody(prepared: Pick<Prepared, "change" | "plan" | "files" | "ownership">, reason?: string): string {
+  const why = reason === undefined ? "" : sanitizeRegistryText(reason, MAX_REASON);
+  const { ownership } = prepared;
+  const review = ownership.ownsAll
+    ? ["- The person opening this owns every file it touches."]
+    : [
+        ...(ownership.reviewers.length > 0 ? [`- Reviewers: ${codeList(ownership.reviewers, MAX_NAME, MAX_OWNERS_LISTED)}`] : []),
+        ...(ownership.unconfirmed.length > 0 ? [`- Ownership could not be confirmed for: ${codeList(ownership.unconfirmed, MAX_NAME, MAX_OWNERS_LISTED)}`] : []),
+      ];
+  return [
+    "## What changes",
+    "",
+    ...prepared.plan.summary.map((line) => `- ${code(line, MAX_LINE)}`),
+    "",
+    "## Entry",
+    "",
+    ...entryLines(prepared.change),
+    ...(why !== "" ? ["", "## Why", "", why] : []),
+    "",
+    "## Review",
+    "",
+    `- Files (${prepared.files.length}): ${codeList(prepared.files, MAX_LINE, MAX_FILES_LISTED)}`,
+    ...review,
+    "",
+    "## Checked",
+    "",
+    "- The registry's own `npm run validate` passed.",
+    "- The site pages were regenerated with `npm run site` and are part of this change.",
+  ].join("\n");
+}
 
 /** Steps 4 to 11 of `prepareChange`, run with the lock held. */
 async function prepareInClone(change: Change, o: ProposeEnv, src: GitHubSource, login: string): Promise<Omit<Prepared, "release"> | ProposeFailure> {
@@ -173,10 +270,11 @@ export async function prepareChange(change: Change, o: ProposeEnv): Promise<{ ok
 }
 
 /**
- * Pushes the prepared branch and opens the pull request against `main`. Always frees the lock. When only the pull
- * request fails, the text says the branch was pushed and names it.
+ * Pushes the prepared branch and opens the pull request against `main`, with `pullBody` as its description and the
+ * person's `reason` in it when they gave one. Always frees the lock. When only the pull request fails, the text says
+ * the branch was pushed and names it.
  */
-export async function openChange(prepared: Prepared, o: ProposeEnv): Promise<{ ok: true; number: number; url: string } | ProposeFailure> {
+export async function openChange(prepared: Prepared, o: ProposeEnv, reason?: string): Promise<{ ok: true; number: number; url: string } | ProposeFailure> {
   try {
     const token = await borrowGitHubToken(o.env, o.run);
     if (token === undefined) return fail("sign-in", NO_SIGN_IN);
@@ -184,7 +282,7 @@ export async function openChange(prepared: Prepared, o: ProposeEnv): Promise<{ o
     if (!pushed.ok) return fromSource(pushed);
     const src: GitHubSource = { apiBase: o.apiBase, repo: o.registry, token, ...(o.fetch ? { fetch: o.fetch } : {}) };
     try {
-      const number = await openPull(src, { title: prepared.plan.title, body: bodyOf(prepared.plan), head: prepared.branch, base: "main" });
+      const number = await openPull(src, { title: prepared.plan.title, body: pullBody(prepared, reason), head: prepared.branch, base: "main" });
       return { ok: true, number, url: pullUrl(o.registry, number) };
     } catch (error) {
       return fail(

@@ -24,7 +24,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `draft.ts`: a repo's `github`, `remote`, `default_branch` and slug from git files alone; `asFolderWrites`, which puts a value in the folder's casing.
 - `run.ts`: `RunCommand`, the only way this folder spawns a process, and `promptlessGitEnv`, the prompt-off environment for a git call that must never ask.
 - `source.ts`: the write-only clone of the registry, the registry's npm scripts run on it, the commit and push, and the cross-process source lock.
-- `propose.ts`: `prepareChange` and `openChange`, the two steps the shell puts a confirm dialog between.
+- `propose.ts`: `prepareChange` and `openChange`, the two steps the shell puts a confirm dialog between; `pullBody`, the pull request's description (the commit keeps its own short message).
 - `credentials.ts`: `borrowGitHubToken`. `github.ts`: every GitHub call, and `fetchErrorWords`, the one set of fixed failure words.
 - `codeowners.ts`: GitHub's CODEOWNERS subset and `ownershipOf`: does the person own every file a change touches.
 - `pulls.ts`: `checkPull`, `prepareMerge`, `mergeChange`; each borrows its own token and returns fixed-word failures.

@@ -126,6 +126,8 @@ interface Says {
   check?: Say;
   merge?: Say;
   select?: string | undefined;
+  /** What the person types at the reason box: `undefined` is Enter or Escape. */
+  reason?: string | undefined | "throw";
 }
 
 const dialogOf = (title: string): keyof Says | "other" =>
@@ -154,7 +156,11 @@ function fakeUI(says: Says = {}) {
     log.push("select");
     return says.select;
   });
-  const input = vi.fn(async () => undefined);
+  const input = vi.fn(async (_title: string, _placeholder?: string) => {
+    log.push("input");
+    if (says.reason === "throw") throw new Error("dialog went away");
+    return says.reason;
+  });
   return { ui: { confirm, select, input } as unknown as WriteUI, confirm, select, input };
 }
 type UI = ReturnType<typeof fakeUI>;
@@ -196,7 +202,7 @@ describe("add, then Share", () => {
     const f = fakeUI({ select: SHARE, open: true });
     const answer = await run(addNew(), f);
 
-    expect(log).toEqual(["select", "prepareChange", "confirm:open", "openChange"]);
+    expect(log).toEqual(["select", "prepareChange", "input", "confirm:open", "openChange"]);
     expect(answer).toContain(pullUrl(7));
     expect(answer).toContain("#7");
     expect(engine.prepareChange.mock.calls[0]![0]).toEqual({ kind: "add-repo", repo: expect.objectContaining({ name: "new-thing", domain: "payments" }) });
@@ -227,6 +233,78 @@ describe("add, then Share", () => {
     expect(engine.openChange).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalledTimes(1);
     expect(existsSync(session.files.personal)).toBe(false);
+  });
+
+  describe("the reason box", () => {
+    const asked = async (says: Says, change: () => WriteRequest = addNew) => {
+      const f = fakeUI({ select: SHARE, open: true, ...says });
+      await run(change(), f);
+      return f;
+    };
+
+    it("asks for an optional reason after the checks pass and before the second confirm, and puts it in both", async () => {
+      const f = await asked({ reason: "  Needed by the payments team  " });
+      expect(f.input).toHaveBeenCalledTimes(1);
+      expect(f.input.mock.calls[0]![0]).toBe("Why are you proposing this? (optional, Enter to skip)");
+      expect(log).toEqual(["select", "prepareChange", "input", "confirm:open", "openChange"]);
+      expect(f.confirm.mock.calls[0]![1]).toContain("Reason: Needed by the payments team");
+      expect(engine.openChange).toHaveBeenCalledWith(expect.anything(), expect.anything(), "Needed by the payments team");
+    });
+
+    it.each<[string, string | undefined]>([
+      ["Enter", ""],
+      ["spaces", "   "],
+      ["Escape", undefined],
+    ])("passes no reason when the person answers %s, and the confirm shows none", async (_name, reason) => {
+      const f = await asked({ reason });
+      expect(f.confirm.mock.calls[0]![1]).not.toContain("Reason");
+      expect(engine.openChange).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined);
+    });
+
+    it("sanitizes and caps what is typed before the confirm and the pull request see it", async () => {
+      const f = await asked({ reason: `${HOSTILE} ${"y".repeat(800)}` });
+      const reason = engine.openChange.mock.calls[0]![2]!;
+      expect([...reason].length).toBeLessThanOrEqual(500);
+      expect(reason).not.toMatch(INERT);
+      expect(reason).not.toMatch(/[<>"]/);
+      expect(String(f.confirm.mock.calls[0]![1])).not.toMatch(INERT);
+    });
+
+    it("is not asked before the first yes or after a failed prepare, and a decline at the second confirm still opens nothing", async () => {
+      const early = fakeUI({ propose: false });
+      await run({ action: "remove", repo: "ledger" }, early);
+      expect(early.input).not.toHaveBeenCalled();
+
+      engine.prepareChange.mockResolvedValueOnce({ ok: false, step: "validate", text: "no", output: ["bad"] });
+      const failed = fakeUI({ select: SHARE, open: true, reason: "never asked" });
+      await run(addNew(), failed);
+      expect(failed.input).not.toHaveBeenCalled();
+
+      const declined = fakeUI({ select: SHARE, open: false, reason: "a reason" });
+      expect(await run(addNew(), declined)).toContain("declined");
+      expect(engine.openChange).not.toHaveBeenCalled();
+    });
+
+    it("frees the clone's lock when the reason box throws, and opens nothing", async () => {
+      const release = vi.fn();
+      engine.prepareChange.mockImplementationOnce(async (change) => ({ ok: true, prepared: prepared(change, OWNS, release) }));
+      expect(await run(addNew(), fakeUI({ select: SHARE, open: true, reason: "throw" }))).toBe(WRITE_FAILED);
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(engine.openChange).not.toHaveBeenCalled();
+    });
+
+    it("asks for every kind of shared change", async () => {
+      for (const req of [
+        { action: "edit", repo: "pay-api", defaultBranch: "trunk" },
+        { action: "remove", repo: "ledger" },
+        { action: "move", repo: "pay-api", domain: "storefront" },
+      ] as const) {
+        log.length = 0;
+        const f = fakeUI({ propose: true, open: true, reason: "Because" });
+        await run({ ...req }, f);
+        expect(f.input).toHaveBeenCalledTimes(1);
+      }
+    });
   });
 
   it("frees the clone's lock when the second confirm throws", async () => {
@@ -314,7 +392,7 @@ describe("consent before the network", () => {
   it("asks before any engine call for a shared edit, then prepares, confirms and opens", async () => {
     const f = fakeUI({ propose: true, open: true });
     const answer = await run({ action: "edit", repo: "pay-api", defaultBranch: "trunk" }, f);
-    expect(log).toEqual(["confirm:propose", "prepareChange", "confirm:open", "openChange"]);
+    expect(log).toEqual(["confirm:propose", "prepareChange", "input", "confirm:open", "openChange"]);
     expect(answer).toContain(pullUrl(7));
     expect(existsSync(session.files.personal)).toBe(false);
     expect(engine.prepareChange.mock.calls[0]![0]).toEqual({ kind: "edit-repo", name: "pay-api", fields: { defaultBranch: "trunk" } });
