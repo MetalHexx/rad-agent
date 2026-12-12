@@ -114,7 +114,7 @@ describe("setup", () => {
     typing(h, "Acme/registry");
     await h.run();
 
-    expect(h.input).toHaveBeenCalledWith("Repo registry on GitHub (owner/name)", "owner/name");
+    expect(h.input).toHaveBeenCalledWith("Repo registry on GitHub (owner/name, or its address)", "owner/name");
     expect(h.settingsWhenFetched).toEqual([false, false]);
     const settings = readJson("settings.json");
     expect(Object.keys(settings)[0]).toBe("$schema");
@@ -123,6 +123,33 @@ describe("setup", () => {
     expect(existsSync(join(dir, "settings.schema.json"))).toBe(true);
     expect(h.notices()).toEqual([["Connected to Acme/registry: 3 repos in 2 domains under the acme umbrella. Run /reload to give the agent the registry.", "info"]]);
     expect([...h.tools.keys()]).toEqual([]);
+  });
+
+  it.each([
+    ["a page address", "https://github.com/Acme/registry"],
+    ["a clone address with .git", "https://github.com/Acme/registry.git"],
+    ["an ssh address", "git@github.com:Acme/registry.git"],
+    ["an address with a trailing slash and spaces", "  https://github.com/Acme/registry/  "],
+  ])("accepts %s and keeps only owner/name", async (_name, typed) => {
+    const h = harness();
+    typing(h, typed);
+    await h.run();
+
+    expect(h.input).toHaveBeenCalledTimes(1);
+    expect(readJson("settings.json")["registry"]).toBe("Acme/registry");
+    expect(h.urls.every((url) => url.includes("/repos/Acme/registry"))).toBe(true);
+    expect(h.notices()).toEqual([["Connected to Acme/registry: 3 repos in 2 domains under the acme umbrella. Run /reload to give the agent the registry.", "info"]]);
+  });
+
+  it("re-asks once on an address with more path than the repo, then stops and writes nothing", async () => {
+    const h = harness();
+    typing(h, "https://github.com/Acme/registry/tree/main", "https://github.com/Acme");
+    await h.run();
+    expect(h.input).toHaveBeenCalledTimes(2);
+    expect(h.input.mock.calls[1]![0]).toContain("GitHub address");
+    expect(h.notices()).toEqual([[expect.stringContaining("GitHub address"), "error"]]);
+    expect(h.urls).toEqual([]);
+    expect(existsSync(dir)).toBe(false);
   });
 
   it("re-asks once on a bad name, then stops with an error and writes nothing", async () => {
@@ -341,7 +368,7 @@ describe("status", () => {
       h.select.mockResolvedValueOnce("Change registry");
       typing(h, "Other/reg");
       await h.run();
-      expect(h.input).toHaveBeenCalledWith("Repo registry on GitHub (owner/name)", "Acme/registry");
+      expect(h.input).toHaveBeenCalledWith("Repo registry on GitHub (owner/name, or its address)", "Acme/registry");
       expect(readJson("settings.json")["registry"]).toBe("Other/reg");
       expect(readJson("registry.json")["repos"]).toHaveProperty("umbrella-0-domain-0-repo-3");
       expect(readJson("registry.sync.json")["publishedCommit"]).toBe("d".repeat(40));

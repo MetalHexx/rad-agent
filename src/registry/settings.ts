@@ -13,8 +13,20 @@ export interface RepoRegistrySettings {
 }
 
 const REGISTRY_REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+// A GitHub address for a repo: `[https://][www.]github.com/owner/name` or `git@github.com:owner/name`, with an optional `.git` and trailing slash.
+const GITHUB_ADDRESS = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|git@github\.com:)([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i;
 const NOTICE_MODES: readonly string[] = ["off", "updated", "near"];
 const MAX_SIBLINGS = 100;
+
+/**
+ * What a person typed at the registry prompt, as `owner/name`: a GitHub address (the page's, or the clone one, with an
+ * optional `.git` or trailing slash) is reduced to its `owner/name` with the case as typed. Anything else, including an
+ * address with more path after the repo, is returned unchanged so the setting's own check still refuses it.
+ */
+export function registryFromAddress(text: string): string {
+  const match = GITHUB_ADDRESS.exec(text);
+  return match ? `${match[1]}/${match[2]}` : text;
+}
 
 export const repoRegistrySettingsSpec: SettingsSpec = {
   registry: {

@@ -37,7 +37,7 @@ Also confirm that one key dismisses the welcome, that no meaning depends on colo
 
 Repeat this whenever the `repo-registry` extension changes. In a fresh state folder and a terminal that is signed in:
 
-- `/repo-registry` with nothing connected asks for an `owner/name`, downloads the registry, says to run `/reload`, and after the reload the agent has six `repo_registry_*` tools.
+- `/repo-registry` with nothing connected asks for an `owner/name` (or a GitHub address such as `https://github.com/owner/name.git`, which is kept as `owner/name`), downloads the registry, says to run `/reload`, and after the reload the agent has six `repo_registry_*` tools.
 - Start from a folder inside a registered repo and ask the agent where it is: it names the repo and its domain. Try an unregistered repo and a plain folder too.
 - A refresh that changes the registry shows one notice (`syncSuccessNotice`: none, a plain line, or the new repos in your domains); a refresh that fails over a saved copy shows one error notice; a failed first connection keeps the old settings.
 - A bad `settings.json` value shows one error notice naming the key, and a damaged `registry.json` shows one error notice. An unreadable `registry.local.json` shows one error notice and the bindings read as empty.

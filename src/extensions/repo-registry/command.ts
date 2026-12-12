@@ -9,7 +9,7 @@ import { pendingPulls } from "../../registry/personal.js";
 import { connectFailedNotice, refreshNotice, refreshProblemWords, type Notice } from "../../registry/notices.js";
 import { refreshRegistry, type RefreshOutcome } from "../../registry/refresh.js";
 import type { RunCommand } from "../../registry/run.js";
-import { REPO_REGISTRY, repoRegistrySettingsSpec } from "../../registry/settings.js";
+import { REPO_REGISTRY, registryFromAddress, repoRegistrySettingsSpec } from "../../registry/settings.js";
 import { readSyncState } from "../../registry/store.js";
 import { sanitizeRegistryText } from "../../registry/text.js";
 import { pendingLabel } from "../../registry/write-answers.js";
@@ -29,7 +29,7 @@ export interface RepoRegistryCommandOptions {
 }
 
 const WIDTH = 76;
-const ASK = "Repo registry on GitHub (owner/name)";
+const ASK = "Repo registry on GitHub (owner/name, or its address)";
 const ACTIONS = ["Refresh now", "Change registry", "Set up repos", "Bind a repo"] as const;
 const CHECK_PENDING = "Check pending pull requests";
 const BACK = "Back";
@@ -135,15 +135,18 @@ async function refreshNow(o: RepoRegistryCommandOptions, ctx: ExtensionCommandCo
   else say(ctx, noticeFor(o, outcome) ?? { level: "info", text: "Repo registry updated" });
 }
 
-/** Asks for `owner/name` and re-asks once on a bad answer. `undefined`: cancelled or still invalid, already reported. */
+/**
+ * Asks for the registry as `owner/name` or a GitHub address, and re-asks once on a bad answer. Only `owner/name` is
+ * kept. `undefined`: cancelled or still invalid, already reported.
+ */
 async function askRegistry(ctx: ExtensionCommandContext, placeholder: string): Promise<string | undefined> {
-  for (const title of [ASK, `That isn't written owner/name. ${ASK}`]) {
+  for (const title of [ASK, `That isn't owner/name or a GitHub address. ${ASK}`]) {
     const answer = await ctx.ui.input(title, placeholder);
     if (answer === undefined) return undefined;
-    const value = answer.trim();
+    const value = registryFromAddress(answer.trim());
     if (registrySetting.accepts(value)) return value;
   }
-  say(ctx, { level: "error", text: "That isn't a GitHub repo written owner/name; nothing was changed." });
+  say(ctx, { level: "error", text: "That isn't a GitHub repo written owner/name or as a GitHub address; nothing was changed." });
   return undefined;
 }
 

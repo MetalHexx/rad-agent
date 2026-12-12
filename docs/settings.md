@@ -15,7 +15,7 @@ Connects the agent to your repo registry: a GitHub repo that publishes a `regist
 
 | Key | Values | Default | Meaning |
 | --- | --- | --- | --- |
-| `registry` | `owner/name` of a GitHub repo | not set | The repo that publishes your registry. Leave it out and the extension does nothing. |
+| `registry` | `owner/name` of a GitHub repo (an address typed at the `/repo-registry` prompt is reduced to this; here it must be `owner/name`) | not set | The repo that publishes your registry. Leave it out and the extension does nothing. |
 | `syncSuccessNotice` | `off`, `updated`, `near` | `near` | What to show after the copy updates: nothing, a plain line, or the new repos in the domains of the repos you have bound. |
 | `domainSiblingLimit` | whole number, 0 to 100 | `20` | How many repos from the same domain the agent is told about when you are in a registered repo. `0` lists none. |
 
@@ -40,7 +40,7 @@ To read a registry repo you can access, the extension borrows a GitHub credentia
 
 ### Connect
 
-Run `/repo-registry` and give the registry's `owner/name`. It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo. Its "Set up repos" action only says that guided setup is not built yet. The status says "Repo setup not done" until the first repo is bound. When you have personal entries it also shows how many there are and how many are waiting on pull requests (and how many wait on a pull request in another registry), and how many are hidden because the shared registry already has the same name or GitHub repo. "Check pending pull requests" appears when any are pending.
+Run `/repo-registry` and give the registry's `owner/name`, or its GitHub address such as `https://github.com/owner/name` (only `owner/name` is kept). It downloads the registry, writes `settings.json`, and tells you to run `/reload`. The agent gets the registry's tools after the reload. Run `/repo-registry` again to see the status, refresh now, change the registry or bind a repo. Its "Set up repos" action only says that guided setup is not built yet. The status says "Repo setup not done" until the first repo is bound. When you have personal entries it also shows how many there are and how many are waiting on pull requests (and how many wait on a pull request in another registry), and how many are hidden because the shared registry already has the same name or GitHub repo. "Check pending pull requests" appears when any are pending.
 
 At startup, in interactive and RPC sessions, the extension asks GitHub whether the published branch changed and downloads it when it did. `PI_OFFLINE=1` and `--offline` stop that.
 

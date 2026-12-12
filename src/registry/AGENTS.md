@@ -14,7 +14,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `impact.ts`: `computeImpact`, the registry README's three tiers for a repo (declared, same domain, other groups under the root).
 - `text.ts`: `sanitizeRegistryText`, `quoteRegistryText`, `safeDisplayPath`, `dataBlock`, `footer`: how untrusted text is shown; `LISTED_DESCRIPTION`, the 160 characters lists and search show of a description.
 - `answers.ts`: the four bounded answers (`browseAnswer`, `showAnswer`, `impactAnswer`, `searchAnswer`) and `notAvailableAnswer`.
-- `settings.ts`: `REPO_REGISTRY`, `repoRegistrySettingsSpec`, `loadRepoRegistrySettings`.
+- `settings.ts`: `REPO_REGISTRY`, `repoRegistrySettingsSpec`, `loadRepoRegistrySettings`, and `registryFromAddress`, which reduces a GitHub address typed at the `/repo-registry` prompt to `owner/name`. The setting itself still takes only `owner/name`, and so does `settings.json`.
 - `store.ts`: the files in `<state>/builtin/repo-registry/` (the copy, its sync record, `registry.local.json`, `registry.personal.json`, and the write clone `source/` with its install record, scripts marker and lock) and their atomic reads and writes.
 - `personal.ts`: `registry.personal.json`, the pure personal edit operations, and `mergePersonal`, which puts personal entries into every read, marked `personal`.
 - `checks.ts`: Rad Agent's write rules and their fix-it wording.
