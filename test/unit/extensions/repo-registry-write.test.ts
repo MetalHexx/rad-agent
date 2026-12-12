@@ -312,7 +312,9 @@ describe("add: recording the folder in the same yes", () => {
   });
 
   it("says no folder will be recorded when its path can't be shown whole, and still keeps the entry", async () => {
-    const long = makeGitRepo(join(temp, "x".repeat(170)), { origin: "https://github.com/me/new-thing" });
+    // Sized from the temp folder, so the path is 215 characters wherever it runs: over the 200 a path may be shown at, under Windows' 260.
+    const long = makeGitRepo(join(temp, "x".repeat(215 - (temp.length + 1))), { origin: "https://github.com/me/new-thing" });
+    expect(long.length).toBe(215);
     const f = fakeUI({ select: KEEP });
     const answer = await runWriteFlow(session, addNew(), f.ui, { hasUI: true, cwd: long, port: fake.port, now: () => NOW });
     expect(folderLine(f)).toBe("No folder will be recorded: its path can't be shown safely.");

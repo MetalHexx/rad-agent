@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -513,7 +513,7 @@ console.log(JSON.stringify({ noColor: process.env.NO_COLOR ?? null, forceColor: 
     expect(seen.noColor).toBeNull();
     expect(seen.forceColor).toBeNull();
     expect(seen.kept).toBe("yes");
-    expect(resolve(seen.cwd)).toBe(resolve(work));
+    expect(realpathSync(seen.cwd)).toBe(realpathSync(work));
     expect(seen.settings).toEqual({ theme: "light", defaultModel: "claude-haiku-5-5", defaultThinkingLevel: "low" });
 
     writeFileSync(join(runDir, "launch.json"), JSON.stringify({ ...launch, set: { NO_COLOR: "1" } }));

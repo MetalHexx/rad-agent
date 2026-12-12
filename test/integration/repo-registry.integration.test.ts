@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { borrowGitHubToken } from "../../src/registry/credentials.js";
 import { GITHUB_API } from "../../src/registry/github.js";
@@ -268,7 +268,7 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     expect(readPersonalFile().repos["beta"]).not.toHaveProperty("promotion");
     expect(result).toContain("is recorded as where");
     expect(Object.keys(readBindingsFile().bindings)).toEqual(["beta"]);
-    expect(resolve(readBindingsFile().bindings["beta"]!.path)).toBe(resolve(sandbox.cwd));
+    expect(realpathSync(readBindingsFile().bindings["beta"]!.path)).toBe(realpathSync(sandbox.cwd));
     expect(source.branches()).toEqual(["main"]);
     expect(github.requests.filter((r) => r.method === "POST")).toEqual([]);
   }, 240_000);
@@ -292,7 +292,7 @@ describe("registry writes, against the fixture registry and a fake GitHub API", 
     expect(description).toContain("- GitHub: `Example/Beta`");
     expect(readPersonalFile().repos["beta"]?.["promotion"]).toMatchObject({ state: "pending", url: `https://github.com/${source.registry}/pull/1` });
     expect(result).toContain("is recorded as where");
-    expect(resolve(readBindingsFile().bindings["beta"]!.path)).toBe(resolve(sandbox.cwd));
+    expect(realpathSync(readBindingsFile().bindings["beta"]!.path)).toBe(realpathSync(sandbox.cwd));
     expect(github.requests.filter((r) => r.authorization !== undefined)).toEqual([]);
   }, 300_000);
 
