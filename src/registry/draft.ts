@@ -51,6 +51,15 @@ function defaultBranchOf(gitDir: string, commonDir: string, remote: string): str
 }
 
 /**
+ * `given` as the folder writes it, when `given` names the same thing in another case. The folder's value comes from
+ * the remote, so it carries GitHub's own casing, which the registry keeps; a value an agent passes may be lowercased.
+ * Anything else (another repo, nothing to compare) is returned as given.
+ */
+export function asFolderWrites(given: string | undefined, folders: string | undefined): string | undefined {
+  return given !== undefined && folders !== undefined && given.toLowerCase() === folders.toLowerCase() ? folders : given;
+}
+
+/**
  * The repo a folder is in, as registry fields: `origin` if it is a github.com remote, else the first remote that is.
  * `defaultBranch` is left out when the files do not say (a detached `HEAD`, no remote `HEAD`). Problems are fixed words.
  */

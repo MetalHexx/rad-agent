@@ -13,7 +13,7 @@ import {
   type RepoFields,
 } from "../../registry/checks.js";
 import { notAvailableAnswer } from "../../registry/answers.js";
-import { draftFromFolder, type RepoFacts } from "../../registry/draft.js";
+import { asFolderWrites, draftFromFolder, type RepoFacts } from "../../registry/draft.js";
 import type { GroupEntry, RepoEntry } from "../../registry/model.js";
 import { addDomain, addRepo, editDomain, editRepo, moveRepo, removeDomain, removeRepo, type PersonalOp, type PersonalEntries } from "../../registry/personal.js";
 import { safeDisplayPath } from "../../registry/text.js";
@@ -170,11 +170,14 @@ async function addRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   } else {
     return noDraftAnswer(drafted.ok ? "no GitHub repo was given" : drafted.problem);
   }
+  const folder = drafted.ok ? drafted.facts : undefined;
+  const givenGithub = asFolderWrites(req.github, folder?.github);
+  const givenRemote = asFolderWrites(req.remote, folder?.remote);
   const merged: Partial<RepoDraft> = {
     ...base,
     ...(req.repo !== undefined ? { name: req.repo } : {}),
-    ...(req.github !== undefined ? { github: req.github } : {}),
-    ...(req.remote !== undefined ? { remote: req.remote } : {}),
+    ...(givenGithub !== undefined ? { github: givenGithub } : {}),
+    ...(givenRemote !== undefined ? { remote: givenRemote } : {}),
     ...(req.defaultBranch !== undefined ? { defaultBranch: req.defaultBranch } : {}),
     ...(req.description !== undefined ? { description: req.description } : {}),
     ...(req.domain !== undefined ? { domain: req.domain } : {}),
@@ -230,13 +233,23 @@ async function addDomainFlow(f: Flow, req: WriteRequest): Promise<string> {
 
 // ---- edit, move, remove ----
 
+/** The facts of the folder the request is about (`path`, else where the agent stands), when it is a GitHub repo and its path is safe to read. */
+function folderFacts(f: Flow, req: WriteRequest): RepoFacts | undefined {
+  if (req.path !== undefined && safeDisplayPath(req.path) === undefined) return undefined;
+  const drafted = draftFromFolder(req.path !== undefined ? absolute(req.path, f.cwd) : f.cwd, f.index);
+  return drafted.ok ? drafted.facts : undefined;
+}
+
 async function editRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   if (req.repo === undefined) return usageAnswer("edit", "repo");
   const entry = f.index.repo(req.repo);
   if (!entry) return unknownRepoAnswer(req.repo);
+  const folder = req.github !== undefined || req.remote !== undefined ? folderFacts(f, req) : undefined;
+  const github = asFolderWrites(req.github, folder?.github);
+  const remote = asFolderWrites(req.remote, folder?.remote);
   const edit: RepoEdit = {
-    ...(req.github !== undefined ? { github: req.github } : {}),
-    ...(req.remote !== undefined ? { remote: req.remote } : {}),
+    ...(github !== undefined ? { github } : {}),
+    ...(remote !== undefined ? { remote } : {}),
     ...(req.defaultBranch !== undefined ? { defaultBranch: req.defaultBranch } : {}),
     ...(req.description !== undefined ? { description: req.description } : {}),
   };

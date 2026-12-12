@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { draftFromFolder } from "../../../src/registry/draft.js";
+import { asFolderWrites, draftFromFolder } from "../../../src/registry/draft.js";
 import { indexRegistry } from "../../../src/registry/tree.js";
 import { impactRegistry, makeGitRepo, makeWorktree, toRegistry } from "../../support/registry-fixtures.js";
 
@@ -89,5 +89,21 @@ describe("draftFromFolder", () => {
     const main = makeGitRepo(join(temp, "main"), { origin: "https://github.com/Me/x" });
     const worktree = makeWorktree(main, join(temp, "wt"));
     expect(draftFromFolder(worktree, index)).toMatchObject({ ok: true, facts: { github: "Me/x", defaultBranch: "feature" } });
+  });
+});
+
+describe("asFolderWrites", () => {
+  it("returns the folder's casing for the same value in another case", () => {
+    expect(asFolderWrites("meorg/cased-thing", "MeOrg/Cased-Thing")).toBe("MeOrg/Cased-Thing");
+    expect(asFolderWrites("MEORG/CASED-THING", "MeOrg/Cased-Thing")).toBe("MeOrg/Cased-Thing");
+    expect(asFolderWrites("MeOrg/Cased-Thing", "MeOrg/Cased-Thing")).toBe("MeOrg/Cased-Thing");
+  });
+
+  it("returns anything else as given, so another repo or a missing folder is untouched", () => {
+    expect(asFolderWrites("other/Widget", "MeOrg/Cased-Thing")).toBe("other/Widget");
+    expect(asFolderWrites("meorg/cased-thing-2", "MeOrg/Cased-Thing")).toBe("meorg/cased-thing-2");
+    expect(asFolderWrites("meorg/cased-thing", undefined)).toBe("meorg/cased-thing");
+    expect(asFolderWrites(undefined, "MeOrg/Cased-Thing")).toBeUndefined();
+    expect(asFolderWrites(undefined, undefined)).toBeUndefined();
   });
 });

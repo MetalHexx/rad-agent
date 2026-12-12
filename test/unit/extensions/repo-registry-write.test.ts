@@ -160,7 +160,58 @@ describe("add", () => {
   it("uses the folder's facts for the same github in another case, and lets passed fields win", async () => {
     const f = fakeUI({ select: KEEP });
     await run(addNew({ github: "ME/New-Thing", repo: "thing", defaultBranch: "dev" }), f);
-    expect(personalFile().repos).toEqual([expect.objectContaining({ name: "thing", github: "ME/New-Thing", remote: "https://github.com/me/new-thing", defaultBranch: "dev" })]);
+    expect(personalFile().repos).toEqual([expect.objectContaining({ name: "thing", github: "me/new-thing", remote: "https://github.com/me/new-thing", defaultBranch: "dev" })]);
+  });
+
+  describe("the folder's casing", () => {
+    let cased: string;
+    beforeEach(() => {
+      cased = makeGitRepo(join(temp, "cased-thing"), { origin: "https://github.com/MeOrg/Cased-Thing" });
+    });
+
+    it("keeps GitHub's casing when the agent passes the same repo in lowercase", async () => {
+      const f = fakeUI({ select: KEEP });
+      await run(addNew({ path: cased, github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" }), f);
+      expect(personalFile().repos).toEqual([expect.objectContaining({ name: "cased-thing", github: "MeOrg/Cased-Thing", remote: "https://github.com/MeOrg/Cased-Thing" })]);
+      expect(f.select.mock.calls[0]![0]).toContain("MeOrg/Cased-Thing");
+    });
+
+    it("keeps GitHub's casing when the agent passes no github at all", async () => {
+      await run(addNew({ path: cased }), fakeUI({ select: KEEP }));
+      expect(personalFile().repos).toEqual([expect.objectContaining({ github: "MeOrg/Cased-Thing" })]);
+    });
+
+    it("keeps the agent's value for any other repo, whatever the folder says", async () => {
+      await run(addNew({ path: cased, github: "other/Widget", remote: "https://github.com/other/Widget", defaultBranch: "trunk" }), fakeUI({ select: KEEP }));
+      expect(personalFile().repos).toEqual([expect.objectContaining({ name: "widget", github: "other/Widget", remote: "https://github.com/other/Widget" })]);
+    });
+
+    it("keeps the agent's value when the folder is not a GitHub repo", async () => {
+      await run(addNew({ path: temp, github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing", defaultBranch: "main" }), fakeUI({ select: KEEP }));
+      expect(personalFile().repos).toEqual([expect.objectContaining({ github: "meorg/cased-thing" })]);
+    });
+
+    it("applies to an edit of github or remote, and to nothing else", async () => {
+      seedPersonal({ repos: [mine("scratch")], domains: [] });
+      const f = fakeUI({ confirm: true });
+      await run({ action: "edit", repo: "scratch", path: cased, github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" }, f);
+      expect(personalFile().repos[0]).toMatchObject({ github: "MeOrg/Cased-Thing", remote: "https://github.com/MeOrg/Cased-Thing" });
+      expect(f.confirm.mock.calls[0]![1]).toContain("MeOrg/Cased-Thing");
+    });
+
+    it("leaves an edit alone when the repo is another one, or the path cannot be shown", async () => {
+      seedPersonal({ repos: [mine("scratch")], domains: [] });
+      await run({ action: "edit", repo: "scratch", path: cased, github: "other/Widget", remote: "https://github.com/other/Widget" }, fakeUI({ confirm: true }));
+      expect(personalFile().repos[0]).toMatchObject({ github: "other/Widget", remote: "https://github.com/other/Widget" });
+      await run({ action: "edit", repo: "scratch", path: `${cased}"`, github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" }, fakeUI({ confirm: true }));
+      expect(personalFile().repos[0]).toMatchObject({ github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" });
+    });
+
+    it("never reads the folder for an edit that touches neither github nor remote", async () => {
+      seedPersonal({ repos: [mine("scratch")], domains: [] });
+      await run({ action: "edit", repo: "scratch", path: join(temp, "missing"), description: "Better" }, fakeUI({ confirm: true }));
+      expect(personalFile().repos[0]).toMatchObject({ github: "me/scratch", description: "Better" });
+    });
   });
 
   it("refuses to write over an unreadable personal file", async () => {
