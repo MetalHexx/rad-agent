@@ -412,8 +412,22 @@ describe("deleteBranch", () => {
     expect(seen[0]!.body).toBeUndefined();
   });
 
-  it("returns 422, the branch being already gone, as a value", async () => {
-    expect(await deleteBranch(real(recorder(() => json({ message: "Reference does not exist" }, 422)).fetch), "rad-agent/x")).toEqual({ ok: false, status: 422 });
+  it("returns a 422 as a value with its message, which says whether the branch is already gone", async () => {
+    expect(await deleteBranch(real(recorder(() => json({ message: "Reference does not exist" }, 422)).fetch), "rad-agent/x")).toEqual({
+      ok: false,
+      status: 422,
+      message: "Reference does not exist",
+    });
+    const hostile = await deleteBranch(real(recorder(() => json({ message: HOSTILE }, 422)).fetch), "rad-agent/x");
+    expect(hostile).toMatchObject({ ok: false, status: 422 });
+    expect(!hostile.ok && hostile.message).toMatch(INERT);
+    expect(await deleteBranch(real(recorder(() => text("<html>", 422)).fetch), "rad-agent/x")).toEqual({ ok: false, status: 422, message: "" });
+  });
+
+  it.each(["../../../orgs/x", "x/../../y", "x/./y", "x//y", "/x", "x/", "..", "."])("refuses %j before any request, since a URL would normalise it into another path", async (branch) => {
+    const { fetch, calls: seen } = recorder(() => new Response(null, { status: 204 }));
+    expect(await kindOf(deleteBranch(real(fetch), branch))).toBe("bad-response");
+    expect(seen).toHaveLength(0);
   });
 
   it("throws for a refusal, a missing branch route and any other failure", async () => {

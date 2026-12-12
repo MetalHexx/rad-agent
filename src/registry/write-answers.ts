@@ -473,7 +473,7 @@ export const MERGE_CANCEL = "Cancel";
  */
 export function mergeChoiceTitle(number: number, files: string[], branch: string): string {
   const confirm = mergeConfirm(number, files);
-  return [confirm.title, confirm.message, `${PRODUCT.name} made the branch ${quoted(branch)} for it; it can delete it once the merge has gone through.`].join("\n");
+  return [confirm.title, confirm.message, `The branch ${quoted(branch)} is named like the ones ${PRODUCT.name} makes; it can delete it once the merge has gone through.`].join("\n");
 }
 
 /** GitHub's refusal or a failed call, as the engine worded it, kept inside a data block with the link. */

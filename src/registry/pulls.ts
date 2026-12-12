@@ -50,10 +50,15 @@ export function ownBranch(pull: PullState): string | undefined {
   return pull.sameRepo === true && pull.headRef !== undefined && OWN_BRANCH.test(pull.headRef) ? pull.headRef : undefined;
 }
 
-/** Deletes the branch after a merge went through. A failure never undoes the merge; it comes back as an outcome. */
+/**
+ * Deletes the branch after a merge went through. A failure never undoes the merge; it comes back as an outcome. GitHub's
+ * 422 means "gone" only when it says the reference does not exist, since it also answers other validation failures.
+ */
 async function removeBranch(src: GitHubSource, branch: string): Promise<BranchOutcome> {
   try {
-    return (await deleteBranch(src, branch)).ok ? "deleted" : "gone";
+    const result = await deleteBranch(src, branch);
+    if (result.ok) return "deleted";
+    return /does not exist/i.test(result.message) ? "gone" : "failed";
   } catch (error) {
     if (error instanceof RegistryFetchError && error.kind === "access") return "refused";
     return error instanceof RegistryFetchError && error.kind === "not-found" ? "gone" : "failed";

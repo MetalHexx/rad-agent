@@ -230,7 +230,10 @@ describe("mergeChange with a branch to delete", () => {
   });
 
   it.each([
-    ["is already gone (422)", () => json({ message: "Reference does not exist" }, 422), "gone"],
+    ["is already gone (422 saying so)", () => json({ message: "Reference does not exist" }, 422), "gone"],
+    ["is refused for another reason (422)", () => json({ message: "Validation Failed" }, 422), "failed"],
+    ["is refused with no reason given (422)", () => new Response("", { status: 422 }), "failed"],
+    ["is not authorised (401)", () => json({ message: "Bad credentials" }, 401), "refused"],
     ["is already gone (404)", () => json({ message: "Not Found" }, 404), "gone"],
     ["is refused (403)", () => json({ message: `${HOSTILE} ${TOKEN}` }, 403), "refused"],
     ["fails on GitHub's side (500)", () => json({}, 500), "failed"],

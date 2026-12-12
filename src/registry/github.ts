@@ -293,13 +293,18 @@ export async function fetchPull(src: GitHubSource, number: number): Promise<Pull
 }
 
 /**
- * Deletes the branch `branch` of the repo. 204 is done; GitHub's 422 (the branch is already gone) comes back as a value,
- * and any other refusal throws, a 403 as `access`.
+ * Deletes the branch `branch` of the repo. 204 is done; GitHub's 422 comes back as a value with its sanitized message
+ * (what it says is the caller's to read: "Reference does not exist" is a branch that is already gone), and any other
+ * refusal throws, a 401 or 403 as `access`. An empty, `.` or `..` segment is refused before any request, because a URL
+ * would normalise it into another path.
  */
-export async function deleteBranch(src: GitHubSource, branch: string): Promise<{ ok: true } | { ok: false; status: number }> {
-  const ref = branch.split("/").map(encodeURIComponent).join("/");
+export async function deleteBranch(src: GitHubSource, branch: string): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  const segments = branch.split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) throw new RegistryFetchError("bad-response", "that isn't a branch name");
+  const ref = segments.map(encodeURIComponent).join("/");
   const reply = await authed(src, { method: "DELETE", path: `${repoApi(src)}/git/refs/heads/${ref}`, passStatuses: [422] });
-  return reply.status < 300 ? { ok: true } : { ok: false, status: reply.status };
+  if (reply.status < 300) return { ok: true };
+  return { ok: false, status: reply.status, message: messageOf(reply.text) };
 }
 
 /** The paths a pull request touches, renames counting both names. Refuses a list it cannot read whole (300 files or more). */
@@ -376,12 +381,16 @@ export async function mergePull(
     passStatuses: [405, 409, 422],
   });
   if (reply.status < 300) return { ok: true };
-  let message = "";
+  return { ok: false, status: reply.status, message: messageOf(reply.text) };
+}
+
+/** The `message` of a GitHub refusal, sanitized and capped; empty when the body has none. A refusal without one still carries its status. */
+function messageOf(text: string): string {
   try {
-    const body: unknown = JSON.parse(reply.text);
-    if (isRecord(body) && typeof body.message === "string") message = sanitizeRegistryText(body.message, MAX_MESSAGE);
+    const body: unknown = JSON.parse(text);
+    if (isRecord(body) && typeof body.message === "string") return sanitizeRegistryText(body.message, MAX_MESSAGE);
   } catch {
-    // A refusal without a JSON body still carries its status.
+    // Not JSON.
   }
-  return { ok: false, status: reply.status, message };
+  return "";
 }

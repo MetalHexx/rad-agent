@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PRODUCT } from "../../../src/product.js";
 import { createRegistrySession, rebuildIndex, type RegistrySession } from "../../../src/extensions/repo-registry/session.js";
 import { createSharedPort } from "../../../src/extensions/repo-registry/shared.js";
 import { createWriteTool } from "../../../src/extensions/repo-registry/tools.js";
@@ -756,7 +757,7 @@ describe("merge", () => {
   });
 
   describe("a branch the tool made", () => {
-    const BRANCH = "rad-agent/add-pay-new-20261209-080000";
+    const BRANCH = `${PRODUCT.command}/add-pay-new-20261209-080000`;
     const AND_DELETE = "Merge and delete the branch";
     const ownPull = { number: 7, state: "open" as const, merged: false, headSha: "a".repeat(40), base: "main", headRef: BRANCH, sameRepo: true };
     const withBranch = (pull: Record<string, unknown> = {}) => open({ pull: { ...ownPull, ...pull } as never });
