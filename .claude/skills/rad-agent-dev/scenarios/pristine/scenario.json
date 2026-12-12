@@ -6,5 +6,10 @@
     "A terminal narrower than about 66 columns: the header shows its one-line title instead of the banner. The welcome needs about 72 columns and 27 rows, else it shows a one-line title too.",
     "Colour: run again with --env NO_COLOR=1 and read the screen with no colour at all."
   ],
-  "env": {}
+  "env": {},
+  "agent": {
+    "defaultProvider": "anthropic",
+    "defaultModel": "claude-haiku-5-5",
+    "defaultThinkingLevel": "low"
+  }
 }

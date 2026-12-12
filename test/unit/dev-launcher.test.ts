@@ -47,6 +47,28 @@ describe("scenarios", () => {
     expect(() => scenarios.parseScenario(name, value)).toThrow();
   });
 
+  it("keeps an agent object of app settings, and leaves the key out when there is none", () => {
+    const agent = { defaultProvider: "anthropic", defaultModel: "claude-haiku-5-5", defaultThinkingLevel: "low" };
+    expect(scenarios.parseScenario("a", { ...valid, agent })).toMatchObject({ agent });
+    expect(scenarios.parseScenario("a", { ...valid, agent: {} })).not.toHaveProperty("agent");
+    expect(scenarios.parseScenario("a", valid)).not.toHaveProperty("agent");
+  });
+
+  it.each([
+    ["an agent that is not an object", { ...valid, agent: "haiku" }],
+    ["an agent that is a list", { ...valid, agent: ["haiku"] }],
+    ["an agent setting the launcher does not know", { ...valid, agent: { theme: "dark" } }],
+    ["an agent setting that is not a string", { ...valid, agent: { defaultModel: 5 } }],
+    ["an agent setting that is blank", { ...valid, agent: { defaultModel: " " } }],
+  ])("rejects %s", (_what, value) => {
+    expect(() => scenarios.parseScenario("x", value)).toThrow(/agent/);
+  });
+
+  it("asks pristine for a small model at low thinking", () => {
+    const pristine = scenarios.loadScenarios(join(skill, "scenarios")).find((s: { name: string }) => s.name === "pristine");
+    expect(pristine.agent).toEqual({ defaultProvider: "anthropic", defaultModel: "claude-haiku-5-5", defaultThinkingLevel: "low" });
+  });
+
   it("skips a folder without a scenario.json and says plainly when a file is not JSON", () => {
     mkdirSync(join(scratch, "empty"));
     mkdirSync(join(scratch, "broken"));
@@ -69,11 +91,20 @@ describe("run arguments", () => {
     expect(scenarios.parseRunArgs([])).toEqual({ name: undefined, noWindow: false, env: {} });
   });
 
+  it("reads --cwd as the folder the app starts in, in any position", () => {
+    expect(scenarios.parseRunArgs(["pristine", "--cwd", "C:\\work\\thing"]).cwd).toBe("C:\\work\\thing");
+    expect(scenarios.parseRunArgs(["--cwd", "../repo", "pristine", "--no-window"])).toEqual({ name: "pristine", noWindow: true, env: {}, cwd: "../repo" });
+    expect(scenarios.parseRunArgs(["pristine"]).cwd).toBeUndefined();
+  });
+
   it.each([
     [["pristine", "--env"], /--env needs NAME=VALUE/],
     [["pristine", "--env", "NOEQUALS"], /--env needs NAME=VALUE/],
     [["pristine", "--env", "=x"], /--env needs NAME=VALUE/],
     [["pristine", "--env", "1BAD=x"], /--env needs NAME=VALUE/],
+    [["pristine", "--cwd"], /--cwd needs a folder/],
+    [["pristine", "--cwd", ""], /--cwd needs a folder/],
+    [["pristine", "--cwd", "--no-window"], /--cwd needs a folder/],
     [["pristine", "--frob"], /unknown option --frob/],
     [["pristine", "other"], /unexpected argument other/],
   ])("rejects %j", (args, message) => {
@@ -191,6 +222,19 @@ describe("the app's environment", () => {
     expect(env).toEqual({ HOME: "/h", PATH: "/bin", GITHUB_TOKEN: "keep", GH_TOKEN: "keep", EDITOR: "vi" });
   });
 
+  it("drops NO_COLOR and FORCE_COLOR whatever their case, so a parent shell never decides the colours", () => {
+    const env = prepare.buildChildEnv({ PATH: "/bin", NO_COLOR: "1", FORCE_COLOR: "0", no_color: "1", TERM: "xterm-256color", COLORTERM: "truecolor" }, {}, "linux");
+    expect(env).toEqual({ PATH: "/bin", TERM: "xterm-256color", COLORTERM: "truecolor" });
+    expect(prepare.isScrubbed("No_Color")).toBe(true);
+    expect(prepare.isScrubbed("TERM")).toBe(false);
+  });
+
+  it("still sets NO_COLOR when the run asks for it", () => {
+    const env = prepare.buildChildEnv({ NO_COLOR: "1" }, { set: { NO_COLOR: "1" } }, "linux");
+    expect(env).toEqual({ NO_COLOR: "1" });
+    expect(prepare.buildChildEnv({}, { set: { FORCE_COLOR: "1" } }, "linux")).toEqual({ FORCE_COLOR: "1" });
+  });
+
   it("applies the run's variables, the scenario's last, and appends to PATH without repeating", () => {
     const set = { RAD_AGENT_HOME: "/state", RAD_AGENT_NO_UPDATE_CHECK: "1", RAD_AGENT_HOME_2: "a" };
     const env = prepare.buildChildEnv({ PATH: "/bin:/tools" }, { set: { ...set, RAD_AGENT_NO_UPDATE_CHECK: "0" }, pathAppend: ["/tools", "/dev-tools"] }, "linux");
@@ -209,6 +253,36 @@ describe("the app's environment", () => {
     const base = { PATH: "/bin", PI_X: "1" };
     prepare.buildChildEnv(base, { set: { A: "1" }, pathAppend: ["/t"] }, "linux");
     expect(base).toEqual({ PATH: "/bin", PI_X: "1" });
+  });
+});
+
+describe("the app's agent settings", () => {
+  const settings = (state: string) => join(state, "agent", "settings.json");
+  const agent = { defaultProvider: "anthropic", defaultModel: "claude-haiku-5-5", defaultThinkingLevel: "low" };
+
+  it("creates the file when there is none", () => {
+    expect(prepare.applyAgentSettings(scratch, agent)).toBeUndefined();
+    expect(JSON.parse(readFileSync(settings(scratch), "utf8"))).toEqual(agent);
+  });
+
+  it("replaces only its own keys, so another setting and a model /login wrote are kept or overwritten as asked", () => {
+    mkdirSync(join(scratch, "agent"), { recursive: true });
+    writeFileSync(settings(scratch), JSON.stringify({ defaultProvider: "openai", defaultModel: "gpt-x", theme: "light", lastChangelogVersion: "1.2.3" }));
+    expect(prepare.applyAgentSettings(scratch, agent)).toBeUndefined();
+    expect(JSON.parse(readFileSync(settings(scratch), "utf8"))).toEqual({ ...agent, theme: "light", lastChangelogVersion: "1.2.3" });
+  });
+
+  it("does nothing for no settings", () => {
+    expect(prepare.applyAgentSettings(scratch, undefined)).toBeUndefined();
+    expect(prepare.applyAgentSettings(scratch, {})).toBeUndefined();
+    expect(existsSync(join(scratch, "agent"))).toBe(false);
+  });
+
+  it.each([["is not JSON", "{nope"], ["is a list", "[]"], ["is null", "null"]])("leaves a file that %s as it was and says so", (_what, text) => {
+    mkdirSync(join(scratch, "agent"), { recursive: true });
+    writeFileSync(settings(scratch), text);
+    expect(prepare.applyAgentSettings(scratch, agent)).toMatch(/not applied|were not applied/);
+    expect(readFileSync(settings(scratch), "utf8")).toBe(text);
   });
 });
 
@@ -405,6 +479,57 @@ describe("dev.mjs as a program", () => {
     const result = run("run", "pristine", "--env", "nope");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("--env needs NAME=VALUE");
+  });
+
+  it("refuses a --cwd that is not a folder, or has no value, before preparing anything", () => {
+    const gone = run("run", "pristine", "--cwd", join(scratch, "gone"));
+    expect(gone.status).toBe(1);
+    expect(gone.stderr).toContain("is not a folder");
+    expect(gone.stdout).toBe("");
+    const bare = run("run", "pristine", "--cwd");
+    expect(bare.status).toBe(1);
+    expect(bare.stderr).toContain("--cwd needs a folder");
+  });
+
+  it("opens the app in the run's folder with the agent settings merged and no colour switch from the shell, and with the run's own switch kept", () => {
+    const state = join(scratch, "state");
+    const work = join(scratch, "work");
+    const runDir = join(scratch, "run");
+    for (const dir of [state, work, runDir, join(state, "agent")]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(state, "agent", "settings.json"), JSON.stringify({ theme: "light", defaultModel: "from-login" }));
+    const app = join(scratch, "app.mjs");
+    writeFileSync(
+      app,
+      `import { readFileSync } from "node:fs";
+console.log(JSON.stringify({ noColor: process.env.NO_COLOR ?? null, forceColor: process.env.FORCE_COLOR ?? null, kept: process.env.KEPT ?? null, cwd: process.cwd(), settings: JSON.parse(readFileSync(${JSON.stringify(join(state, "agent", "settings.json"))}, "utf8")) }));
+`,
+    );
+    const launch = { node: process.execPath, cli: app, cwd: work, state, agent: { defaultModel: "claude-haiku-5-5", defaultThinkingLevel: "low" }, set: { KEPT: "yes" }, pathAppend: [] };
+    writeFileSync(join(runDir, "launch.json"), JSON.stringify(launch));
+
+    const result = spawnSync(process.execPath, [dev, "exec", runDir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "1" } });
+    expect(result.status, result.stderr).toBe(0);
+    const seen = JSON.parse(result.stdout.trim().split("\n").at(-1)!);
+    expect(seen.noColor).toBeNull();
+    expect(seen.forceColor).toBeNull();
+    expect(seen.kept).toBe("yes");
+    expect(resolve(seen.cwd)).toBe(resolve(work));
+    expect(seen.settings).toEqual({ theme: "light", defaultModel: "claude-haiku-5-5", defaultThinkingLevel: "low" });
+
+    writeFileSync(join(runDir, "launch.json"), JSON.stringify({ ...launch, set: { NO_COLOR: "1" } }));
+    const asked = spawnSync(process.execPath, [dev, "exec", runDir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "" } });
+    expect(JSON.parse(asked.stdout.trim().split("\n").at(-1)!).noColor).toBe("1");
+  });
+
+  it("opens an older run folder with no agent settings as before", () => {
+    const runDir = join(scratch, "old");
+    mkdirSync(runDir, { recursive: true });
+    const app = join(scratch, "app.mjs");
+    writeFileSync(app, "console.log('ok');\n");
+    writeFileSync(join(runDir, "launch.json"), JSON.stringify({ node: process.execPath, cli: app, cwd: scratch, set: {}, pathAppend: [] }));
+    const result = spawnSync(process.execPath, [dev, "exec", runDir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("ok");
   });
 
   it("refuses an unknown scenario and names the ones there are", () => {

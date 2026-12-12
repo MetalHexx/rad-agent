@@ -1,13 +1,16 @@
 /**
  * Scenarios: the starting environments the dev launcher can open. Each is a folder under `scenarios/` holding a
  * `scenario.json`, plus an optional `seed/` (copied into the state folder) and `workspace/` (copied into the folder the
- * app starts in).
+ * app starts in). A scenario's optional `agent` object holds app settings (`defaultProvider`, `defaultModel`,
+ * `defaultThinkingLevel`) that the launcher writes into the state folder each time the app opens.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
-const KEYS = new Set(["title", "use", "look", "env"]);
+const KEYS = new Set(["title", "use", "look", "env", "agent"]);
+// The app's own settings a scenario may set, in `<state>/agent/settings.json`: the model and how hard it thinks.
+const AGENT_KEYS = new Set(["defaultProvider", "defaultModel", "defaultThinkingLevel"]);
 
 /** Checks one scenario's JSON and returns it with defaults filled in. Throws a message naming the first problem. */
 export function parseScenario(name, value) {
@@ -24,7 +27,13 @@ export function parseScenario(name, value) {
   if (typeof env !== "object" || env === null || Array.isArray(env) || Object.values(env).some((v) => typeof v !== "string")) {
     throw new Error(`${where}: "env" must map names to strings`);
   }
-  return { name, title: value.title.trim(), use: value.use.trim(), look, env };
+  const agent = value.agent ?? {};
+  if (typeof agent !== "object" || agent === null || Array.isArray(agent)) throw new Error(`${where}: "agent" must be an object`);
+  for (const [key, setting] of Object.entries(agent)) {
+    if (!AGENT_KEYS.has(key)) throw new Error(`${where}: unknown agent setting "${key}"; use ${[...AGENT_KEYS].join(", ")}`);
+    if (typeof setting !== "string" || setting.trim() === "") throw new Error(`${where}: agent setting "${key}" must be a non-empty string`);
+  }
+  return { name, title: value.title.trim(), use: value.use.trim(), look, env, ...(Object.keys(agent).length > 0 ? { agent } : {}) };
 }
 
 /** Every scenario under `dir`, sorted by name. A folder without a `scenario.json` is skipped; a broken one throws. */
@@ -53,15 +62,20 @@ export function listText(scenarios) {
 }
 
 /**
- * Reads `run`'s arguments: the scenario name, `--no-window`, and any number of `--env NAME=VALUE`, which are set in the app
- * after the scenario's own (for example `--env NO_COLOR=1`). Throws a message naming the first problem.
+ * Reads `run`'s arguments: the scenario name, `--no-window`, `--cwd <folder>` (where the app starts, instead of the run's
+ * own empty workspace), and any number of `--env NAME=VALUE`, which are set in the app after the scenario's own (for
+ * example `--env NO_COLOR=1`). Throws a message naming the first problem.
  */
 export function parseRunArgs(args) {
-  const parsed = { name: undefined, noWindow: false, env: {} };
+  const parsed = { name: undefined, noWindow: false, env: {}, cwd: undefined };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--no-window") {
       parsed.noWindow = true;
+    } else if (arg === "--cwd") {
+      const folder = args[++i];
+      if (folder === undefined || folder.trim() === "" || folder.startsWith("--")) throw new Error("--cwd needs a folder");
+      parsed.cwd = folder;
     } else if (arg === "--env") {
       const pair = args[++i] ?? "";
       const at = pair.indexOf("=");
