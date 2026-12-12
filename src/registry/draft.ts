@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { slugFor } from "./checks.js";
+import { remoteIdentity } from "./identity.js";
 import { findGitLocation } from "./location.js";
 import { BRANCH, GITHUB, REMOTE, validGithub } from "./model.js";
 import type { RegistryIndex } from "./tree.js";
@@ -57,6 +58,46 @@ function defaultBranchOf(gitDir: string, commonDir: string, remote: string): str
  */
 export function asFolderWrites(given: string | undefined, folders: string | undefined): string | undefined {
   return given !== undefined && folders !== undefined && given.toLowerCase() === folders.toLowerCase() ? folders : given;
+}
+
+/** `remote` with its `owner/name` in the casing of `github`, when it points at that same repo; its form (https, ssh, `.git`) is kept. */
+function remoteInCasing(remote: string, github: string): string {
+  if (remoteIdentity(remote) !== github.toLowerCase()) return remote;
+  const lower = remote.toLowerCase();
+  const at = lower.indexOf(github.toLowerCase());
+  return lower.length !== remote.length || at < 0 ? remote : `${remote.slice(0, at)}${github}${remote.slice(at + github.length)}`;
+}
+
+const isLower = (text: string): boolean => text === text.toLowerCase();
+const hasCapitals = (text: string): boolean => !isLower(text);
+
+/** `given` as `trusted` writes it when they differ only in case; otherwise as given. */
+const asTrusted = (given: string, trusted: string | undefined): string => (trusted !== undefined && given.toLowerCase() === trusted.toLowerCase() ? trusted : given);
+
+/**
+ * The `github` and `remote` an agent passed, written as GitHub writes them. A value the agent supplied from a
+ * lowercased line must not overwrite the casing the registry keeps, so: `github` takes the folder's value when it names
+ * the same repo, else the entry's own when the agent's is all lower case and the entry's is not; and `remote` takes
+ * the casing of the final `github` when it points at that repo, whatever its form. Anything else is returned as given.
+ */
+export function writtenAsGitHub(
+  given: { github?: string; remote?: string },
+  known: { folder?: { github: string }; entry?: { github: string; remote: string } },
+): { github?: string; remote?: string } {
+  let github = given.github;
+  if (github !== undefined) {
+    const own = known.entry?.github;
+    github = asTrusted(github, known.folder?.github);
+    if (github === given.github && isLower(github) && own !== undefined && hasCapitals(own)) github = asTrusted(github, own);
+  }
+  let remote = given.remote;
+  if (remote !== undefined) {
+    const own = known.entry?.remote;
+    if (isLower(remote) && own !== undefined && hasCapitals(own)) remote = asTrusted(remote, own);
+    const reference = github ?? known.folder?.github ?? known.entry?.github;
+    if (reference !== undefined) remote = remoteInCasing(remote, reference);
+  }
+  return { ...(github !== undefined ? { github } : {}), ...(remote !== undefined ? { remote } : {}) };
 }
 
 /**

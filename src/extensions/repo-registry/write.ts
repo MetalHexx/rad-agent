@@ -14,7 +14,7 @@ import {
 } from "../../registry/checks.js";
 import { notAvailableAnswer } from "../../registry/answers.js";
 import { planFolderBinding, type FolderPlan } from "../../registry/bind.js";
-import { asFolderWrites, draftFromFolder, type RepoFacts } from "../../registry/draft.js";
+import { draftFromFolder, writtenAsGitHub, type RepoFacts } from "../../registry/draft.js";
 import type { GroupEntry, RepoEntry } from "../../registry/model.js";
 import { addDomain, addRepo, editDomain, editRepo, moveRepo, removeDomain, removeRepo, type PersonalOp, type PersonalEntries } from "../../registry/personal.js";
 import { safeDisplayPath } from "../../registry/text.js";
@@ -180,9 +180,10 @@ async function addRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   } else {
     return noDraftAnswer(drafted.ok ? "no GitHub repo was given" : drafted.problem);
   }
-  const folder = drafted.ok ? drafted.facts : undefined;
-  const givenGithub = asFolderWrites(req.github, folder?.github);
-  const givenRemote = asFolderWrites(req.remote, folder?.remote);
+  const { github: givenGithub, remote: givenRemote } = writtenAsGitHub(
+    { ...(req.github !== undefined ? { github: req.github } : {}), ...(req.remote !== undefined ? { remote: req.remote } : {}) },
+    drafted.ok ? { folder: drafted.facts } : {},
+  );
   const merged: Partial<RepoDraft> = {
     ...base,
     ...(req.repo !== undefined ? { name: req.repo } : {}),
@@ -276,8 +277,10 @@ async function editRepoFlow(f: Flow, req: WriteRequest): Promise<string> {
   const entry = f.index.repo(req.repo);
   if (!entry) return unknownRepoAnswer(req.repo);
   const folder = req.github !== undefined || req.remote !== undefined ? folderFacts(f, req) : undefined;
-  const github = asFolderWrites(req.github, folder?.github);
-  const remote = asFolderWrites(req.remote, folder?.remote);
+  const { github, remote } = writtenAsGitHub(
+    { ...(req.github !== undefined ? { github: req.github } : {}), ...(req.remote !== undefined ? { remote: req.remote } : {}) },
+    { ...(folder ? { folder } : {}), entry: { github: entry.github, remote: entry.remote } },
+  );
   const edit: RepoEdit = {
     ...(github !== undefined ? { github } : {}),
     ...(remote !== undefined ? { remote } : {}),

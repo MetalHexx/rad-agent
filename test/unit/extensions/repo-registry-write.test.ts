@@ -178,6 +178,16 @@ describe("add", () => {
       expect(f.select.mock.calls[0]![0]).toContain("MeOrg/Cased-Thing");
     });
 
+    it.each([
+      ["a .git https origin", "https://github.com/MeOrg/Cased-Thing.git", "https://github.com/meorg/cased-thing", "https://github.com/MeOrg/Cased-Thing"],
+      ["an ssh origin", "git@github.com:MeOrg/Cased-Thing.git", "https://github.com/meorg/cased-thing", "https://github.com/MeOrg/Cased-Thing"],
+      ["an ssh remote from the agent", "https://github.com/MeOrg/Cased-Thing", "git@github.com:meorg/cased-thing.git", "git@github.com:MeOrg/Cased-Thing.git"],
+    ])("recases the remote the agent rebuilt from the lowercase line, for %s", async (_name, origin, given, expected) => {
+      const repo = makeGitRepo(join(temp, "origin-form"), { origin });
+      await run(addNew({ path: repo, github: "meorg/cased-thing", remote: given }), fakeUI({ select: KEEP }));
+      expect(personalFile().repos).toEqual([expect.objectContaining({ github: "MeOrg/Cased-Thing", remote: expected })]);
+    });
+
     it("keeps GitHub's casing when the agent passes no github at all", async () => {
       await run(addNew({ path: cased }), fakeUI({ select: KEEP }));
       expect(personalFile().repos).toEqual([expect.objectContaining({ github: "MeOrg/Cased-Thing" })]);
@@ -199,6 +209,24 @@ describe("add", () => {
       await run({ action: "edit", repo: "scratch", path: cased, github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" }, f);
       expect(personalFile().repos[0]).toMatchObject({ github: "MeOrg/Cased-Thing", remote: "https://github.com/MeOrg/Cased-Thing" });
       expect(f.confirm.mock.calls[0]![1]).toContain("MeOrg/Cased-Thing");
+    });
+
+    it("keeps an entry's own casing when the agent, standing elsewhere, passes it in lowercase", async () => {
+      seedPersonal({ repos: [mine("scratch", { github: "Me/Scratch", remote: "https://github.com/Me/Scratch" })], domains: [] });
+      const f = fakeUI({ confirm: true });
+      await run({ action: "edit", repo: "scratch", github: "me/scratch", remote: "https://github.com/me/scratch", description: "Better" }, f);
+      expect(personalFile().repos[0]).toMatchObject({ github: "Me/Scratch", remote: "https://github.com/Me/Scratch", description: "Better" });
+      expect(f.confirm.mock.calls[0]![1]).toContain("GitHub: Me/Scratch -> Me/Scratch");
+    });
+
+    it("lets an edit correct a lowercase entry when the agent gives the right capitals, or stands in the repo", async () => {
+      seedPersonal({ repos: [mine("scratch", { github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" })], domains: [] });
+      await run({ action: "edit", repo: "scratch", github: "MeOrg/Cased-Thing", remote: "https://github.com/MeOrg/Cased-Thing" }, fakeUI({ confirm: true }));
+      expect(personalFile().repos[0]).toMatchObject({ github: "MeOrg/Cased-Thing", remote: "https://github.com/MeOrg/Cased-Thing" });
+
+      seedPersonal({ repos: [mine("scratch", { github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" })], domains: [] });
+      await run({ action: "edit", repo: "scratch", path: cased, github: "meorg/cased-thing", remote: "https://github.com/meorg/cased-thing" }, fakeUI({ confirm: true }));
+      expect(personalFile().repos[0]).toMatchObject({ github: "MeOrg/Cased-Thing", remote: "https://github.com/MeOrg/Cased-Thing" });
     });
 
     it("leaves an edit alone when the repo is another one, or the path cannot be shown", async () => {

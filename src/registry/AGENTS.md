@@ -21,7 +21,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - `fragment.ts`: the editor for one registry domain file.
 - `change.ts`: `planChange`, each shared change type as exact file writes, a summary, a title and branch words.
 - `write-answers.ts`: every text the write flow shows the person or the agent, sanitized.
-- `draft.ts`: a repo's `github`, `remote`, `default_branch` and slug from git files alone; `asFolderWrites`, which puts a value in the folder's casing.
+- `draft.ts`: a repo's `github`, `remote`, `default_branch` and slug from git files alone; `asFolderWrites` and `writtenAsGitHub`, which put an agent's `github` and `remote` in the casing GitHub writes them in.
 - `run.ts`: `RunCommand`, the only way this folder spawns a process, and `promptlessGitEnv`, the prompt-off environment for a git call that must never ask.
 - `source.ts`: the write-only clone of the registry, the registry's npm scripts run on it, the commit and push, and the cross-process source lock.
 - `propose.ts`: `prepareChange` and `openChange`, the two steps the shell puts a confirm dialog between; `pullBody`, the pull request's description (the commit keeps its own short message).
@@ -38,7 +38,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Free strings (`description`, `kind`, `lifecycle`) are only type-checked here; whoever renders them sanitizes them.
 - Recognition reads files and never spawns git, so no repo hook runs. No function in `location.ts` or `bindings.ts` throws on an unreadable file.
 - The join key is the registry's `github` identity, compared ignoring case.
-- `github` is stored as GitHub writes it, so the write flow takes it from the folder's remote when the agent names that same repo in another case (`asFolderWrites`, for `add` and `edit`, and `remote` likewise); a different repo keeps what the agent passed. Only the remote knows GitHub's casing, so `checks.ts` does not rewrite it.
+- `github` is stored as GitHub writes it. The write flow (`add` and `edit`) runs what the agent passed through `writtenAsGitHub`: the folder's casing wins when it names the same repo, an edit keeps the entry's own capitals against an all-lowercase value, and a `remote` in any form takes the casing of the final `github`; a different repo keeps what the agent passed. Only the remote knows GitHub's casing, so `checks.ts` does not rewrite it.
 - A stale binding is reported, never removed.
 - Personal entries only add. Shared wins every collision (name, group name, or `github`, ignoring case): the personal entry is left out and reported in `clashes`. A pending entry the shared copy now has is `settled` and `settlePromotions` removes it, but only when it waits on the connected registry's pull request; one promoted to another registry, or with none connected, stays a clash and stays in the file.
 - `mergePersonal` never mutates the parsed registry, and `indexRegistry` is unchanged, so every read sees personal entries.
