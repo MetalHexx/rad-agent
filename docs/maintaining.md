@@ -37,12 +37,18 @@ Also confirm that one key dismisses the welcome, that no meaning depends on colo
 
 Repeat this whenever the `repo-registry` extension changes. In a fresh state folder and a terminal that is signed in:
 
-- `/repo-registry` with nothing connected asks for an `owner/name`, downloads the registry, says to run `/reload`, and after the reload the agent has five `repo_registry_*` tools.
+- `/repo-registry` with nothing connected asks for an `owner/name` (or a GitHub address such as `https://github.com/owner/name.git`, which is kept as `owner/name`), downloads the registry, says to run `/reload`, and after the reload the agent has six `repo_registry_*` tools.
 - Start from a folder inside a registered repo and ask the agent where it is: it names the repo and its domain. Try an unregistered repo and a plain folder too.
 - A refresh that changes the registry shows one notice (`syncSuccessNotice`: none, a plain line, or the new repos in your domains); a refresh that fails over a saved copy shows one error notice; a failed first connection keeps the old settings.
 - A bad `settings.json` value shows one error notice naming the key, and a damaged `registry.json` shows one error notice. An unreadable `registry.local.json` shows one error notice and the bindings read as empty.
-- With no `registry.local.json`, the status says "Repo setup not done", "Set up repos" says guided setup is not built yet, and the agent says no location is recorded and asks where the repo is (it does not search the disk). After one bind, an unbound repo only says no location is recorded.
+- With no `registry.local.json`, the status says "Repo setup not done", "Set up repos" says guided setup is not built yet, and the agent says no location is recorded and asks where the repo is (it does not search the disk). After one bind, or one add from inside a repo, an unbound repo only says no location is recorded.
 - Binding asks before it records or clones, from the command and from the agent's tool. With `PI_OFFLINE=1` or `--offline` nothing is requested at startup.
+- In an unregistered GitHub repo the agent offers once, at the end of its first registry answer, to add the repo, and not again that session. A registered repo or one with no github.com remote never gets the offer.
+- A personal add shows "personal" in show and browse, and the entry survives a restart. Its dialog names the folder it will record (the main checkout when you stand in a worktree), and `show` then gives that folder with no second question. Cancel records nothing. Edit, move and remove of a personal entry ask for confirmation first, with before and after; declining changes nothing.
+- A shared change against the real registry goes from an add to an open pull request, then to a merge (local only, like the live read test: CI cannot reach the private registry). Confirm that nothing contacts GitHub before the first yes and nothing is pushed before the second, that the reason box is optional (Enter skips it), and that the pull request on GitHub has the sections What changes, Entry, Why (only when you gave a reason), Review and Checked.
+- The owner warning appears on a pull request that touches a file you don't own, and the agent offers no merge there.
+- Merging a pull request Rad Agent opened offers Merge, Merge and delete the branch, or Cancel; choosing the delete removes the branch from the registry after the merge, and Merge alone leaves it. A branch with another name is never offered.
+- A closed pull request is kept as personal, then dropped: close one and check it from the agent and from "Check pending pull requests" in `/repo-registry`, once choosing keep and once choosing drop.
 - No notice reads wrong in a monochrome session or on a light theme.
 - CI cannot read the private registry, so the live-registry test never runs there (it is skipped whenever `CI` is set). Run it by hand before a release: `RAD_AGENT_TEST_NETWORK=1 GH_TOKEN=<a token that can read the registry> npx vitest run test/integration/repo-registry.integration.test.ts`. With no `GH_TOKEN`, it borrows your `gh` login.
 

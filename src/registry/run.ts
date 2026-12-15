@@ -2,7 +2,10 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 
 export interface RunOptions {
-  /** Required: every call site passes `neutralCwd()` so no repo's own configuration is read. */
+  /**
+   * Required. Every git and gh call site passes `neutralCwd()` so no repo's own configuration is read; the only other
+   * cwd is the registry clone's folder, for the registry's own npm scripts (`source.ts`).
+   */
   cwd: string;
   input?: string;
   env?: NodeJS.ProcessEnv;
@@ -52,6 +55,31 @@ export function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     copy[name] = value;
   }
   return copy;
+}
+
+const CONFIG_TIMEOUT_MS = 5000;
+
+/** True when the person has chosen their own ssh command: `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand`. */
+async function hasOwnSsh(env: NodeJS.ProcessEnv, run: RunCommand): Promise<boolean> {
+  if (env.GIT_SSH_COMMAND || env.GIT_SSH) return true;
+  const result = await run("git", ["config", "--global", "--get", "core.sshCommand"], {
+    cwd: neutralCwd(),
+    env,
+    timeoutMs: CONFIG_TIMEOUT_MS,
+  });
+  return result.code === 0 && result.stdout.trim() !== "";
+}
+
+/**
+ * The environment for a git call that must never prompt on the terminal: `gitEnv(env)` with askpass and credential
+ * prompts off, and `ssh` in BatchMode unless the person has chosen their own ssh command (overriding that would break
+ * their clone).
+ */
+export async function promptlessGitEnv(env: NodeJS.ProcessEnv, run: RunCommand): Promise<NodeJS.ProcessEnv> {
+  const base = gitEnv(env);
+  const prompts: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "" };
+  if (!(await hasOwnSsh(base, run))) prompts.GIT_SSH_COMMAND = "ssh -o BatchMode=yes";
+  return prompts;
 }
 
 /**

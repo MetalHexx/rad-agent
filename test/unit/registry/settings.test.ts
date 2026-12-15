@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadRepoRegistrySettings, repoRegistrySettingsSpec } from "../../../src/registry/settings.js";
+import { loadRepoRegistrySettings, registryFromAddress, repoRegistrySettingsSpec } from "../../../src/registry/settings.js";
 
 let dir: string;
 beforeEach(() => {
@@ -27,6 +27,8 @@ describe("loadRepoRegistrySettings", () => {
   it.each([
     ["registry", "not a repo"],
     ["registry", "a/b/c"],
+    ["registry", "owner/.."],
+    ["registry", "owner/."],
     ["registry", 5],
     ["syncSuccessNotice", "loud"],
     ["domainSiblingLimit", 101],
@@ -44,5 +46,53 @@ describe("loadRepoRegistrySettings", () => {
 
   it("gives every key an expects phrase", () => {
     for (const entry of Object.values(repoRegistrySettingsSpec)) expect(entry.expects).toBeTruthy();
+  });
+});
+
+describe("registryFromAddress", () => {
+  it.each([
+    ["Acme/registry", "Acme/registry"],
+    ["https://github.com/Acme/registry", "Acme/registry"],
+    ["http://github.com/Acme/registry", "Acme/registry"],
+    ["https://www.github.com/Acme/registry", "Acme/registry"],
+    ["github.com/Acme/registry", "Acme/registry"],
+    ["www.github.com/Acme/registry", "Acme/registry"],
+    ["HTTPS://GitHub.com/Acme/registry", "Acme/registry"],
+    ["https://github.com/Acme/registry/", "Acme/registry"],
+    ["https://github.com/Acme/registry.git", "Acme/registry"],
+    ["https://github.com/Acme/registry.git/", "Acme/registry"],
+    ["git@github.com:Acme/registry.git", "Acme/registry"],
+    ["git@github.com:Acme/registry", "Acme/registry"],
+    ["https://github.com/Acme/registry.v2", "Acme/registry.v2"],
+    ["https://github.com/MetalHexx/rad-repo-registry", "MetalHexx/rad-repo-registry"],
+  ])("reduces %s to %s, keeping the case as typed", (typed, expected) => {
+    expect(registryFromAddress(typed)).toBe(expected);
+  });
+
+  it.each([
+    "not a repo",
+    "a/b/c",
+    "https://github.com/Acme",
+    "https://github.com/Acme/..",
+    "https://github.com/Acme/../",
+    "git@github.com:Acme/.",
+    "https://github.com/Acme/registry/tree/main",
+    "https://github.com/Acme/registry?tab=readme",
+    "https://github.com/Acme/registry#readme",
+    "https://gitlab.com/Acme/registry",
+    "https://example.com/github.com/Acme/registry",
+    "git@gitlab.com:Acme/registry.git",
+    "ssh://git@github.com/Acme/registry",
+    "https://github.com/Acme/regis try",
+    "",
+  ])("returns %j unchanged, so the setting's own check still refuses it", (typed) => {
+    expect(registryFromAddress(typed)).toBe(typed);
+    if (typed !== "") expect(repoRegistrySettingsSpec["registry"]!.accepts(typed)).toBe(false);
+  });
+
+  it("always gives something the setting accepts for an address it reads", () => {
+    for (const typed of ["https://github.com/Acme/registry.git", "git@github.com:Acme/registry.git", "github.com/Acme/registry/"]) {
+      expect(repoRegistrySettingsSpec["registry"]!.accepts(registryFromAddress(typed))).toBe(true);
+    }
   });
 });

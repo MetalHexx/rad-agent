@@ -10,6 +10,16 @@ export interface RegistryFiles {
   sync: string;
   /** The person's own bindings. */
   local: string;
+  /** The person's own repo and domain entries, not yet in the shared registry. */
+  personal: string;
+  /** Rad Agent's own write-only clone of the registry. Reads never use it. */
+  source: string;
+  /** `{ lockHash }`: the `package-lock.json` the clone's `node_modules` was last installed from. */
+  sourceInstall: string;
+  /** Exists while registry scripts may have run in the clone since it was last known clean. */
+  sourceScripts: string;
+  /** Held while one Rad Agent process has a change in the clone, so no other process resets it. */
+  sourceLock: string;
 }
 
 export function registryFiles(dir: string): RegistryFiles {
@@ -18,6 +28,11 @@ export function registryFiles(dir: string): RegistryFiles {
     registry: join(dir, "registry.json"),
     sync: join(dir, "registry.sync.json"),
     local: join(dir, "registry.local.json"),
+    personal: join(dir, "registry.personal.json"),
+    source: join(dir, "source"),
+    sourceInstall: join(dir, "source.install.json"),
+    sourceScripts: join(dir, "source.scripts"),
+    sourceLock: join(dir, "source.lock"),
   };
 }
 
@@ -65,7 +80,8 @@ export function readSyncState(files: RegistryFiles): SyncState {
   }
 }
 
-function writeAtomic(file: string, dir: string, text: string): string | undefined {
+/** Writes `text` to `file` through a temp file and a rename, creating `dir`. Returns a failure message, or `undefined`. Never throws. */
+export function writeAtomic(file: string, dir: string, text: string): string | undefined {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dir, { recursive: true });

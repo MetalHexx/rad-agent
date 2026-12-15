@@ -1,4 +1,4 @@
-import { ANSWER_CAPS } from "./answers.js";
+import { ANSWER_CAPS, mark } from "./answers.js";
 import { computeImpact } from "./impact.js";
 import type { Standing } from "./recognize.js";
 import { quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
@@ -28,9 +28,9 @@ export function statsSentence(index: RegistryIndex): string {
   return umbrellas === 0 ? head : `${head} under ${umbrellas} umbrellas`;
 }
 
-/** Names cut to `limit`, with `+K more` when some were left out. */
-function listed(names: string[], limit: number, more: (hidden: number) => string): string {
-  const shown = names.slice(0, limit).map(name);
+/** Repo names cut to `limit`, each followed by its personal mark, with `+K more` when some were left out. */
+function listed(index: RegistryIndex, names: string[], limit: number, more: (hidden: number) => string): string {
+  const shown = names.slice(0, limit).map((repo) => `${name(repo)}${mark(index.repo(repo))}`);
   const hidden = names.length - shown.length;
   return [...shown, ...(hidden > 0 ? [more(hidden)] : [])].join(", ");
 }
@@ -38,16 +38,18 @@ function listed(names: string[], limit: number, more: (hidden: number) => string
 function registeredLines(index: RegistryIndex, standing: Extract<Standing, { kind: "registered" }>, siblingLimit: number): string[] {
   const tiers = computeImpact(index, standing.repo);
   const repo = name(tiers?.repo.name ?? standing.repo);
+  const personal =
+    tiers?.repo.personal === undefined ? "" : tiers.repo.personal.pending === undefined ? " (a personal entry)" : " (a personal entry, pending)";
   const owner = tiers?.owner;
   const lines: string[] = [];
   if (tiers && owner) {
     const root = index.rootOf(owner.name);
     const stats = index.umbrellaStats(root.name);
     lines.push(
-      `You're in ${repo}, one of ${count(tiers.sameDomain.length + 1, "repo")} in the ${name(owner.name)} domain, under the ${name(root.name)} umbrella (${count(stats.domains, "domain")}, ${count(stats.repos, "repo")}).`,
+      `You're in ${repo}${personal}, one of ${count(tiers.sameDomain.length + 1, "repo")} in the ${name(owner.name)} domain, under the ${name(root.name)} umbrella (${count(stats.domains, "domain")}, ${count(stats.repos, "repo")}).`,
     );
   } else {
-    lines.push(`You're in ${repo}. The registry lists it but no domain owns it.`);
+    lines.push(`You're in ${repo}${personal}. The registry lists it but no domain owns it.`);
   }
 
   if (standing.location.worktree) {
@@ -59,7 +61,7 @@ function registeredLines(index: RegistryIndex, standing: Extract<Standing, { kin
 
   if (tiers && owner) {
     lines.push(`Domain description (registry data): ${quoteRegistryText(owner.description, ANSWER_CAPS.description)}`);
-    if (tiers.sameDomain.length > 0) lines.push(`Same domain: ${listed(tiers.sameDomain, siblingLimit, (hidden) => `+${hidden} more`)}.`);
+    if (tiers.sameDomain.length > 0) lines.push(`Same domain: ${listed(index, tiers.sameDomain, siblingLimit, (hidden) => `+${hidden} more`)}.`);
     lines.push(
       "A change here can ripple: to repos that use this one, to the rest of its domain, and to other domains under the umbrella. Check impact with repo_registry_impact before concluding what a change affects.",
     );
@@ -89,7 +91,7 @@ export function awarenessSection(
       break;
     case "bound-folder":
       lines = [
-        `This folder holds ${count(standing.repos.length, "repo")} from the registry: ${listed(standing.repos, limit, (hidden) => `+${hidden}`)}.`,
+        `This folder holds ${count(standing.repos.length, "repo")} from the registry: ${listed(index, standing.repos, limit, (hidden) => `+${hidden}`)}.`,
         "Each has its own place in the registry; ask about one before working in it.",
       ];
       break;

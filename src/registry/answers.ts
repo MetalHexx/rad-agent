@@ -1,8 +1,9 @@
 import { bindingStatus, type BindingsFile, type BindingStatus } from "./bindings.js";
 import { computeImpact } from "./impact.js";
 import type { GroupEntry, RepoEntry } from "./model.js";
+import { pullUrl } from "./personal.js";
 import type { RegistryIndex } from "./tree.js";
-import { dataBlock, footer, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
+import { LISTED_DESCRIPTION, dataBlock, footer, quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "./text.js";
 
 /** The fixed bounds on every answer, so an answer's size never grows with the registry. */
 export const ANSWER_CAPS = {
@@ -11,7 +12,7 @@ export const ANSWER_CAPS = {
   domainsPerUmbrella: 15,
   searchResults: 8,
   impactPerTier: 15,
-  description: 160,
+  description: LISTED_DESCRIPTION,
   /** Cap for one repo's own answer (`show`), where the agent needs the whole description to act on it. */
   fullDescription: 1000,
 } as const;
@@ -28,6 +29,8 @@ export interface AnswerContext {
    * bound on this machine and setup has not been done; with it, a repo without an entry just has no recorded location.
    */
   setupDone: boolean;
+  /** The connected registry as `owner/name`; lets a pending personal entry say which pull request to check. */
+  registry?: string;
 }
 
 // Identifiers are cut no lower than the maximum `parseRegistry` accepts, so a shown name can always be looked up
@@ -44,6 +47,23 @@ const fullDescription = (text: string): string => sanitizeRegistryText(text, ANS
 const free = (text: string): string => sanitizeRegistryText(text, MAX_FREE);
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The personal words of an entry: none for a shared one, `personal` or `personal, pending` for a personal one. */
+const personalTags = (entry: RepoEntry | GroupEntry): string[] =>
+  entry.personal === undefined ? [] : entry.personal.pending === undefined ? ["personal"] : ["personal", "pending"];
+
+/** ` (personal)` or ` (personal, pending)` to put after a name; empty for a shared entry. */
+export const mark = (entry: RepoEntry | GroupEntry | undefined): string => {
+  if (entry === undefined) return "";
+  const tags = personalTags(entry);
+  return tags.length === 0 ? "" : ` (${tags.join(", ")})`;
+};
+
+/** Said once, outside the data block, when a listed entry is waiting on a pull request. */
+const pendingNote = (entries: Array<RepoEntry | GroupEntry>): string[] =>
+  entries.some((entry) => entry.personal?.pending !== undefined)
+    ? ["Some entries are waiting on pull requests; repo_registry_show names each one."]
+    : [];
 
 /** What sets a group apart: a kind other than `domain` and a lifecycle other than `active`. */
 const tags = (group: GroupEntry): string[] => [
@@ -103,7 +123,7 @@ function browseUmbrellas(ctx: AnswerContext, requestedPage: number | undefined):
     const domains = index.domainsUnder(umbrella.name);
     const listed = domains
       .slice(0, ANSWER_CAPS.domainsPerUmbrella)
-      .map((domain) => `${name(domain.name)} (${count(membersOf(index, domain).length, "repo")})`);
+      .map((domain) => `${name(domain.name)}${mark(domain)} (${count(membersOf(index, domain).length, "repo")})`);
     const hidden = domains.length - listed.length;
     const head = `- ${name(umbrella.name)} (${count(stats.domains, "domain")}, ${count(stats.repos, "repo")})`;
     return listed.length === 0 ? head : `${head}: ${[...listed, ...(hidden > 0 ? [`+${hidden} more`] : [])].join(", ")}`;
@@ -111,6 +131,7 @@ function browseUmbrellas(ctx: AnswerContext, requestedPage: number | undefined):
   if (data.length === 0) data.push("The registry lists no umbrellas.");
   return compose(ctx, {
     data: [`Umbrellas, page ${paged.page} of ${paged.pages}:`, ...data],
+    after: pendingNote(paged.items.flatMap((umbrella) => index.domainsUnder(umbrella.name).slice(0, ANSWER_CAPS.domainsPerUmbrella))),
     shown: paged.items.length,
     total: umbrellas.length,
     next: `repo_registry_browse with an umbrella or domain name, or repo_registry_search for part of a name${nextPageHint(paged)}`,
@@ -124,7 +145,7 @@ function browseUmbrella(ctx: AnswerContext, umbrella: GroupEntry, requestedPage:
   if (paged.pastEnd) return pastEnd(ctx, quoteRegistryText(umbrella.name, MAX_NAME), paged, domains.length);
   const lines = paged.items.map((domain) => {
     const facts = [count(membersOf(index, domain).length, "repo"), ...tags(domain)].join(", ");
-    return `- ${name(domain.name)} (${facts}): ${description(domain.description)}`;
+    return `- ${name(domain.name)}${mark(domain)} (${facts}): ${description(domain.description)}`;
   });
   return compose(ctx, {
     data: [
@@ -132,6 +153,7 @@ function browseUmbrella(ctx: AnswerContext, umbrella: GroupEntry, requestedPage:
       `Domains, page ${paged.page} of ${paged.pages}:`,
       ...lines,
     ],
+    after: pendingNote(paged.items),
     shown: paged.items.length,
     total: domains.length,
     next: `repo_registry_browse with a domain name to list its repos${nextPageHint(paged)}`,
@@ -145,10 +167,11 @@ function browseDomain(ctx: AnswerContext, domain: GroupEntry, requestedPage: num
   const facts = [count(repos.length, "repo"), ...tags(domain)].join(", ");
   return compose(ctx, {
     data: [
-      `Domain ${name(domain.name)} (${facts}): ${description(domain.description)}`,
+      `Domain ${name(domain.name)}${mark(domain)} (${facts}): ${description(domain.description)}`,
       repos.length === 0 ? "It lists no repos." : `Repos, page ${paged.page} of ${paged.pages}:`,
-      ...paged.items.map((repo) => `- ${name(repo.name)}: ${description(repo.description)}`),
+      ...paged.items.map((repo) => `- ${name(repo.name)}${mark(repo)}: ${description(repo.description)}`),
     ],
+    after: pendingNote([...paged.items, ...(domain.personal?.pending ? [domain] : [])]),
     shown: paged.items.length,
     total: repos.length,
     next: `repo_registry_show with a repo name${nextPageHint(paged)}`,
@@ -188,6 +211,21 @@ function locationLine(status: BindingStatus, path: string | undefined, setupDone
   return setupDone ? NO_LOCATION : SETUP_NOT_DONE;
 }
 
+function personalLine(repo: RepoEntry): string[] {
+  if (repo.personal === undefined) return [];
+  const pending = repo.personal.pending;
+  if (pending === undefined) return ["Personal entry: on this machine only."];
+  return [`Personal entry, waiting on pull request #${sanitizeRegistryText(String(pending.number), 20)}: ${sanitizeRegistryText(pending.url, MAX_LONG_IDENTIFIER)}`];
+}
+
+/** Guidance for a pending entry of the connected registry: the pull request to offer to check. */
+function checkLine(ctx: AnswerContext, repo: RepoEntry): string[] {
+  const pending = repo.personal?.pending;
+  if (pending === undefined || ctx.registry === undefined || pending.url !== pullUrl(ctx.registry, pending.number)) return [];
+  const number = sanitizeRegistryText(String(pending.number), 20);
+  return [`It is waiting on pull request #${number}. You may offer the person to check it: repo_registry_write with action check and pr ${number}.`];
+}
+
 /** One repo: its registry entry, its owner domain, and where it is on this machine. */
 export function showAnswer(ctx: AnswerContext, input: { repo: string }): string {
   const { index } = ctx;
@@ -196,13 +234,14 @@ export function showAnswer(ctx: AnswerContext, input: { repo: string }): string 
   const owner = index.ownerDomain(repo.name);
   const data = [
     `Repo: ${name(repo.name)}`,
+    ...personalLine(repo),
     `GitHub: ${sanitizeRegistryText(repo.github, MAX_GITHUB)}`,
     `Description: ${fullDescription(repo.description)}`,
     `Default branch: ${free(repo.defaultBranch)}`,
     `Remote: ${sanitizeRegistryText(repo.remote, MAX_LONG_IDENTIFIER)}`,
   ];
   if (owner) {
-    data.push(`Owner domain: ${name(owner.name)} (${free(owner.lifecycle)})`, `Domain description: ${fullDescription(owner.description)}`);
+    data.push(`Owner domain: ${name(owner.name)}${mark(owner)} (${free(owner.lifecycle)})`, `Domain description: ${fullDescription(owner.description)}`);
     if (owner.ownerTeam !== undefined) data.push(`Owner team: ${sanitizeRegistryText(owner.ownerTeam, MAX_LONG_IDENTIFIER)}`);
   } else {
     data.push("Owner domain: none; no domain lists this repo.");
@@ -213,7 +252,7 @@ export function showAnswer(ctx: AnswerContext, input: { repo: string }): string 
   const place = locationLine(status, path, ctx.setupDone);
   return compose(ctx, {
     data,
-    after: [place],
+    after: [place, ...checkLine(ctx, repo)],
     shown: 1,
     total: 1,
     next:
@@ -225,7 +264,7 @@ export function showAnswer(ctx: AnswerContext, input: { repo: string }): string 
 
 function groupLine(group: GroupEntry): string {
   const marks = tags(group);
-  return `- ${name(group.name)}${marks.length > 0 ? ` (${marks.join(", ")})` : ""}: ${description(group.description)}`;
+  return `- ${name(group.name)}${mark(group)}${marks.length > 0 ? ` (${marks.join(", ")})` : ""}: ${description(group.description)}`;
 }
 
 /** Who a change to one repo can reach, in the registry's three tiers, each capped. */
@@ -250,7 +289,7 @@ export function impactAnswer(ctx: AnswerContext, input: { repo: string }): strin
   const sameDomain = tiers.sameDomain.slice(0, cap);
   if (tiers.owner && sameDomain.length > 0) {
     const hidden = tiers.sameDomain.length - sameDomain.length;
-    const listed = [...sameDomain.map(name), ...(hidden > 0 ? [`+${hidden} more`] : [])];
+    const listed = [...sameDomain.map((sibling) => `${name(sibling)}${mark(index.repo(sibling))}`), ...(hidden > 0 ? [`+${hidden} more`] : [])];
     data.push(`Same domain (${name(tiers.owner.name)}): ${listed.join(", ")}.`);
   }
   const others = tiers.otherGroups.slice(0, cap);
@@ -282,8 +321,7 @@ export function impactAnswer(ctx: AnswerContext, input: { repo: string }): strin
 
 interface Hit {
   kind: "repo" | "domain";
-  name: string;
-  description: string;
+  entry: RepoEntry | GroupEntry;
   score: number;
 }
 
@@ -307,19 +345,20 @@ export function searchAnswer(ctx: AnswerContext, input: { query: string }): stri
   const hits: Hit[] = [];
   for (const repo of ctx.index.registry.repos.values()) {
     const score = Math.max(nameScore(repo.name), has(repo.github) || has(repo.description) ? DESCRIPTION_SCORE : 0);
-    if (score > 0) hits.push({ kind: "repo", name: repo.name, description: repo.description, score });
+    if (score > 0) hits.push({ kind: "repo", entry: repo, score });
   }
   for (const group of ctx.index.registry.groups.values()) {
     const score = Math.max(nameScore(group.name), has(group.description) ? DESCRIPTION_SCORE : 0);
-    if (score > 0) hits.push({ kind: "domain", name: group.name, description: group.description, score });
+    if (score > 0) hits.push({ kind: "domain", entry: group, score });
   }
   if (hits.length === 0) {
     return `Nothing in the registry matches ${quoteRegistryText(query, MAX_FREE)}. Try a shorter word, or repo_registry_browse.`;
   }
-  hits.sort((a, b) => b.score - a.score || byName(a.name, b.name) || byName(a.kind, b.kind));
+  hits.sort((a, b) => b.score - a.score || byName(a.entry.name, b.entry.name) || byName(a.kind, b.kind));
   const top = hits.slice(0, ANSWER_CAPS.searchResults);
   return compose(ctx, {
-    data: top.map((hit) => `- ${name(hit.name)} (${hit.kind}): ${description(hit.description)}`),
+    data: top.map((hit) => `- ${name(hit.entry.name)} (${[hit.kind, ...personalTags(hit.entry)].join(", ")}): ${description(hit.entry.description)}`),
+    after: pendingNote(top.map((hit) => hit.entry)),
     shown: top.length,
     total: hits.length,
     next: "repo_registry_show with a repo name from the results, or repo_registry_browse with a domain name",
@@ -329,4 +368,9 @@ export function searchAnswer(ctx: AnswerContext, input: { query: string }): stri
 /** Said when the registry cannot be used at all. `reason` is a fixed word or two from the caller, never raw text. */
 export function notAvailableAnswer(reason: string): string {
   return `The repo registry is not available: ${sanitizeRegistryText(reason, MAX_REASON)}. Carry on without it, and do not guess what it would say.`;
+}
+
+/** Said when the folder the agent is in is not in the registry: the one-time offer to add it. */
+export function offerLine(identity: string): string {
+  return `This repo (${sanitizeRegistryText(identity, MAX_FREE)}) isn't in the registry. You may offer the person, once, to add it with repo_registry_write; don't offer again this session.`;
 }

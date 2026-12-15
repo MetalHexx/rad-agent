@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { damagedCopyNotice, refreshNotice, refreshProblemWords, settingsNotice } from "../../../src/registry/notices.js";
+import { connectFailedNotice, damagedCopyNotice, refreshNotice, refreshProblemWords, settingsNotice } from "../../../src/registry/notices.js";
 import type { Registry } from "../../../src/registry/model.js";
 import type { RefreshOutcome, RefreshProblem } from "../../../src/registry/refresh.js";
 import { REFRESH_PROBLEMS } from "../../../src/registry/store.js";
@@ -103,6 +103,31 @@ describe("refreshNotice: failure", () => {
       const text = refreshNotice(failedWith(problem, { schemaVersion: 2, kept }), hostile)?.text ?? "";
       expect(text).not.toContain("SECRET-DETAIL");
       expect(text).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+    }
+  });
+});
+
+describe("connectFailedNotice", () => {
+  it.each(PROBLEMS)("names the registry tried and says nothing changed, for %s", (problem) => {
+    const words = refreshProblemWords(problem);
+    expect(connectFailedNotice("Nope/nope", problem)).toEqual({ level: "error", text: `Couldn't connect Nope/nope (${words}). Nothing was changed.` });
+    expect(connectFailedNotice("Nope/nope", problem, { current: "Acme/registry" })).toEqual({
+      level: "error",
+      text: `Couldn't connect Nope/nope (${words}). Nothing was changed; still using Acme/registry.`,
+    });
+  });
+
+  it("puts the problem in parentheses, because two of the problems hold a colon", () => {
+    const text = connectFailedNotice("Nope/nope", "access", { current: "Acme/registry" }).text;
+    expect(text).toBe("Couldn't connect Nope/nope (access refused: set GH_TOKEN or run gh auth login). Nothing was changed; still using Acme/registry.");
+  });
+
+  it("is one line with no control characters, whatever the names hold", () => {
+    const hostile = "Evil/\u001b[31mname\u0007\n\u202ex";
+    for (const problem of PROBLEMS) {
+      const text = connectFailedNotice(hostile, problem, { current: hostile }).text;
+      expect(text).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+      expect(text).not.toContain("\n");
     }
   });
 });

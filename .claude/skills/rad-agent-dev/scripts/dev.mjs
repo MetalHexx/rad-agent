@@ -4,17 +4,19 @@
  * differs by OS. See ../SKILL.md for when to use it.
  *
  *   node dev.mjs list                          the scenarios, and when to pick each
- *   node dev.mjs run <scenario> [--no-window] [--env NAME=VALUE]...
- *                                              prepare a run, then open it in a new terminal window
+ *   node dev.mjs run <scenario> [--no-window] [--cwd <folder>] [--env NAME=VALUE]...
+ *                                              prepare a run, then open it in a new terminal window; --cwd is the
+ *                                              folder the app starts in (default: the run's own empty workspace)
  *   node dev.mjs exec <run-dir>                run a prepared run in this terminal (what the new window does)
  *   node dev.mjs setup [--force]               do the first-time setup now (run does it on its own)
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  applyAgentSettings,
   buildChildEnv,
   buildIfStale,
   createRunFolder,
@@ -40,9 +42,16 @@ const product = JSON.parse(readFileSync(join(root, "product.json"), "utf8"));
 // Named from the product, so a rename carries through: a temp folder and a window title with no spaces.
 const devName = `${product.command}-dev`;
 const runsBase = join(tmpdir(), devName);
-const USAGE = "usage: node dev.mjs list | run <scenario> [--no-window] [--env NAME=VALUE]... | exec <run-dir> | setup [--force]";
+const USAGE = "usage: node dev.mjs list | run <scenario> [--no-window] [--cwd <folder>] [--env NAME=VALUE]... | exec <run-dir> | setup [--force]";
 
 const out = (line = "") => process.stdout.write(`${line}\n`);
+const isDirectory = (path) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 const importDist = (file) => import(pathToFileURL(join(root, "dist", file)).href);
 
 /** Waits for Enter, so a window that is about to close does not take its error message with it. */
@@ -119,7 +128,9 @@ async function list() {
 }
 
 async function run(args) {
-  const { name, noWindow, env: extraEnv } = parseRunArgs(args);
+  const { name, noWindow, env: extraEnv, cwd: given } = parseRunArgs(args);
+  const startIn = given === undefined ? undefined : resolve(given);
+  if (startIn !== undefined && !isDirectory(startIn)) throw new Error(`--cwd ${given} is not a folder`);
   const scenarios = loadScenarios(scenariosDir);
   if (!name) throw new Error(`name a scenario: ${scenarios.map((s) => s.name).join(", ") || "(none)"}`);
   const scenario = scenarios.find((s) => s.name === name);
@@ -136,13 +147,17 @@ async function run(args) {
     scenario: scenario.name,
     node: process.execPath,
     cli: join(root, "dist", "cli.js"),
-    cwd: folder.workspace,
+    cwd: startIn ?? folder.workspace,
+    state: folder.state,
+    ...(scenario.agent ? { agent: scenario.agent } : {}),
     set: { [envName("HOME")]: folder.state, [ENV_NO_UPDATE_CHECK]: "1", ...scenario.env, ...extraEnv },
     pathAppend: prepared.tools ? [prepared.tools.folder] : [],
   };
   writeFileSync(join(folder.dir, "launch.json"), `${JSON.stringify(launch, null, 2)}\n`);
 
   lines.push(`${scenario.name}: ${scenario.title}`);
+  if (startIn !== undefined) lines.push(`cwd: ${startIn}`);
+  if (scenario.agent) lines.push(`model: ${scenario.agent.defaultModel ?? "the app's own"}, thinking ${scenario.agent.defaultThinkingLevel ?? "as the app has it"} (set each time the app opens; remove "agent" from ${join(folder.dir, "launch.json")} to keep your own)`);
   lines.push(`build: ${prepared.build.rebuilt ? `rebuilt (${prepared.build.seconds}s)` : "up to date"}`);
   lines.push(`tools: ${prepared.toolsNote}`);
 
@@ -172,6 +187,8 @@ async function exec(args) {
     return;
   }
   const launch = JSON.parse(readFileSync(file, "utf8"));
+  const problem = launch.agent && launch.state ? applyAgentSettings(launch.state, launch.agent) : undefined;
+  if (problem) process.stderr.write(`${problem}\n`);
   // While the app runs, pruning leaves this folder alone.
   const unmark = markRunning(resolve(dir));
   const result = spawnSync(launch.node, [launch.cli], {

@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { extractArchive, fetchPinned } from "../../../../../scripts/lib/pinned-download.mjs";
 import { TOOL_IDS, parseToolsPin, toolArchiveName, toolBinaryName, toolDownloadUrl } from "../../../../../scripts/lib/tools.mjs";
 
@@ -174,12 +174,16 @@ export function writeSetup(root, record) {
  * Variables a dev run must not inherit: pi's own levers (`PI_*`) and provider credentials, so a key in the developer's
  * shell cannot sign the app in and spoil a pristine run. It starts from the rule in `test/support/sandbox.ts` and adds
  * the file-pointing variants pi also reads (`ANTHROPIC_IDENTITY_TOKEN_FILE`, `AWS_WEB_IDENTITY_TOKEN_FILE`) and
- * secrets and passwords. `GITHUB_TOKEN` and `GH_TOKEN` stay because git and `gh` still need them.
+ * secrets and passwords. `NO_COLOR` and `FORCE_COLOR` go too: a shell (an agent's included) often sets one, and the app
+ * would then draw with no brand colours without anyone asking; `--env NO_COLOR=1` still turns it on for a run.
+ * `GITHUB_TOKEN` and `GH_TOKEN` stay because git and `gh` still need them.
  */
 export function isScrubbed(name) {
   const key = name.toUpperCase();
   if (key === "GITHUB_TOKEN" || key === "GH_TOKEN") return false;
   return (
+    key === "NO_COLOR" ||
+    key === "FORCE_COLOR" ||
     key.startsWith("PI_") ||
     key.endsWith("_API_KEY") ||
     key.endsWith("_TOKEN") ||
@@ -221,6 +225,33 @@ export function buildChildEnv(base, { set = {}, pathAppend = [] }, platform = pr
     setVar(env, pathKey, entries.join(win ? ";" : ":"));
   }
   return env;
+}
+
+/**
+ * Merges a scenario's `agent` settings (a small model and a low thinking level, so a hand run costs little and shows
+ * whether the tool text works for a weak model) into `<state>/agent/settings.json`, keeping every other key. The launcher
+ * does this each time the app opens, because `/login` writes the provider's default model there and would otherwise
+ * replace it. Returns a problem when the file can't be read or written, and then leaves it as it was; `undefined` otherwise.
+ */
+export function applyAgentSettings(state, agent) {
+  if (!agent || Object.keys(agent).length === 0) return undefined;
+  const file = join(state, "agent", "settings.json");
+  let current = {};
+  if (existsSync(file)) {
+    try {
+      current = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return `${file} is not valid JSON, so the agent settings were not applied`;
+    }
+    if (!current || typeof current !== "object" || Array.isArray(current)) return `${file} is not a JSON object, so the agent settings were not applied`;
+  }
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify({ ...current, ...agent }, null, 2)}\n`);
+  } catch (error) {
+    return `${file} could not be written (${error?.code ?? "error"}), so the agent settings were not applied`;
+  }
+  return undefined;
 }
 
 // --- run folders -------------------------------------------------------------------------------------------------
