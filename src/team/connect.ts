@@ -67,7 +67,7 @@ async function askProductOwner(ui: Dialogs, o: ConnectEnv, login: string, repo?:
     });
     if (!checked.ok) return failed(checked.text);
     if ("found" in checked.value) return checked.value.found;
-    ui.notify(`${checked.value.why} ${words.OWNER_OR_BLANK}`, "warning");
+    ui.notify(`${checked.value.why}\n${words.OWNER_OR_BLANK}`, "warning");
   }
   return failed(words.NO_PRODUCT_OWNER);
 }

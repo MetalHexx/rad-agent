@@ -213,7 +213,7 @@ describe("setting up a repo that has no team file", () => {
     expect(seen.inputs.filter((title) => title === words.PRODUCT_OWNER_TITLE)).toHaveLength(2);
     const warning = seen.notes.find((note) => note.type === "warning")!.message;
     expect(warning).toContain(said);
-    expect(warning).toContain("leave the name blank");
+    expect(warning).toContain(`\n${words.OWNER_OR_BLANK}`);
     expect(warning).not.toMatch(/[<>\u202e]/);
     expect(seen.confirms).toHaveLength(1);
     expect(seen.confirms[0]!.message).toContain("The product owner will be casey,");
