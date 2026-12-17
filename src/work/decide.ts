@@ -1,3 +1,4 @@
+import { isLogin } from "../github/address.js";
 import { GitHubError, type GitHubSource } from "../github/client.js";
 import { commentOnPull, mergePull, openPull, requestReviews, submitReview, updatePull } from "../github/pulls.js";
 import { quoteText } from "../github/text.js";
@@ -54,7 +55,6 @@ const RETRY_MS = 1000;
 const MERGE_TRIES = 3;
 const STRAY_LOOKS = 3;
 const MAX_POINT = 500;
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 
 const done = (text: string): Outcome => ({ ok: true, text });
 const refuse = (text: string, changed?: ItemDetail): Outcome => ({ ok: false, text, ...(changed !== undefined ? { changed } : {}) });
@@ -231,7 +231,7 @@ export async function decline(read: ItemDetail, reason: string, o: DecideEnv): P
  */
 export async function askToLook(read: ItemDetail, login: string, note: string | undefined, o: DecideEnv): Promise<Outcome> {
   const who = login.trim().replace(/^@/, "");
-  if (!LOGIN.test(who)) return refuse(ASK_NOT_PERSON);
+  if (!isLogin(who)) return refuse(ASK_NOT_PERSON);
   const item = await fetchItem(o.src, read.id);
   if (item === undefined) return refuse(GONE);
   if (item.state === "draft") return refuse(ASK_DRAFT);

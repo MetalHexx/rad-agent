@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import type { FetchLike } from "../../github/client.js";
 import { openInBrowser } from "../../github/browser.js";
 import type { RunCommand } from "../../github/run.js";
+import { isLogin } from "../../github/address.js";
 import { fetchReach, fetchUser } from "../../github/repos.js";
 import { sanitizeText } from "../../github/text.js";
 import type { Product } from "../../product.js";
@@ -37,7 +38,6 @@ interface Planned {
   newOwner?: string;
 }
 
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 const TEAM_PATH = "team/team.yml";
 
 /** `/team`: connects a repo when none is, otherwise shows the team and lets a person change it. */
@@ -177,7 +177,7 @@ function planAddMe(now: TeamNow): Planned {
 async function planAdd(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: TeamFile): Promise<Planned | undefined> {
   const typed = (await ctx.ui.input(words.ASK_LOGIN, "octocat"))?.trim().replace(/^@/, "");
   if (typed === undefined || typed === "") return undefined;
-  const account = LOGIN.test(typed) ? await withGitHub(shared(o, now.repo), "look up that account", (src) => fetchUser(src, typed)) : { ok: true as const, value: undefined };
+  const account = isLogin(typed) ? await withGitHub(shared(o, now.repo), "look up that account", (src) => fetchUser(src, typed)) : { ok: true as const, value: undefined };
   if (!account.ok) {
     say(ctx, account.text, "error");
     return undefined;

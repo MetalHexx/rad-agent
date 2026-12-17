@@ -1,3 +1,4 @@
+import { isLogin } from "../github/address.js";
 import { yamlScalar } from "../registry/fragment.js";
 import { itemsOf, keysIn, readFlowList, readScalar, splitFacts, type Key } from "../team/fields.js";
 import { isDay } from "./id.js";
@@ -16,7 +17,6 @@ const SUPPORTED_VERSION = 1;
 const MAX_TITLE = 200;
 const MAX_DOMAIN = 60;
 const MAX_DOMAINS = 20;
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 const KNOWN = ["version", "title", "asked_by", "date", "domains"];
 
@@ -106,7 +106,7 @@ export function readIntent(text: string): Intent | undefined {
   return {
     version: version !== undefined && /^\d+$/.test(version) ? Number(version) : SUPPORTED_VERSION,
     title,
-    ...(asked !== undefined && LOGIN.test(asked) ? { askedBy: asked } : {}),
+    ...(asked !== undefined && isLogin(asked) ? { askedBy: asked } : {}),
     ...(date !== undefined && isDay(date) ? { date } : {}),
     domains: readDomains(facts, find("domains")),
     body: rest,

@@ -1,3 +1,4 @@
+import { isLogin } from "./address.js";
 import { GitHubError, authed, badResponse, getJson, isRecord, parseJson, repoApi, type GitHubSource, type Json } from "./client.js";
 
 export type MergeMethod = "merge" | "squash" | "rebase";
@@ -8,7 +9,6 @@ export interface RepoAccess {
   mergeMethods: MergeMethod[];
 }
 
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 const TEAM = /^([A-Za-z0-9-]{1,39})\/([A-Za-z0-9_.-]{1,100})$/;
 
 function mergeMethodsOf(body: Json): MergeMethod[] {
@@ -29,7 +29,7 @@ export async function fetchRepoAccess(src: GitHubSource): Promise<RepoAccess> {
 /** The login of the signed-in person. */
 export async function fetchLogin(src: GitHubSource): Promise<string> {
   const body = await getJson(src, "/user", "the user");
-  if (!isRecord(body) || typeof body.login !== "string" || !LOGIN.test(body.login)) throw badResponse("the user");
+  if (!isRecord(body) || typeof body.login !== "string" || !isLogin(body.login)) throw badResponse("the user");
   return body.login;
 }
 
@@ -52,7 +52,7 @@ export async function fetchTeamMembership(src: GitHubSource, team: string, login
 export async function fetchUser(src: GitHubSource, login: string): Promise<string | undefined> {
   try {
     const body = await getJson(src, `/users/${encodeURIComponent(login)}`, "the user");
-    if (!isRecord(body) || typeof body.login !== "string" || !LOGIN.test(body.login)) throw badResponse("the user");
+    if (!isRecord(body) || typeof body.login !== "string" || !isLogin(body.login)) throw badResponse("the user");
     return body.login;
   } catch (error) {
     if (error instanceof GitHubError && error.kind === "not-found") return undefined;
@@ -89,7 +89,7 @@ export async function fetchOrgs(src: GitHubSource): Promise<string[]> {
   const body = await getJson(src, "/user/orgs?per_page=100", "the organizations");
   if (!Array.isArray(body)) throw badResponse("the organizations");
   return body.map((org) => {
-    if (!isRecord(org) || typeof org.login !== "string" || !LOGIN.test(org.login)) throw badResponse("the organizations");
+    if (!isRecord(org) || typeof org.login !== "string" || !isLogin(org.login)) throw badResponse("the organizations");
     return org.login;
   });
 }

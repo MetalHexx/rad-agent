@@ -1,4 +1,4 @@
-import { isRepoName, repoFromAddress } from "../github/address.js";
+import { isLogin, isRepoName, repoFromAddress } from "../github/address.js";
 import type { GitHubSource } from "../github/client.js";
 import { commitFiles, putFile, readFile } from "../github/files.js";
 import { createRepo, fetchLogin, fetchOrgs, fetchReach, fetchUser } from "../github/repos.js";
@@ -27,7 +27,6 @@ export type ConnectOutcome = { kind: "connected"; repo: string } | { kind: "not-
 
 const NOT_NOW: ConnectOutcome = { kind: "not-now" };
 const failed = (text: string): ConnectOutcome => ({ kind: "failed", text });
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 const TRIES = 3;
 const RETRY_MS = 1000;
 /** Calls that need no repo (who am I, which organizations) still ride on a source, which names one. */
@@ -90,7 +89,7 @@ async function chooseOwner(ui: Dialogs, o: ConnectEnv, who: { login: string; org
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const typed = (await ui.input(words.ACCOUNT_TITLE))?.trim().replace(/^@/, "");
     if (typed === undefined || typed === "") return NOT_NOW;
-    const found = LOGIN.test(typed) ? await gh(o, NO_REPO, "look up that account", (src) => fetchUser(src, typed)) : { ok: true as const, value: undefined };
+    const found = isLogin(typed) ? await gh(o, NO_REPO, "look up that account", (src) => fetchUser(src, typed)) : { ok: true as const, value: undefined };
     if (!found.ok) return failed(found.text);
     if (found.value !== undefined) return found.value;
     ui.notify(words.noAccount(typed), "warning");
@@ -147,7 +146,7 @@ async function setUp(ui: Dialogs, o: ConnectEnv, now: TeamNow, named: string, cr
   let productOwner = self;
   let replaced: string | undefined;
   if (named.toLowerCase() !== self.toLowerCase()) {
-    const reach = LOGIN.test(named) ? await gh(o, now.repo, "check the product owner's access", (src) => fetchReach(src, named)) : { ok: true as const, value: "none" };
+    const reach = isLogin(named) ? await gh(o, now.repo, "check the product owner's access", (src) => fetchReach(src, named)) : { ok: true as const, value: "none" };
     if (!reach.ok) return failed(reach.text);
     if (reach.value === "write") productOwner = named;
     else replaced = words.replacedOwnerWords(named, now.repo);

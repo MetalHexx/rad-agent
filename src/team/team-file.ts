@@ -1,3 +1,4 @@
+import { isLogin } from "../github/address.js";
 import { yamlScalar } from "../registry/fragment.js";
 import {
   commentOf,
@@ -30,7 +31,6 @@ export interface TeamFile {
 
 export const PRODUCT_OWNER = "product-owner";
 const SUPPORTED_VERSION = 1;
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 
 interface MemberAt {
   member: Member;
@@ -72,7 +72,7 @@ function readMember(lines: readonly string[], item: Item): { member: MemberAt } 
   const find = (name: string): Key | undefined => keys.keys.find((key) => key.key === name);
   const githubKey = find("github");
   const github = githubKey && githubKey.end === githubKey.line + 1 ? readScalar(githubKey.rest) : undefined;
-  if (!githubKey || github === undefined || !LOGIN.test(github)) return { ok: false, line: githubKey?.line ?? item.line };
+  if (!githubKey || github === undefined || !isLogin(github)) return { ok: false, line: githubKey?.line ?? item.line };
   const nameKey = find("name");
   const name = nameKey ? (nameKey.end === nameKey.line + 1 ? readScalar(nameKey.rest) : undefined) : github;
   if (name === undefined) return { ok: false, line: nameKey!.line };
