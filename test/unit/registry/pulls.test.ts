@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { GITHUB_API, type FetchLike } from "../../../src/registry/github.js";
+import { GITHUB_API, type FetchLike } from "../../../src/github/client.js";
 import { checkPull, mergeChange, ownBranch, prepareMerge, type PullsEnv } from "../../../src/registry/pulls.js";
-import type { RunCommand } from "../../../src/registry/run.js";
+import type { RunCommand } from "../../../src/github/run.js";
 import { HOSTILE } from "../../support/registry-fixtures.js";
 import { PRODUCT } from "../../../src/product.js";
 

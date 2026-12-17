@@ -3,12 +3,12 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import type { Product } from "../../product.js";
 import { statsSentence } from "../../registry/awareness.js";
 import { readBindings } from "../../registry/bindings.js";
-import { borrowGitHubToken } from "../../registry/credentials.js";
-import type { FetchLike } from "../../registry/github.js";
+import { borrowGitHubToken } from "../../github/credentials.js";
+import type { FetchLike } from "../../github/client.js";
 import { pendingPulls } from "../../registry/personal.js";
 import { connectFailedNotice, refreshNotice, refreshProblemWords, type Notice } from "../../registry/notices.js";
 import { refreshRegistry, type RefreshOutcome } from "../../registry/refresh.js";
-import type { RunCommand } from "../../registry/run.js";
+import type { RunCommand } from "../../github/run.js";
 import { REPO_REGISTRY, registryFromAddress, repoRegistrySettingsSpec } from "../../registry/settings.js";
 import { readSyncState } from "../../registry/store.js";
 import { sanitizeRegistryText } from "../../registry/text.js";

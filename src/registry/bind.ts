@@ -4,7 +4,7 @@ import { readBindings, type BindingsFile } from "./bindings.js";
 import { remoteIdentity } from "./identity.js";
 import { findGitLocation, type GitLocation } from "./location.js";
 import { REMOTE } from "./model.js";
-import { neutralCwd, promptlessGitEnv, runCommand, type RunCommand } from "./run.js";
+import { neutralCwd, promptlessGitEnv, runCommand, type RunCommand } from "../github/run.js";
 import { safeDisplayPath, sanitizeRegistryText } from "./text.js";
 import type { RegistryIndex } from "./tree.js";
 

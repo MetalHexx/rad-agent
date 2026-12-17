@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findGitLocation } from "../../../src/registry/location.js";
-import { neutralCwd, runCommand, type RunCommand, type RunOptions } from "../../../src/registry/run.js";
+import { neutralCwd, runCommand, type RunCommand, type RunOptions } from "../../../src/github/run.js";
 import {
   acquireSourceLock,
   commitChange,

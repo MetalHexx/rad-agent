@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRepoRegistryExtension } from "../../../src/extensions/repo-registry/index.js";
 import { PRODUCT } from "../../../src/product.js";
-import type { FetchLike } from "../../../src/registry/github.js";
+import type { FetchLike } from "../../../src/github/client.js";
 import { refreshProblemWords } from "../../../src/registry/notices.js";
-import type { RunCommand } from "../../../src/registry/run.js";
+import type { RunCommand } from "../../../src/github/run.js";
 import { generateRegistry, makeGitRepo, smallRegistries } from "../../support/registry-fixtures.js";
 import { createFakePi } from "./fake-pi.js";
 
