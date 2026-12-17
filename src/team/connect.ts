@@ -82,7 +82,11 @@ async function connectExisting(ui: Dialogs, o: ConnectEnv): Promise<ConnectOutco
     else ui.notify(words.NOT_AN_ADDRESS, "warning");
   }
   if (repo === undefined) return failed(words.NOT_AN_ADDRESS_FAILED);
+  return connectRepo(ui, o, repo);
+}
 
+/** Connects to a repo already chosen, written `owner/name`, and sets the team up there when it has none. */
+export async function connectRepo(ui: Dialogs, o: ConnectEnv, repo: string): Promise<ConnectOutcome> {
   const looked = await gh(o, repo, "look at the team's repo", fetchTeam);
   if (!looked.ok) return failed(looked.text);
   const now = looked.value;

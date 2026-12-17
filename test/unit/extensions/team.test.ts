@@ -157,6 +157,41 @@ describe("/team, connected", () => {
     expect(writes()).toBe(0);
   });
 
+  it.each([
+    ["removing", { select: [words.OPTION_REMOVE, pick("Dana Reyes")] }],
+    ["demoting", { select: [words.OPTION_ROLES, pick("Dana Reyes")], input: [""] }],
+  ])("says no before asking for a yes when %s would leave no product owner", async (_what, answers) => {
+    const s = start("dana-reyes", { ...answers, confirm: [true] });
+    await s.run();
+    expect(s.notes()).toContain(words.editRefused("last-owner"));
+    expect(s.fake.confirm).not.toHaveBeenCalled();
+    expect(writes()).toBe(0);
+  });
+
+  it.each([
+    ["has only read access", "read"],
+    ["cannot reach the repo at all", undefined],
+  ] as const)("does not make someone product owner who %s", async (_why, access) => {
+    if (access) world.repo(REPO).access["sam-ortiz"] = access;
+    else delete world.repo(REPO).access["sam-ortiz"];
+    const s = start("dana-reyes", { select: [words.OPTION_ROLES, pick("Sam Ortiz")], input: ["product-owner"], confirm: [true] });
+    await s.run();
+    expect(s.notes().join("\n")).toContain("sam-ortiz can't write");
+    expect(s.fake.confirm).not.toHaveBeenCalled();
+    expect(writes()).toBe(0);
+  });
+
+  it("sets the team up in the connected repo that has no team file, without asking which repo again", async () => {
+    const bare = "dana-reyes/new-team";
+    world.addRepo(bare, { files: { "README.md": "hi" } });
+    connectRepo(bare);
+    const s = start("dana-reyes", { select: [words.OPTION_SET_UP], input: [""], confirm: [true] });
+    await s.run();
+    expect(world.repo(bare).file("team/team.yml")).toContain("dana-reyes");
+    expect(s.titles.map((shown) => shown.title)).toEqual([words.noTeamFileTitle(bare)]);
+    expect(s.fake.input).toHaveBeenCalledTimes(1);
+  });
+
   it("stops with fresh words when the file changed after it was shown", async () => {
     const s = start("dana-reyes", {
       select: [words.OPTION_REMOVE, pick("Sam Ortiz"), words.OPTION_CLOSE],

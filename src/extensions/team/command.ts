@@ -6,7 +6,7 @@ import { isLogin } from "../../github/address.js";
 import { fetchReach, fetchUser } from "../../github/repos.js";
 import { sanitizeText } from "../../github/text.js";
 import type { Product } from "../../product.js";
-import { connectTeam, type ConnectEnv, type Dialogs } from "../../team/connect.js";
+import { connectRepo, connectTeam, type ConnectEnv, type Dialogs } from "../../team/connect.js";
 import { TEAM, loadTeamSettings, writeSeen } from "../../team/settings.js";
 import { fetchTeam, withGitHub, type SharedEnv, type TeamNow } from "../../team/shared.js";
 import { proposeChange, mergeProposed } from "../../team/change.js";
@@ -34,8 +34,6 @@ interface Planned {
   edit: TeamEdit;
   before: string;
   after: string;
-  /** The change gives someone the product owner role. */
-  newOwner?: string;
 }
 
 const TEAM_PATH = "team/team.yml";
@@ -91,17 +89,9 @@ const connectEnv = (o: TeamCommandOptions): ConnectEnv => ({
   ...(o.run ? { run: o.run } : {}),
 });
 
+/** Asks which repo, unless it is `here`, the one already chosen. */
 async function connect(o: TeamCommandOptions, ctx: Ctx, here?: string): Promise<void> {
-  let ui = dialogs(ctx);
-  if (here !== undefined) {
-    // Setting up a repo already chosen: the first two questions of the connect flow are answered for the person.
-    ui = {
-      ...ui,
-      select: async (title, options) => (title === words.CONNECT_TITLE ? words.OPTION_HAVE : ctx.ui.select(title, options)),
-      input: async (title, placeholder) => (title === words.ADDRESS_TITLE ? here : ctx.ui.input(title, placeholder)),
-    };
-  }
-  const outcome = await connectTeam(ui, connectEnv(o));
+  const outcome = here === undefined ? await connectTeam(dialogs(ctx), connectEnv(o)) : await connectRepo(dialogs(ctx), connectEnv(o), here);
   if (outcome.kind === "failed") say(ctx, outcome.text, "error");
 }
 
@@ -198,7 +188,7 @@ async function planAdd(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: Team
   const owner = role === words.OPTION_OWNER;
   if (owner && !(await mayOwn(o, ctx, now, login))) return undefined;
   const member: Member = { name: sanitizeText(named.trim(), 100) || login, github: login, roles: owner ? [PRODUCT_OWNER] : [] };
-  return { edit: { kind: "add", member }, before: words.NOT_ON_TEAM, after: words.personLine(member), ...(owner ? { newOwner: login } : {}) };
+  return { edit: { kind: "add", member }, before: words.NOT_ON_TEAM, after: words.personLine(member) };
 }
 
 async function pickMember(ctx: Ctx, team: TeamFile, title: string): Promise<Member | undefined> {
@@ -223,12 +213,7 @@ async function planRoles(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: Te
   }
   const becomesOwner = roles.includes(PRODUCT_OWNER) && !member.roles.includes(PRODUCT_OWNER);
   if (becomesOwner && !(await mayOwn(o, ctx, now, member.github))) return undefined;
-  return {
-    edit: { kind: "roles", github: member.github, roles },
-    before: words.personLine(member),
-    after: words.personLine({ ...member, roles }),
-    ...(becomesOwner ? { newOwner: member.github } : {}),
-  };
+  return { edit: { kind: "roles", github: member.github, roles }, before: words.personLine(member), after: words.personLine({ ...member, roles }) };
 }
 
 async function planRemove(ctx: Ctx, team: TeamFile): Promise<Planned | undefined> {
@@ -258,6 +243,12 @@ type Proposed =
 /** After a yes, reads the file again, and only if it is the blob that was shown does it open the pull request. */
 async function applyChange(o: TeamCommandOptions, ctx: Ctx, shown: TeamNow, planned: Planned): Promise<Next> {
   if (shown.file.kind !== "ok") return "done";
+  // A change the file can't take is refused now, not after the person has said yes to it.
+  const possible = editTeamFile(shown.file.text, planned.edit);
+  if (!possible.ok) {
+    say(ctx, words.editRefused(possible.why), "warning");
+    return "done";
+  }
   if (!(await ctx.ui.confirm(words.CHANGE_TITLE, words.changeMessage(shown.repo, planned.before, planned.after)))) return "done";
 
   const seen = shown.file.sha;

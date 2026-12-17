@@ -10,7 +10,7 @@ that uses it is `/team` in [src/extensions](../extensions/AGENTS.md); the GitHub
 - `team-file.ts`: `team/team.yml`: `readTeamFile`, `newTeamFile`, `editTeamFile` (add, remove, change roles), `isProductOwner`, `productOwners`.
 - `settings.ts`: `TEAM`, `teamSettingsSpec` (one key, `repo`), `loadTeamSettings`, and `readSeen`/`writeSeen` for `seen.json`.
 - `shared.ts`: `withGitHub` (a sign-in per call, fixed-word failures), `TeamNow` and the `Team` query (`TEAM_FIELDS`, `fetchTeam`).
-- `connect.ts`: `connectTeam`, setting up through a `Dialogs` interface with no pi type. `change.ts`: `proposeChange` and `mergeProposed`, a file change as a pull request.
+- `connect.ts`: `connectTeam` and `connectRepo` (a repo already chosen), setting up through a `Dialogs` interface with no pi type. `change.ts`: `proposeChange` and `mergeProposed`, a file change as a pull request.
 - `instructions.ts`: `composeInstructions` (default, team, person, two fixed lines), `fetchTeamLayers`, `readPersonLayer`, `MAX_LAYER`.
 - `guard.ts`: `blocksCommand`, the rule for which shell commands touch the shared repo's decisions. `words.ts`: every sentence a person or the agent sees.
 
