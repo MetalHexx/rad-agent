@@ -1,6 +1,6 @@
 # src/extensions
 
-The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command), `team` (`/team` and the command guard) and `work` (`/work` and the startup notice). Each is a thin shell over pi's public extension API.
+The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command), `team` (`/team` and the command guard) and `work` (`/work`, the startup notice and the agent's two tools). Each is a thin shell over pi's public extension API.
 
 ## Owns
 
@@ -8,7 +8,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - `welcome/index.ts`: `createWelcomeExtension` and `noUsableProvider`, which reads pi's startup snapshot: `ctx.model` (when nothing is chosen pi reports a placeholder with provider, id and api all `"unknown"`, never `undefined`) and `ctx.modelRegistry.getAvailable()`.
 - `repo-registry/index.ts`: `createRepoRegistryExtension`: settings and tools at load, the copy, standing and fixed prompt section at each `session_start`, and the background refresh with its notices. `session.ts` is the `RegistrySession` the tools read at call time; `tools.ts` the query, bind and write tools; `write.ts` the write flow (`runWriteFlow`); `shared.ts` the `SharedPort` for shared changes; `bind.ts` the confirm-first bind and clone flow shared with `command.ts` (`/repo-registry`). The logic is in `src/registry`.
 - `team/index.ts`: `createTeamExtension` registers `/team` (`command.ts`, a thin screen over `src/team`) and the guard, `registerTeamGuard`, a `tool_call` handler that blocks a tool's string `command` when `blocksCommand` says so. It adds no tool and no prompt text. It is a function of its own so another built-in can register it too and switching one off keeps the guard.
-- `work/index.ts`: `createWorkExtension` registers `/work` (`command.ts`: connect if needed, then the list), the startup check and the guard (`registerTeamGuard`, so it protects the repo even with `team` switched off). `session.ts` is the `WorkSession` the command and the agent's tool share; `open.ts` is `openItem`, the one way an item gets on screen and the person's choice acted on; `screen.ts` is the panel overlay (tui) or the select version (rpc). The logic is in `src/work`.
+- `work/index.ts`: `createWorkExtension` registers `/work` (`command.ts`: connect if needed, then the list), the startup check and the guard (`registerTeamGuard`, so it protects the repo even with `team` switched off). `session.ts` is the `WorkSession` the command and the agent's tool share; `open.ts` is `openItem`, the one way an item gets on screen and the person's choice acted on; `screen.ts` is the panel overlay (tui) or the select version (rpc); `tools.ts` the two tools and the prompt section; `agent.ts` the `AgentSide` and the layered instructions. The logic is in `src/work`.
 - The host lists each factory in `src/host/run.ts` as a built-in (`builtin:branding`, `builtin:welcome`, `builtin:repo-registry`, `builtin:team`, `builtin:work`); `-builtin:welcome` switches one off. A name must not collide with pi's own built-ins.
 
 ## Rules
@@ -57,6 +57,9 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - `session.read` is about what the agent was handed, never the screen: `openItem` does not set it. Without `session.agent`, Ask, Send back, Revise and Start something new are not offered and the panel has no briefing.
 - The briefing is asked for only in tui mode, only when accept or send back is offered, never for the person's own intent, and is aborted when the panel closes.
 - Accept takes one confirm naming the item; decline a reason, then one confirm; put up none. A no returns to the panel. A `changed` outcome shows the new version; a reason typed before a failure goes back to the input box if it is empty.
+- Two tools: `work_items` (always on, parameters exactly `{ type: "object", properties: {} }`, no snippet or guideline) and `work_item` (`defaultActive: false`, sequential, fixed text). The section is named `work_items`, chosen at the first `before_agent_start` from `session.seen()` and then fixed; the role only words it. `work_items`, `AgentSide.start` and `handOver` add `work_item` with `setActiveTools([...getActiveTools(), "work_item"])`, never remove it (adding keeps the prompt cache, removing does not).
+- `work_item` has no accept, decline or put-up action and nothing in its parameters answers a confirmation; `action` is a plain string, not an enum, so an unlisted one gets an answer and not a validation error. Every write needs a UI and its own confirm; `save` and `send_back` stop on a blob that is not the one in `session.read` and return the newer text. The agent reads a document only inside `dataBlock`.
+- `brief` is one `modelRegistry.complete` request with the intent as data and no chat; `undefined` on any failure, an empty answer or a placeholder model; usage goes to `pi.appendUsage({ kind: "work" })`. `handOver` sends one hidden message and no turn, except Revise.
 - The text kit is built before the overlay opens (`PLAIN_KIT` when missing); the panel guards `tui.terminal.rows` because a render can come after the session was replaced.
 
 ## Pitfalls
@@ -71,6 +74,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 - `test/unit/extensions/` with `fake-pi.ts`: a fake pi and fake themes. It has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`.
 - `team.test.ts` runs `/team` and the guard on the fake pi against the in-memory GitHub; `team.integration.test.ts` runs them in real pi over RPC against that GitHub behind a local server (`test/support/github-world-server.ts`).
+- `work-agent.test.ts` runs the two tools and `AgentSide` on the fake pi (which can answer `modelRegistry.complete`) against the in-memory GitHub; `budget.test.ts` holds the work section's own 100-token ceiling.
 - `work.test.ts` runs `/work`, the panel (driven through a fake `ui.custom`) and the startup check on the fake pi against the in-memory GitHub; `work.integration.test.ts` runs them in real pi over RPC, and the panel in a pty (Linux and macOS only).
 - `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty.
 - The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only).

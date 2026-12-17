@@ -105,7 +105,7 @@ describe("work", () => {
     await work(rpc, [select("Claim status"), select("Close")]);
 
     const panel = rpc.records.filter((r) => r.method === "select")[1]!;
-    expect(panel.options).toEqual(["GitHub", "Close"]);
+    expect(panel.options).toEqual(["Ask", "GitHub", "Close"]);
     expectNoTrouble();
   });
 
@@ -134,6 +134,24 @@ describe("work", () => {
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     expect(h.world.requests.length).toBe(before);
     expect(notices(rpc).filter((text) => text.includes("/work"))).toEqual([]);
+  });
+
+  it("carries only work_items at first, and work_item from the next request after work_items is called", async () => {
+    await stub.close();
+    stub = await startStubModel({
+      reply: (request) => (request.toolNames.includes("work_item") ? { text: "Tell me about the problem." } : { toolCall: { name: "work_items", arguments: {} } }),
+    });
+    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
+    const rpc = open(["--offline"]);
+    await started(rpc);
+    rpc.send({ id: "p1", type: "prompt", message: "I have an idea for the team" });
+    await rpc.waitFor((r) => r.type === "agent_end", WAIT);
+    expect(stub.requests).toHaveLength(2);
+    expect(stub.requests[0]!.toolNames).toContain("work_items");
+    expect(stub.requests[0]!.toolNames).not.toContain("work_item");
+    expect(stub.requests[1]!.toolNames).toEqual(expect.arrayContaining(["work_items", "work_item"]));
+    const result = JSON.stringify(stub.requests[1]!.messages);
+    expect(result).toContain("The work_item tool is loaded now");
   });
 });
 
@@ -187,6 +205,33 @@ describe.skipIf(!runnable)(`the panel in a real terminal${runnable ? "" : " (ski
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     pty.write("typed-after-the-panel");
     await pty.waitForOutput("typed-after-the-panel", WAIT);
+  });
+
+  it("shows the briefing in the open panel when the model answers", async () => {
+    await stub.close();
+    stub = await startStubModel({ reply: () => ({ text: "- BRIEFING-LINE who pays for the extra checks?" }) });
+    const h = setup();
+    h.world.addUser("dana-reyes");
+    await seed(h, WAITING, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n" });
+    h.world.login = "dana-reyes";
+    server = await startGitHubWorldServer(h.world);
+    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
+    const dir = join(sandbox.stateDir, "builtin", "team");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "settings.json"), JSON.stringify({ repo: REPO }));
+
+    pty = startPty([...radAgentCommand(), ...STUB_ARGS], mergeEnv(sandbox.env, env(server.url)), sandbox.cwd);
+    await pty.waitForOutput("Open /work to see it", WAIT);
+    pty.write("/work");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    pty.write("\r");
+    await pty.waitForOutput("1 item waits for you", 5_000).catch(async () => {
+      pty!.write("\r");
+      await pty!.waitForOutput("1 item waits for you", WAIT);
+    });
+    pty.write("\r");
+    await pty.waitForOutput("NEEDS YOUR JUDGMENT", WAIT);
+    await pty.waitForOutput("BRIEFING-LINE who pays for the extra checks?", WAIT);
   });
 });
 

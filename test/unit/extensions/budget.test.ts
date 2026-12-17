@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBrandingExtension } from "../../../src/extensions/branding/index.js";
 import { createRepoRegistryExtension } from "../../../src/extensions/repo-registry/index.js";
+import { createWorkExtension } from "../../../src/extensions/work/index.js";
 import { createWelcomeExtension } from "../../../src/extensions/welcome/index.js";
 import { PRODUCT } from "../../../src/product.js";
 import { generateRegistry, makeGitRepo, makeWorktree, type RegistryDocument } from "../../support/registry-fixtures.js";
@@ -22,6 +23,15 @@ import { createFakePi } from "./fake-pi.js";
  */
 const CONNECTED_CEILING_TOKENS = 1700;
 const AWARENESS_CEILING_TOKENS = 600;
+
+/**
+ * What the work extension adds to every request, in the same tokens: its section in its tags plus the loading tool as a
+ * provider sends it, for the longest of its three texts, with and without a custom system prompt. Measured at 99, 93
+ * and 71 when this was written. The full tool is not part of it: it joins the request only once someone starts using
+ * work items, and its own definition has a ceiling.
+ */
+const WORK_CEILING_TOKENS = 100;
+const WORK_ITEM_CEILING_TOKENS = 450;
 
 const tokens = (text: string): number => Math.ceil(text.length / 4);
 const pad = (prefix: string, length: number): string => prefix + "a".repeat(length - prefix.length);
@@ -171,5 +181,52 @@ describe("prompt budget", () => {
     const event = (await fake.emit("before_agent_start")) as { systemPromptOptions: { sections: Record<string, string> } };
     expect([...fake.tools.keys()]).toEqual([]);
     expect(event.systemPromptOptions.sections).toEqual({});
+  });
+});
+
+describe("work items prompt budget", () => {
+  const OWNER = { repo: "Acme/team", login: "dana-reyes", productOwner: true, mainBranch: "main" };
+
+  /** The extension as it loads for a person with the team connected (or not) and the role last seen. */
+  function work(state: "owner" | "member" | "none", customPrompt?: string) {
+    const stateDir = join(root, `work-${state}-${customPrompt === undefined ? "plain" : "custom"}`);
+    const team = join(stateDir, "builtin", "team");
+    mkdirSync(team, { recursive: true });
+    if (state !== "none") {
+      writeFileSync(join(team, "settings.json"), asJson({ repo: OWNER.repo }));
+      writeFileSync(join(team, "seen.json"), asJson({ ...OWNER, productOwner: state === "owner" }));
+    }
+    const fake = createFakePi({ mode: "print", ...(customPrompt ? { systemPrompt: { customPrompt } } : {}) });
+    createWorkExtension({ product: PRODUCT, stateDir, env: {}, githubApi: "http://127.0.0.1:1", textKit: async () => undefined })(fake.pi);
+    return fake;
+  }
+
+  const wire = (def: ToolDef): string => JSON.stringify({ type: "function", function: { name: def.name, description: def.description, parameters: def.parameters } });
+
+  async function measured(state: "owner" | "member" | "none", customPrompt?: string): Promise<number> {
+    const fake = work(state, customPrompt);
+    await fake.emit("session_start", { reason: "startup" });
+    const event = (await fake.emit("before_agent_start")) as { systemPromptOptions: { sections: Record<string, string> } };
+    const section = event.systemPromptOptions.sections["work_items"];
+    if (section === undefined) throw new Error("no work_items section");
+    return tokens(`<work_items>\n${section}\n</work_items>`) + tokens(wire(fake.tools.get("work_items") as ToolDef));
+  }
+
+  it("keeps all three texts within the ceiling, with and without a custom system prompt", async () => {
+    for (const custom of [undefined, "my own prompt"]) {
+      for (const state of ["owner", "member", "none"] as const) {
+        const total = await measured(state, custom);
+        expect(total, `${state}${custom ? " with a custom prompt" : ""}: ${total} tokens`).toBeLessThan(WORK_CEILING_TOKENS);
+      }
+    }
+  });
+
+  it("keeps the full tool out of the request until it is loaded, and small once it is", async () => {
+    const fake = work("owner");
+    await fake.emit("session_start", { reason: "startup" });
+    expect(fake.getActiveTools()).not.toContain("work_item");
+    expect((fake.tools.get("work_item") as { defaultActive?: boolean }).defaultActive).toBe(false);
+    const definition = tokens(wire(fake.tools.get("work_item") as ToolDef));
+    expect(definition, `work_item: ${definition} tokens`).toBeLessThanOrEqual(WORK_ITEM_CEILING_TOKENS);
   });
 });

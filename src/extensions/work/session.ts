@@ -2,12 +2,12 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { FetchLike } from "../../github/client.js";
 import type { RunCommand } from "../../github/run.js";
 import { connectTeam, type ConnectOutcome, type Dialogs } from "../../team/connect.js";
-import { loadTeamSettings, writeSeen } from "../../team/settings.js";
+import { loadTeamSettings, readSeen, writeSeen, type Seen } from "../../team/settings.js";
 import type { SharedEnv, TeamNow } from "../../team/shared.js";
 import type { TextKit } from "../../tui-components/panel/index.js";
 import type { ItemDetail } from "../../work/item.js";
 
-/** What the person hands back to the agent. Implemented in the next task. */
+/** What the person hands to the agent, and what the agent prepares for the person. */
 export interface AgentSide {
   start(idea: string, ctx: ExtensionContext): Promise<void>;
   handOver(what: "ask" | "send-back" | "revise", item: ItemDetail, ctx: ExtensionContext): Promise<void>;
@@ -19,6 +19,8 @@ export interface WorkSession {
   /** The connected repo, read from the team settings each time. */
   repo(): string | undefined;
   shared(): SharedEnv | undefined;
+  /** What the last look at the connected repo said: only for wording, since it can be a session out of date. */
+  seen(): Seen | undefined;
   /** Connects a team repo through the person's dialogs when nothing is connected. */
   ensureConnected(ui: Dialogs): Promise<ConnectOutcome>;
   /** Item id to the blob of the text the agent was last given: about the agent, not the screen, so opening an item never sets it. */
@@ -63,6 +65,10 @@ export function createWorkSession(o: WorkSessionOptions): WorkSession {
     shared() {
       const connected = repo();
       return connected === undefined ? undefined : shared(connected);
+    },
+    seen() {
+      const connected = repo();
+      return connected === undefined ? undefined : readSeen(o.teamDir, connected);
     },
     async ensureConnected(ui) {
       const connected = repo();

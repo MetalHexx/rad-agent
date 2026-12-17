@@ -374,4 +374,121 @@ export const unseenText = (o: { title: string; facts: string; document: string; 
   `${titleWords(o.title)}\n${o.facts}\n\n${o.document}\n\nOpen it on GitHub: ${o.url}`;
 
 export const handedOverWords = (what: "ask" | "send-back" | "revise"): string =>
-  what === "ask" ? "Handed to the agent to ask someone to look at it." : what === "send-back" ? "Handed to the agent to send back with your points." : "Handed to the agent to revise it with you.";
+  what === "ask"
+    ? "Handed to the agent. Type your question in the chat."
+    : what === "send-back"
+      ? "Handed to the agent. Type what is wrong in the chat, and it will turn it into points for you to check."
+      : "Handed to the agent to revise it with you.";
+
+// ---- the agent's side ------------------------------------------------------------------------------------------------
+
+/** What the agent reads of one item: the facts as fixed words, and the text, the points and the trail as data. */
+export interface AgentItem {
+  id: string;
+  title: string;
+  author: string;
+  state: WorkState;
+  intent: { domains: readonly string[] };
+  text: string;
+  url: string;
+  unreadable?: true;
+  sentBack?: { by: string; points: string };
+  trail: ReadonlyArray<{ who: string; at: string; what: string; text?: string }>;
+  decided?: Decider;
+}
+
+const oneLineOf = (text: string, max: number): string => cleanBlock(text, max).replace(/\s*\n\s*/g, " / ");
+
+export function itemForAgent(item: AgentItem): string {
+  if (item.unreadable === true) return unreadableWords(item.url);
+  const domains = item.intent.domains.length === 0 ? "none" : item.intent.domains.map(clean).join(", ");
+  const state = stateWords(item.state, item.decided);
+  const parts = [`Work item ${clean(item.id)}: ${titleWords(item.title)}. Asked by ${clean(item.author)}. State: ${state}. Domains: ${domains}.`, dataBlock("The intent's text", item.text)];
+  if (item.sentBack !== undefined && item.state === "sent-back") {
+    parts.push(dataBlock(`The points ${clean(item.sentBack.by)} sent it back with`, item.sentBack.points.trim() === "" ? "They wrote no points." : cleanBlock(item.sentBack.points)));
+  }
+  const trail = item.trail.map((row) => `${clean(row.who)} (${clean(row.at)}) ${clean(row.what)}${row.text === undefined || row.text === "" ? "" : `: ${oneLineOf(row.text, 600)}`}`);
+  parts.push(dataBlock("The trail, oldest first", trail.length === 0 ? "Nothing yet." : trail.join("\n")));
+  return parts.join("\n\n");
+}
+
+export interface FoundRow {
+  id: string;
+  title: string;
+  who: string;
+  date: string;
+  state: WorkState;
+  domains: readonly string[];
+  excerpt?: string;
+}
+
+const PAGE_SIZE = 10;
+
+/** A search's answer: how much was looked at, then the rows as data (titles and excerpts come from the documents). */
+export function foundWords(found: { items: readonly FoundRow[]; total: number; looked: number; of: number }, page: number): string {
+  const scope = `Looked at ${found.looked} of ${found.of}${found.looked < found.of ? "; narrow the question to cover the rest" : ""}.`;
+  if (found.total === 0) return `Nothing matched. ${scope}`;
+  const pages = Math.max(1, Math.ceil(found.total / PAGE_SIZE));
+  if (found.items.length === 0) return `${plural(found.total, "item matches", "items match")}, but there is nothing on page ${page}. There are ${plural(pages, "page", "pages")}. ${scope}`;
+  const rows = found.items.map(
+    (row) =>
+      `${clean(row.id)} | ${titleWords(row.title)} | ${clean(row.who)} | ${clean(row.date)} | ${STATE_SHORT[row.state]} | ${row.domains.length === 0 ? "no domains" : row.domains.map(clean).join(", ")}${row.excerpt === undefined ? "" : ` | ${oneLineOf(row.excerpt, 200)}`}`,
+  );
+  const more = page < pages ? ` Ask for page ${page + 1} to see more.` : "";
+  return `${plural(found.total, "item matches", "items match")}; page ${page} of ${pages}. ${scope}${more}\n${dataBlock("The items found: id, title, who asked, date, state, domains", rows.join("\n"))}`;
+}
+
+export const NO_SCREEN = "This needs the person's yes on a screen, and there is none here. Nothing was done.";
+export const UNKNOWN_ACTION = "There is no such action. Accepting, declining and putting up are done by the person in /work.";
+export const STILL_IN_CHAT = "The text is still in the chat, so nothing is lost.";
+export const NEEDS_TEXT = "An intent needs its text. Nothing was saved.";
+export const NEEDS_ID = "Say which intent, with its id. Nothing was done.";
+export const NEEDS_PERSON = "Say who to ask. Nothing was done.";
+export const NOT_READ = "You haven't read that intent's latest text in this session, so nothing was done. Here is how it reads now.";
+export const COULDNT_DO = "That didn't work, and what it did is not known. Look at the item again before trying anything else.";
+export const SAID_NO = "The person said no. Nothing was done.";
+export const NO_DOMAINS_KEPT = "No registry is connected, so the domains were left out.";
+
+export const SAVE_OVER_TITLE = "Save over someone else's intent?";
+export const saveOverMessage = (title: string, author: string): string => `"${titleWords(title)}" was asked for by ${clean(author)}. Save a new version over it?`;
+export const savedWords = (o: { started: boolean; title: string; id: string; chose: string; note?: string }): string =>
+  `${o.started ? "Started" : "Saved"} "${titleWords(o.title)}" as ${clean(o.id)}.${o.note === undefined ? "" : ` ${o.note}`} The person then chose: ${o.chose}`;
+
+export function unknownDomains(unknown: ReadonlyArray<{ name: string; close: readonly string[] }>): string {
+  const named = unknown.map((entry) => `${clean(entry.name)}${entry.close.length === 0 ? "" : ` (close: ${entry.close.map(clean).join(", ")})`}`);
+  return `These domains aren't in the team's registry, so nothing was saved: ${named.join("; ")}. Use the registry's names.`;
+}
+
+export const SEND_BACK_TITLE = "Send this back?";
+export const sendBackMessage = (title: string, author: string, points: readonly string[]): string =>
+  `Send "${titleWords(title)}" back to ${clean(author)} with these points?\n${numbered(points.map((point) => cleanBlock(point, 500).replace(/\s*\n\s*/g, " ")).filter((point) => point !== ""))}`;
+
+export const LOOK_TITLE = "Ask someone to take a look?";
+export const lookMessage = (title: string, name: string, login: string, note: string | undefined): string =>
+  `Ask ${clean(name)} (@${clean(login)}) to take a look at "${titleWords(title)}"?${note === undefined || note.trim() === "" ? "" : `\nYour note: ${cleanBlock(note, 500)}`}`;
+export const NO_TEAM_FILE = "The team file can't be read, so there is no telling who is on the team. Nothing was done.";
+export const noOneCalled = (person: string, names: readonly string[]): string =>
+  `No one on the team goes by "${clean(person)}". The team: ${names.slice(0, 12).map(clean).join(", ")}${names.length > 12 ? `, and ${names.length - 12} more` : ""}. Nothing was done.`;
+export const manyCalled = (person: string, logins: readonly string[]): string =>
+  `More than one person goes by "${clean(person)}": ${logins.map((login) => `@${clean(login)}`).join(", ")}. Use a GitHub name. Nothing was done.`;
+
+export const unknownTopic = (topics: readonly string[]): string => `That isn't an instructions topic. The topics are: ${topics.join(", ")}.`;
+export const UNKNOWN_LAYER = "The layer is person or team. Nothing was changed.";
+export const layerTooLong = (max: number): string => `Instructions can be ${max} characters at most. Nothing was changed.`;
+
+/** The layers of one topic, as the agent reads them: the default is ours, the team's and the person's are data. */
+export function layersWords(topic: string, l: { fallback: string; team?: { text: string; replaces: boolean }; person?: string }): string {
+  const parts = [`Instructions for ${clean(topic)}.`, `Default:\n${l.fallback}`];
+  parts.push(l.team === undefined ? "The team has none." : dataBlock(`The team's, which ${l.team.replaces ? "replace" : "add to"} the default`, l.team.text));
+  parts.push(l.person === undefined ? "The person has none." : dataBlock("The person's own", l.person));
+  return parts.join("\n\n");
+}
+
+export const CHANGE_INSTRUCTIONS_TITLE = "Change the agent's instructions?";
+export function changeInstructionsMessage(o: { layer: "person" | "team"; topic: string; before: string | undefined; after: string }): string {
+  const where = o.layer === "team" ? "This opens a pull request in the team's repo for the team's instructions" : "This changes your own instructions";
+  const shown = (text: string): string => cleanBlock(text, 800);
+  return `${where} on ${clean(o.topic)}.\nBefore: ${o.before === undefined ? "none" : shown(o.before)}\nAfter: ${shown(o.after)}`;
+}
+export const personInstructionsSaved = (topic: string): string => `Saved. Your own instructions on ${clean(topic)} apply from the next time the agent reads them.`;
+export const COULDNT_WRITE_INSTRUCTIONS = "Couldn't write your instructions to disk. Nothing was changed.";

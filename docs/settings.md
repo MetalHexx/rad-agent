@@ -7,7 +7,7 @@ Each built-in extension keeps its own settings and data in its own folder, `~/.r
 - Only your own file counts. A project folder never supplies settings, and neither does pi's `settings.json`.
 - A value that does not fit falls back to its default, and you see one error notice at startup that names the key. A file that is not valid JSON is left as it is and every key takes its default.
 
-Today `repo-registry` and `team` have settings; `work` has none of its own yet.
+Today `repo-registry` and `team` have settings; `work` has none, only instruction files of its own.
 
 ## repo-registry
 
@@ -87,7 +87,7 @@ Add `-builtin:team` to the `extensions` list in pi's settings. `/team` and the g
 
 ## work
 
-The team's work from the side of the person who decides. It uses the repo that `team` connects, so there is nothing to set up, and it has no settings of its own yet. Its folder, `<state>/builtin/work/`, is empty for now.
+The team's work: for the person who decides, `/work`; for everyone, an agent that can help write an idea up as a work item, find and show older ones, prepare the briefing a product owner reads, and turn "this isn't right" into clear points. It uses the repo that `team` connects, so there is nothing to set up, and it has no settings. Its folder, `<state>/builtin/work/`, holds only your own instructions for the agent (below).
 
 ### /work
 
@@ -99,6 +99,18 @@ Choosing an intent opens a panel with its text, who asked and its state. A produ
 
 At startup, in interactive and RPC sessions, with a team connected, `work` asks GitHub once, in the background, whether intents wait for you or one of yours was sent back, and says so in one line. When nothing waits, or GitHub can't be reached, it says nothing. `PI_OFFLINE=1` and `--offline` stop the request. It also remembers who you are and whether you are a product owner, in `team`'s `seen.json`. The line never reaches the agent.
 
+### The agent's side
+
+Every request carries one small tool, `work_items`, and one short line of prompt text (under 100 tokens together). It adds nothing else until you start using work items: choosing "Start something new" in `/work`, opening an intent and choosing Ask, Send back or Revise, or the agent calling `work_items` after you raise an idea. Then a second tool, `work_item`, is added for the rest of the session. It is added once and never taken away, because adding a tool keeps the prompt cache on current Claude and OpenAI models (older ones lose it once). The agent offers to start a work item at most once, from that prompt line only.
+
+`work_item` can save an intent (opening it on screen for you to see), read, show and find work items, send one back with points, ask a teammate to take a look, and read or change the agent's instructions. Anything that writes needs a screen and your yes, shown before it happens. It cannot accept, decline or put up: those are yours, in `/work`. Saving over someone else's intent asks first, and saving or sending back stops when the intent changed since the agent read it. When GitHub can't be reached the agent is told your text is still in the chat. Domains are checked against your repo registry's local copy when one is connected, and left out when none is.
+
+The briefing in the panel is a separate, short request to your current model with the intent as data and none of your chat. It is recorded in the session's usage as `work`. It shows nothing when it fails.
+
+### The agent's instructions: three layers
+
+For each topic (`interview`, `intent`, `briefing`, `send-back`) the agent follows, in this order: the instructions that ship with Rad Agent, then your team's (`team/instructions/<topic>.md` in the team repo; with `replaces_default: true` at the top of the file it replaces the shipped ones), then your own (`<state>/builtin/work/instructions/<topic>.md`). Each added layer is 6,000 characters at most. Where yours and the team's disagree, the team's win, and no instruction changes who decides or lets a confirmation be skipped. Ask the agent to change either layer: your own file is written after your yes, and a change to the team's is opened as a pull request for the product owners.
+
 ### Turn it off
 
-Add `-builtin:work` to the `extensions` list in pi's settings. `/work` and the startup notice are then gone and nothing else changes. The command guard stays, because `team` registers it too.
+Add `-builtin:work` to the `extensions` list in pi's settings. `/work`, the agent's two tools and the startup notice are then gone and nothing else changes. The command guard stays, because `team` registers it too.

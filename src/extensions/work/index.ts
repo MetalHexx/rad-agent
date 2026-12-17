@@ -10,8 +10,11 @@ import { isOn } from "../../update/notice.js";
 import { fetchBoard } from "../../work/board.js";
 import { boardNotice } from "../../work/words.js";
 import { registerTeamGuard } from "../team/index.js";
+import { REPO_REGISTRY } from "../../registry/settings.js";
+import { createAgentSide } from "./agent.js";
 import { registerWorkCommand } from "./command.js";
 import { createWorkSession, type WorkSession } from "./session.js";
+import { registerWorkTools } from "./tools.js";
 
 export interface WorkExtensionOptions {
   product: Product;
@@ -31,8 +34,9 @@ export interface WorkExtensionOptions {
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The `work` built-in from the side of the person who decides: one line at startup when something needs them, and
- * `/work` to see what is waiting and to read an intent and accept, decline or put it up. It reads the connected repo
+ * The `work` built-in: for the person who decides, one line at startup when something needs them and `/work` to see
+ * what is waiting and to read an intent and accept, decline or put it up; for the agent, a small always-on tool that
+ * loads the rest when someone starts, finds or opens work items. It reads the connected repo
  * from the team's settings and registers the same guard as `team`, so each protects the shared repo on its own.
  */
 export function createWorkExtension(o: WorkExtensionOptions): ExtensionFactory {
@@ -49,6 +53,9 @@ export function createWorkExtension(o: WorkExtensionOptions): ExtensionFactory {
       ...(o.fetch ? { fetch: o.fetch } : {}),
       ...(o.run ? { run: o.run } : {}),
     });
+    const options = { workDir: builtinDir(o.stateDir, "work"), registryDir: builtinDir(o.stateDir, REPO_REGISTRY) };
+    const tools = registerWorkTools(pi, session, options);
+    session.agent = createAgentSide(pi, session, { ...options, turnOn: tools.turnOn });
     registerWorkCommand(pi, session);
     registerTeamGuard(pi, teamDir);
 

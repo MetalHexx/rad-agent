@@ -1,13 +1,14 @@
 # src/work
 
-The pi-free logic of a team's work items, read live from GitHub: where one lives, what state it is in, who it waits for, and how it is saved, searched, put up, accepted, sent back and declined. No screen: `/work` and the agent's tools will sit over it. The GitHub calls are in [src/github](../github/AGENTS.md); the team and its product owners are in [src/team](../team/AGENTS.md).
+The pi-free logic of a team's work items, read live from GitHub: where one lives, what state it is in, who it waits for, and how it is saved, searched, put up, accepted, sent back and declined. No screen: `/work` and the agent's tools sit over it. The GitHub calls are in [src/github](../github/AGENTS.md); the team and its product owners are in [src/team](../team/AGENTS.md).
 
 ## Owns
 
 - `id.ts`: the id `<yyyy-mm-dd>-<short-title>` and everything that follows from it: folder `work/<yyyy>/<id>/`, document `intent.md`, branch `work/<id>`. `intent.ts`: the document (facts between `---` lines, read with `src/team/fields.ts`).
 - `state.ts`: `stateOf`, the one place that says where an item stands, and which pull request counts (`itemOf`, `pickPull`). `queries.ts`: the GraphQL (`Board`, `Item`, `Closed`, `Texts`) and the readers of its answers.
 - `board.ts`, `item.ts`: what is waiting, and one item whole (`fetchItem`, `actionsFor`). `save.ts`: `startWork`, `saveWork`. `decide.ts`: `putUp`, `accept`, `sendBack`, `decline`, `askToLook`. `find.ts`: `createFinder`.
-- `words.ts`: every sentence, the screen's clean-ups (`visibleDocument`, `panelDocument`) and the agent's data block.
+- `awareness.ts`: the always-on tool and prompt text. `instructions.ts`: the four default instructions (`interview`, `intent`, `briefing`, `send-back`, 1,200 characters at most) and what the agent is told when an item is handed over. `briefing.ts`: what the briefing asks and how the answer is read. `domains.ts`: product areas from the registry's local copy (read, never fetched) and the check of a save's domains.
+- `words.ts`: every sentence, the screen's clean-ups (`visibleDocument`, `panelDocument`) and the agent's data blocks (`itemForAgent`, `foundWords`, `layersWords`).
 
 ## Rules
 

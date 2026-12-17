@@ -27,6 +27,10 @@ export interface FakeOptions {
   /** What `modelRegistry.getAvailable()` returns. Defaults to one entry; pass `[]` for no usable provider. */
   available?: unknown[];
   systemPrompt?: { customPrompt?: string };
+  /** Whether the agent is idle. Defaults to true. */
+  idle?: boolean;
+  /** What `modelRegistry.complete()` answers. Defaults to a rejection. */
+  complete?: (...args: unknown[]) => Promise<unknown>;
 }
 
 /** A minimal ExtensionAPI plus ExtensionContext whose getters throw once `invalidate()` is called, as pi's do. */
@@ -55,6 +59,7 @@ export function createFakePi(opts: FakeOptions = {}) {
   const setEditorText = vi.fn((text: string) => guard(() => void (editorText = text)));
   const getEditorText = vi.fn(() => guard(() => editorText));
 
+  const complete = vi.fn((...args: unknown[]) => guard(() => (opts.complete ?? (() => Promise.reject(new Error("no model call expected"))))(...args)));
   const mode = opts.mode ?? "tui";
   const ctx = {
     get mode() {
@@ -64,8 +69,9 @@ export function createFakePi(opts: FakeOptions = {}) {
       return guard(() => model);
     },
     get modelRegistry() {
-      return guard(() => ({ getAvailable: () => guard(() => available ?? []) }));
+      return guard(() => ({ getAvailable: () => guard(() => available ?? []), complete }));
     },
+    isIdle: () => guard(() => opts.idle ?? true),
     get hasUI() {
       return guard(() => mode === "tui" || mode === "rpc");
     },
@@ -159,5 +165,6 @@ export function createFakePi(opts: FakeOptions = {}) {
     sendMessage,
     sendUserMessage,
     appendUsage,
+    complete,
   };
 }

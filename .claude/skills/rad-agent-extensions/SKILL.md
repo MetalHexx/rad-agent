@@ -43,7 +43,7 @@ Both live in `builtinDir(stateDir, name)` (`<state>/builtin/<name>/`), through `
 
 ## Cache rules
 
-- The tool set never changes within a session.
+- The tool set may grow once, when a person starts using something, and never shrinks or changes back. Current Claude and OpenAI models keep their cached prompt when a tool is added; older ones lose it once. Removing or swapping a tool loses it everywhere.
 - Description text never carries counts, dates or names.
 - A section is built once per session and reused.
 
