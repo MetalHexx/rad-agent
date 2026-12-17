@@ -38,6 +38,7 @@ const MARKERS = {
   linkDefinition: "MarkDefinition",
   htmlTag: "MarkTag",
   htmlComment: "MarkComment",
+  struck: "MarkStruck",
 };
 
 const DOCUMENT = [
@@ -53,6 +54,8 @@ const DOCUMENT = [
   `> ${MARKERS.quote}`,
   "",
   `Some \`${MARKERS.inlineCode}\` code.`,
+  "",
+  `~~${MARKERS.struck}~~ is not wanted.`,
   "",
   `\`\`\`${MARKERS.codeInfo}`,
   MARKERS.codeBlock,
@@ -149,6 +152,11 @@ console.log(JSON.stringify({
     expect(text).toContain("\u65e5\u672c\u8a9e\u306e\u30c6\u30ad\u30b9\u30c8");
     expect(text).toContain(`${MARKERS.linkText} (https://example.com/${MARKERS.linkAddress})`);
     expect(text).not.toContain("\u001b");
+  });
+
+  it("keeps struck-out text marked as such when there is no colour", async () => {
+    const { plain } = await probe();
+    expect(plain.join("\n")).toContain(`~~${MARKERS.struck}~~`);
   });
 
   it("hides nothing from the person: every marker in the document is drawn, with colour and without", async () => {

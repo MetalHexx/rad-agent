@@ -51,7 +51,11 @@ const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 const PI_TUI_PACKAGE = "@earendil-works/pi-tui";
 
 const plainStyle: Style = (text) => text;
-const PLAIN_MARKDOWN_THEME = Object.fromEntries(MARKDOWN_STYLES.map((name) => [name, plainStyle])) as MarkdownTheme;
+const PLAIN_MARKDOWN_THEME: MarkdownTheme = {
+  ...(Object.fromEntries(MARKDOWN_STYLES.map((name) => [name, plainStyle])) as MarkdownTheme),
+  // Struck-out text means "not this": without colour or styles the marks stay, or it would read as wanted.
+  strikethrough: (text) => `~~${text}~~`,
+};
 
 let tuiModule: Promise<PiTuiModule | undefined> | undefined;
 
