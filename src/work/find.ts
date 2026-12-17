@@ -71,9 +71,10 @@ interface Read {
   matches: boolean;
 }
 
-/** The state of an item with no open pull request: nothing but where it was found decides, so no reviewer is asked about. */
-const settledState = (onMain: boolean, closed: boolean): WorkState =>
-  stateOf({ onMain, ...(closed ? { pull: { state: "CLOSED" as const, requested: [], reviews: [] } } : {}) }, () => false);
+// What the rule says of an item found only on main, or only as a closed pull request: no reviewer decides either.
+const nobody = (): boolean => false;
+const ON_MAIN = stateOf({ onMain: true }, nobody);
+const TURNED_DOWN = stateOf({ onMain: false, pull: { state: "CLOSED", requested: [], reviews: [] } }, nobody);
 
 const dayOfId = (id: string): string => parseId(id)!.day;
 const newestFirst = (a: Candidate, b: Candidate): number => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
@@ -124,11 +125,11 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
     const list = new Map<string, Candidate>();
     const board = await fetchBoard(src);
     let cut = false;
-    const onMain = new Set<string>();
     for (const item of [...board.waitingForMe, ...board.active]) {
       list.set(item.id, { id: item.id, state: item.state, who: item.author, title: item.title, at: { at: branchOf(item.id), path: documentPathOf(item.id) } });
     }
-    // A declined search needs the main branch too: a turned-down item whose document got there later was accepted.
+    // A declined search needs the main branch too: a turned-down item whose document got there later was accepted,
+    // and being listed from main first keeps its closed pull request from listing it again.
     if (input.state === undefined || input.state === "accepted" || input.state === "declined") {
       const { work } = await fetchTexts(src, [], { work: true });
       if (work !== undefined) {
@@ -137,10 +138,7 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
           tree = { oid: work, files: listed.files.flatMap((file) => { const id = idOfTreePath(file.path); return id === undefined ? [] : [{ id, blob: file.sha }]; }), cut: listed.truncated };
         }
         cut = tree.cut && input.state !== "declined";
-        for (const file of tree.files) {
-          onMain.add(file.id);
-          if (!list.has(file.id)) list.set(file.id, { id: file.id, state: settledState(true, false), at: { at: "HEAD", path: documentPathOf(file.id) }, blob: file.blob });
-        }
+        for (const file of tree.files) if (!list.has(file.id)) list.set(file.id, { id: file.id, state: ON_MAIN, at: { at: "HEAD", path: documentPathOf(file.id) }, blob: file.blob });
       }
     }
     if (input.state === undefined || input.state === "declined") {
@@ -150,7 +148,7 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
         for (const pull of closed.pulls) {
           const id = itemOf(pull, board.team.mainBranch);
           if (id === undefined || list.has(id)) continue;
-          list.set(id, { id, state: settledState(onMain.has(id), true), who: pull.author ?? SOMEONE, title: titleWords(pull.title), at: { at: COMMIT.test(pull.headOid) ? pull.headOid : "HEAD", path: documentPathOf(id) } });
+          list.set(id, { id, state: TURNED_DOWN, who: pull.author ?? SOMEONE, title: titleWords(pull.title), at: { at: COMMIT.test(pull.headOid) ? pull.headOid : "HEAD", path: documentPathOf(id) } });
         }
         cursor = closed.next;
         if (cursor === undefined) break;
