@@ -139,6 +139,15 @@ describe("the panel's size", () => {
     }
   }
 
+  it("keeps the actions when under five rows leave no room for everything", () => {
+    for (const rows of [3, 4, 5]) {
+      const { press, text } = open({ rows, document: paragraphs(120) });
+      expect(text(60), `${rows} rows`).toContain("[ Accept ]");
+      press("right");
+      expect(text(60), `${rows} rows`).toContain("[> Accept <]");
+    }
+  });
+
   it("draws a frame with the kind in its top edge when there is room, and none under 40 columns or 18 rows", () => {
     const framed = open({ rows: 24 }).panel.render(60);
     expect(strip(framed[0]!)).toMatch(/^╭─ INTENT ─+╮$/);
