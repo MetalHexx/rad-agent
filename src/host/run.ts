@@ -4,10 +4,12 @@ import { join } from "node:path";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { createBrandingExtension } from "../extensions/branding/index.js";
 import { createRepoRegistryExtension } from "../extensions/repo-registry/index.js";
+import { createTeamExtension } from "../extensions/team/index.js";
 import { createWelcomeExtension } from "../extensions/welcome/index.js";
 import { findInstallRoot, findRunningBuild, installLayout } from "../layout.js";
 import { PRODUCT, githubApiBaseUrl, releasesBaseUrl, resolveStateDir } from "../product.js";
 import { REPO_REGISTRY } from "../registry/settings.js";
+import { TEAM } from "../team/settings.js";
 import { createUpdateNoticeExtension, isOn } from "../update/notice.js";
 import { VERSION } from "../version.js";
 import { routeArgs } from "./args.js";
@@ -76,6 +78,16 @@ export async function run(argv: string[]): Promise<void> {
       name: REPO_REGISTRY,
       builtin: true,
       factory: createRepoRegistryExtension({
+        product: PRODUCT,
+        stateDir,
+        env: process.env,
+        githubApi: githubApiBaseUrl(process.env),
+      }),
+    },
+    {
+      name: TEAM,
+      builtin: true,
+      factory: createTeamExtension({
         product: PRODUCT,
         stateDir,
         env: process.env,

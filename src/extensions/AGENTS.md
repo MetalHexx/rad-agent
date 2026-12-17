@@ -1,13 +1,14 @@
 # src/extensions
 
-The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) and `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command). Each is a thin shell over pi's public extension API.
+The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command) and `team` (`/team` and the command guard). Each is a thin shell over pi's public extension API.
 
 ## Owns
 
 - `branding/index.ts`: `createBrandingExtension` registers the header and the title, and keeps the title's re-assert timers (`TITLE_REASSERT_DELAYS_MS`).
 - `welcome/index.ts`: `createWelcomeExtension` and `noUsableProvider`, which reads pi's startup snapshot: `ctx.model` (when nothing is chosen pi reports a placeholder with provider, id and api all `"unknown"`, never `undefined`) and `ctx.modelRegistry.getAvailable()`.
 - `repo-registry/index.ts`: `createRepoRegistryExtension`: settings and tools at load, the copy, standing and fixed prompt section at each `session_start`, and the background refresh with its notices. `session.ts` is the `RegistrySession` the tools read at call time; `tools.ts` the query, bind and write tools; `write.ts` the write flow (`runWriteFlow`); `shared.ts` the `SharedPort` for shared changes; `bind.ts` the confirm-first bind and clone flow shared with `command.ts` (`/repo-registry`). The logic is in `src/registry`.
-- The host lists each factory in `src/host/run.ts` as a built-in (`builtin:branding`, `builtin:welcome`, `builtin:repo-registry`); `-builtin:welcome` switches one off. A name must not collide with pi's own built-ins.
+- `team/index.ts`: `createTeamExtension` registers `/team` (`command.ts`, a thin screen over `src/team`) and the guard, `registerTeamGuard`, a `tool_call` handler that blocks a tool's string `command` when `blocksCommand` says so. It adds no tool and no prompt text. It is a function of its own so another built-in can register it too and switching one off keeps the guard.
+- The host lists each factory in `src/host/run.ts` as a built-in (`builtin:branding`, `builtin:welcome`, `builtin:repo-registry`, `builtin:team`); `-builtin:welcome` switches one off. A name must not collide with pi's own built-ins.
 
 ## Rules
 
@@ -42,6 +43,13 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - Registry text reaches the agent only from `src/registry/`, sanitized. The shell never formats a registry string itself.
 - `test/unit/extensions/budget.test.ts` holds the token ceilings (connected 1,700, awareness block 600). The connected ceiling rose once, from 1,400, for the write tool; from 1,700 on, a text change that breaks one is shortened, never given a bigger ceiling.
 
+### team
+
+- The connected repo is read from `settings.json` at every `tool_call` and every `/team`, never cached, so connecting mid-session counts at once. `/reload` is not needed.
+- The guard lets a command through on any error in its handler: a throw would make pi block every command.
+- `/team` re-reads the team file from GitHub each time it opens and again right before a change; a different blob than the one shown stops the change and shows a fresh view. A GitHub failure is shown as fixed words and never as current data. Setting up a repo that has no team file reuses `connectTeam`, with its first two questions answered for the person.
+- `seen.json` is rewritten at every successful look; it only holds text that may be out of date (the guard's main branch name).
+
 ## Pitfalls
 
 - `repo-registry` reads `PI_OFFLINE` inside `session_start`, never at factory time: pi's `main()` sets it after the host built the factories. The refresh is never awaited, never notifies after `session_shutdown`, and its section text is fixed for the session (the prompt cache).
@@ -53,6 +61,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 ## Tests
 
 - `test/unit/extensions/` with `fake-pi.ts`: a fake pi and fake themes. It has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`.
+- `team.test.ts` runs `/team` and the guard on the fake pi against the in-memory GitHub; `team.integration.test.ts` runs them in real pi over RPC against that GitHub behind a local server (`test/support/github-world-server.ts`).
 - `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty.
 - The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only).
 - `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry.

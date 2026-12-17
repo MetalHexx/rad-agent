@@ -115,3 +115,96 @@ export const WORK_README = "# Our work\n\nEach piece of work the team takes on g
 
 export const SETUP_COMMIT = "Set up the team";
 export const SEED_COMMIT = "Start the repo";
+
+// ---- /team -----------------------------------------------------------------------------------------------------------
+
+export const OPTION_ADD_ME = "Add me";
+export const OPTION_ADD = "Add someone";
+export const OPTION_ROLES = "Change roles";
+export const OPTION_REMOVE = "Remove someone";
+export const OPTION_OPEN = "Open on GitHub";
+export const OPTION_OTHER_REPO = "Connect a different repo";
+export const OPTION_CLOSE = "Close";
+export const OPTION_SET_UP = "Set up the team here";
+export const OPTION_MEMBER = "Team member";
+export const OPTION_OWNER = "Product owner";
+export const OPTION_MERGE_NOW = "Merge it now";
+export const OPTION_LEAVE_OPEN = "Leave it open";
+
+const MAX_SHOWN = 12;
+const MAX_ROLE = 40;
+
+/** The team file's page on GitHub, for a person to read or fix. */
+export const teamFileUrl = (repo: string, branch: string): string =>
+  `https://github.com/${clean(repo)}/blob/${branch.split("/").map(encodeURIComponent).join("/")}/team/team.yml`;
+
+export function rolesWords(roles: readonly string[]): string {
+  return roles.length === 0 ? "no role" : roles.map((role) => (role === "product-owner" ? "product owner" : clean(role))).join(", ");
+}
+
+export function personLine(member: { name: string; github: string; roles: readonly string[] }): string {
+  const name = clean(member.name);
+  return `${name === "" ? clean(member.github) : name} (@${clean(member.github)}): ${rolesWords(member.roles)}`;
+}
+
+export const NEWER_NOTE = "This team file was written by a newer version, so it can't be changed from here. Update to change it.";
+
+/** The list's title: the repo, the team's name and each person with their role (twelve at most). */
+export function teamTitle(repo: string, team: { name?: string; newer: boolean; members: ReadonlyArray<{ name: string; github: string; roles: readonly string[] }> }): string {
+  const name = team.name === undefined || clean(team.name) === "" ? (repo.split("/")[1] ?? repo) : team.name;
+  const lines = [`${clean(name)} (${clean(repo)})`, ...team.members.slice(0, MAX_SHOWN).map(personLine)];
+  if (team.members.length > MAX_SHOWN) lines.push(`and ${team.members.length - MAX_SHOWN} more`);
+  if (team.newer) lines.push(NEWER_NOTE);
+  return lines.join("\n");
+}
+
+export const noTeamFileTitle = (repo: string): string => `There is no team file in ${clean(repo)} yet.`;
+export const unreadableTitle = (repo: string, line: number, url: string): string =>
+  `The team file in ${clean(repo)} can't be read (see line ${line}). Nothing was changed. Fix it on GitHub: ${url}`;
+
+export const ASK_LOGIN = "Their GitHub name";
+export const ASK_NAME = "Their name (leave blank to use their GitHub name)";
+export const ASK_ROLE = "Their role";
+export const askRoles = (person: string, now: readonly string[]): string =>
+  `Roles for ${clean(person)}, separated by commas (now: ${rolesWords(now)}). A product owner decides what the team works on.`;
+export const BAD_ROLE = `A role is letters, digits, dashes or underscores, up to ${MAX_ROLE} characters. Nothing was changed.`;
+export const PICK_ROLES = "Whose roles?";
+export const PICK_REMOVE = "Who should leave the team?";
+export const NO_ROLE_CHANGE = "Those are the roles already. Nothing was changed.";
+export const alreadyOnTeam = (login: string): string => `${clean(login)} is already on the team. Nothing was changed.`;
+export const noOwnerReach = (login: string, repo: string): string =>
+  `${clean(login)} can't write to ${clean(repo)} on GitHub, so they can't be a product owner yet. Give them write access first: https://github.com/${clean(repo)}/settings/access`;
+
+export function normalizeRoles(text: string): string[] | undefined {
+  const roles: string[] = [];
+  for (const part of text.split(",")) {
+    const role = part.trim().toLowerCase().replace(/\s+/g, "-");
+    if (role === "") continue;
+    if (!new RegExp(`^[a-z0-9][a-z0-9_-]{0,${MAX_ROLE - 1}}$`).test(role)) return undefined;
+    if (!roles.includes(role)) roles.push(role);
+  }
+  return roles;
+}
+
+export const CHANGE_TITLE = "Change the team?";
+export const changeMessage = (repo: string, before: string, after: string): string =>
+  `This opens a pull request in ${clean(repo)}.\nBefore: ${before}\nAfter: ${after}`;
+export const NOT_ON_TEAM = "not on the team";
+export const REMOVED = "removed from the team";
+
+export const CHANGED_SINCE = "The team file changed since you looked at it, so nothing was changed. Here is how it reads now.";
+export function editRefused(why: "newer" | "unreadable" | "unknown-person" | "already-there" | "last-owner"): string {
+  if (why === "newer") return NEWER_NOTE;
+  if (why === "unreadable") return "The team file can't be read, so nothing was changed.";
+  if (why === "unknown-person") return "That person isn't on the team any more. Nothing was changed.";
+  if (why === "already-there") return "That person is already on the team. Nothing was changed.";
+  return "A team needs at least one product owner, so nothing was changed.";
+}
+
+export const openedTitle = (url: string): string => `The change is open for review: ${url}`;
+export const leftOpen = (url: string): string => `Left open for review: ${url}`;
+export const MERGED = "Merged. The team now reads as you changed it.";
+export const needsOwner = (owners: readonly string[], url: string): string =>
+  `A product owner has to merge this: ${owners.map((owner) => `@${clean(owner)}`).join(", ")}. The change is here: ${url}`;
+export const mergeNotDone = (text: string, url: string): string => `${text}\nThe change is here: ${url}`;
+export const couldntOpenBrowser = (url: string): string => `Couldn't open a browser. The address is ${url}`;

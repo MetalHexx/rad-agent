@@ -51,6 +51,9 @@ export function createFakePi(opts: FakeOptions = {}) {
   const confirm = vi.fn((..._args: unknown[]) => guard(() => Promise.resolve(false)));
   const select = vi.fn((..._args: unknown[]) => guard(() => Promise.resolve(undefined as unknown)));
   const input = vi.fn((..._args: unknown[]) => guard(() => Promise.resolve(undefined as unknown)));
+  let editorText = "";
+  const setEditorText = vi.fn((text: string) => guard(() => void (editorText = text)));
+  const getEditorText = vi.fn(() => guard(() => editorText));
 
   const mode = opts.mode ?? "tui";
   const ctx = {
@@ -70,11 +73,54 @@ export function createFakePi(opts: FakeOptions = {}) {
       return guard(() => opts.cwd ?? "/work/my-project");
     },
     get ui() {
-      return guard(() => ({ setTitle, setHeader, custom, notify, confirm, select, input }));
+      return guard(() => ({ setTitle, setHeader, custom, notify, confirm, select, input, setEditorText, getEditorText }));
     },
   };
 
+  let activeTools: string[] = [];
+  const getActiveTools = vi.fn(() => guard(() => [...activeTools]));
+  const setActiveTools = vi.fn((names: string[]) => guard(() => void (activeTools = [...names])));
+  const getAllTools = vi.fn(() => guard(() => [...tools.keys()].map((name) => ({ name }))));
+  const sendMessage = vi.fn((..._args: unknown[]) => guard(() => undefined));
+  const sendUserMessage = vi.fn((..._args: unknown[]) => guard(() => undefined));
+  const appendUsage = vi.fn((..._args: unknown[]) => guard(() => undefined));
+
+  /** What a `tool_call` handler can answer: the first one that blocks wins. */
+  type ToolCallResult = { block?: boolean; reason?: string } | undefined;
+
+  async function emit(type: "tool_call", extra?: Record<string, unknown>): Promise<ToolCallResult>;
+  async function emit(type: string, extra?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  async function emit(type: string, extra: Record<string, unknown> = {}): Promise<unknown> {
+    const event: Record<string, unknown> = {
+      type,
+      ...(type === "before_agent_start"
+        ? {
+            systemPromptOptions: {
+              sections: {},
+              customPrompt: opts.systemPrompt?.customPrompt,
+              promptGuidelines: [],
+              toolSnippets: {},
+              toolGuidelines: {},
+            },
+          }
+        : {}),
+      ...extra,
+    };
+    let blocked: ToolCallResult;
+    for (const handler of handlers.get(type) ?? []) {
+      const result = (await handler(event, ctx)) as ToolCallResult;
+      if (type === "tool_call" && result?.block && !blocked) blocked = result;
+    }
+    return type === "tool_call" ? blocked : event;
+  }
+
   const pi = {
+    getActiveTools,
+    setActiveTools,
+    getAllTools,
+    sendMessage,
+    sendUserMessage,
+    appendUsage,
     on(name: string, handler: Handler) {
       handlers.set(name, [...(handlers.get(name) ?? []), handler]);
     },
@@ -105,25 +151,13 @@ export function createFakePi(opts: FakeOptions = {}) {
     setSessionName: (name: string | undefined) => {
       sessionName = name;
     },
-    /** Dispatches the event to every handler in order and returns the event object they saw. */
-    emit: async (type: string, extra: Record<string, unknown> = {}) => {
-      const event: Record<string, unknown> = {
-        type,
-        ...(type === "before_agent_start"
-          ? {
-              systemPromptOptions: {
-                sections: {},
-                customPrompt: opts.systemPrompt?.customPrompt,
-                promptGuidelines: [],
-                toolSnippets: {},
-                toolGuidelines: {},
-              },
-            }
-          : {}),
-        ...extra,
-      };
-      for (const handler of handlers.get(type) ?? []) await handler(event, ctx);
-      return event;
-    },
+    /** Dispatches the event to every handler in order and returns the event object they saw; for `tool_call`, the first blocking answer. */
+    emit,
+    getActiveTools,
+    setActiveTools,
+    getAllTools,
+    sendMessage,
+    sendUserMessage,
+    appendUsage,
   };
 }
