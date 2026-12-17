@@ -125,7 +125,8 @@ export function createPanelComponent(content: PanelContent, deps: PanelDeps): Pa
     const first = actionRows.length <= room ? 0 : Math.min(actionRows.length - room, Math.max(0, chosenRow - room + 1));
     const actions = actionRows.slice(first, first + room);
     const view = document.show(boxWidth, Math.min(Math.max(1, height - 1 - actions.length), Math.max(1, all.length)));
-    return [look.title(oneLine(kit, content.title, boxWidth)), ...view.lines, ...actions].map((line) => padTo(kit, line, boxWidth));
+    // Under five rows not all three fit: the title gives way first, then the document; the actions stay.
+    return [look.title(oneLine(kit, content.title, boxWidth)), ...view.lines, ...actions].slice(-height).map((line) => padTo(kit, line, boxWidth));
   }
 
   return {

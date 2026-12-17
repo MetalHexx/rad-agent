@@ -117,7 +117,7 @@ function open(
 
 describe("the panel's size", () => {
   const WIDTHS = [30, 40, 60, 88, 120];
-  const ROWS = [10, 14, 18, 24, 50];
+  const ROWS = [3, 4, 5, 10, 14, 18, 24, 50];
   for (const [name, document] of [["a short document", paragraphs(1)], ["a long document", paragraphs(120)]] as const) {
     for (const briefing of [{ state: "none" }, FULL] as Briefing[]) {
       it(`fits every width and height with ${name}, briefing ${briefing.state}`, () => {
