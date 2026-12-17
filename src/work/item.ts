@@ -1,12 +1,11 @@
 import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { MergeMethod } from "../github/repos.js";
 import type { TeamNow } from "../team/shared.js";
-import { isProductOwner } from "../team/team-file.js";
 import type { WorkItem } from "./board.js";
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
-import { pickPull, sameLogin, standingRequests, stateOf, itemOf, type ActionId } from "./state.js";
+import { itemOf, ownersOf, pickPull, sameLogin, standingRequests, stateOf, type ActionId } from "./state.js";
 import { SOMEONE, cleanBlock, declineReasonOf, titleWords } from "./words.js";
 
 export type { ActionId } from "./state.js";
@@ -23,6 +22,8 @@ export interface ItemDetail extends WorkItem {
   /** The item's page on GitHub. */
   url: string;
   sentBack?: { by: string; at: string; points: string; commit?: string };
+  /** The product owners whose request for changes still stands (see `standingRequests`). */
+  standing: string[];
   /** Changed since it was last sent back. */
   revised: boolean;
   /** The text at the last send-back, when it differs. */
@@ -105,7 +106,7 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
   const onMain = data.onMain.kind !== "none";
   if (data.ref === undefined && !onMain && pull === undefined) return undefined;
 
-  const owner = (login: string): boolean => team.file.kind === "ok" && isProductOwner(team.file.team, login);
+  const owner = ownersOf(team);
   const reviews = pull?.reviews.map((review) => ({ ...review, login: review.login ?? "" })) ?? [];
   const state = stateOf({ onMain, ...(pull ? { pull: { state: pull.state, requested: pull.requested, reviews } } : {}) }, owner);
 
@@ -123,8 +124,9 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
   const head = open?.headOid ?? data.ref?.oid ?? pull?.headOid;
   const blob = blobOf(source);
 
+  const standing = open === undefined ? [] : standingRequests({ requested: open.requested, reviews }, owner);
   let latest: (typeof reviews)[number] | undefined;
-  for (const review of open === undefined ? [] : standingRequests({ requested: open.requested, reviews }, owner)) if (latest === undefined || review.at >= latest.at) latest = review;
+  for (const review of standing) if (latest === undefined || review.at >= latest.at) latest = review;
   const sentBack: ItemDetail["sentBack"] =
     state === "sent-back" && latest !== undefined
       ? { by: latest.login === "" ? SOMEONE : latest.login, at: latest.at, points: cleanBlock(latest.body), ...(latest.commit !== undefined ? { commit: latest.commit } : {}) }
@@ -173,6 +175,7 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
     ...(head !== undefined ? { head } : {}),
     url,
     ...(sentBack !== undefined ? { sentBack } : {}),
+    standing: standing.map((review) => review.login),
     revised,
     ...(before !== undefined ? { before } : {}),
     trail: trailOf(pull, reason),

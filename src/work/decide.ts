@@ -238,10 +238,7 @@ export async function askToLook(read: ItemDetail, login: string, note: string | 
   if (settled(item)) return refuse(decidedAlready(item.state, item.decided, item.url));
   if (item.pull === undefined) return refuse(NO_PULL);
   if (sameLogin(who, item.author)) return refuse(askAuthor(who));
-  if (item.state === "sent-back" && item.team.file.kind === "ok") {
-    const verdict = [...item.trail].reverse().find((row) => sameLogin(row.who, who) && (row.what === "sent back" || row.what === "approved"));
-    if (verdict?.what === "sent back" && productOwners(item.team.file.team).some((member) => sameLogin(member.github, who))) return refuse(askStanding(who));
-  }
+  if (item.standing.some((login) => sameLogin(login, who))) return refuse(askStanding(who));
   const asked = await requestReviews(o.src, item.pull, [who]);
   if (asked.length === 0) return refuse(askRefused(who));
   const text = note === undefined ? "" : cleanBlock(note, 1000);

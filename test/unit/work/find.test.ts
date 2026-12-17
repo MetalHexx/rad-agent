@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deleteBranch, updatePull } from "../../../src/github/pulls.js";
-import { branchOf } from "../../../src/work/id.js";
+import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { decline } from "../../../src/work/decide.js";
 import { createFinder } from "../../../src/work/find.js";
 import { writeIntent } from "../../../src/work/intent.js";
@@ -122,6 +122,20 @@ describe("find", () => {
 
     const words = await find(h.src, { words: "refunds", state: "waiting" });
     expect(words.items.map((item) => item.id)).toEqual(["2026-12-10-open-one"]);
+  });
+
+  it("does not call an item declined once its document is on main, whichever state is asked for", async () => {
+    const h = setup({ files: accepted(1) });
+    const id = "2026-12-09-second-try";
+    await seed(h, id, { author: "erin-ng", title: "Second try" });
+    h.as("dana-reyes");
+    await decline(await read(h, id), "Not yet", h.env());
+    h.repo.write(documentPathOf(id), writeIntent({ version: 1, title: "Second try", askedBy: "erin-ng", date: "2026-12-09", domains: [], body: "# Second try\n" }));
+    const find = createFinder();
+
+    expect((await find(h.src, { state: "declined" })).items).toEqual([]);
+    expect((await find(h.src, { state: "accepted" })).items.map((item) => item.id)).toContain(id);
+    expect((await find(h.src, {})).items.find((item) => item.id === id)?.state).toBe("accepted");
   });
 
   it("reads at most five pages of 100 closed pull requests", async () => {

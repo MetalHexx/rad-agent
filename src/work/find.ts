@@ -5,7 +5,7 @@ import { fetchBoard } from "./board.js";
 import { branchOf, documentPathOf, idOfTreePath, isDay, parseId } from "./id.js";
 import { readIntent } from "./intent.js";
 import { fetchClosedPage, fetchTexts, type TextAt } from "./queries.js";
-import { itemOf, sameLogin, type WorkState } from "./state.js";
+import { itemOf, sameLogin, stateOf, type WorkState } from "./state.js";
 import { SOMEONE, titleWords } from "./words.js";
 
 export interface FindInput {
@@ -71,6 +71,10 @@ interface Read {
   matches: boolean;
 }
 
+/** The state of an item with no open pull request: nothing but where it was found decides, so no reviewer is asked about. */
+const settledState = (onMain: boolean, closed: boolean): WorkState =>
+  stateOf({ onMain, ...(closed ? { pull: { state: "CLOSED" as const, requested: [], reviews: [] } } : {}) }, () => false);
+
 const dayOfId = (id: string): string => parseId(id)!.day;
 const newestFirst = (a: Candidate, b: Candidate): number => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 
@@ -85,7 +89,8 @@ function excerptOf(text: string, terms: string[]): string | undefined {
 /**
  * A search over every work item, in memory per finder. It gathers ids from the board, the main branch's `work` tree
  * (by its tree id, so GraphQL's 1,000-entry limit never applies) and closed pull requests (five pages of 100 at
- * most), filters first on what costs nothing (the date in the id, the state from where the id was found, and for
+ * most; a declined search reads the tree too, so an item accepted after it was turned down is not listed as declined),
+ * filters first on what costs nothing (the date in the id, the state from where the id was found, and for
  * open, draft and declined ones the person: the pull request's author), then reads texts newest first, 50 to a
  * request and 300 to a question at most, to check what only the text says (who asked an accepted one, the words and
  * the domain). It shows ten to a page and says how many it looked at out of how many there are. Texts are kept
@@ -119,18 +124,23 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
     const list = new Map<string, Candidate>();
     const board = await fetchBoard(src);
     let cut = false;
+    const onMain = new Set<string>();
     for (const item of [...board.waitingForMe, ...board.active]) {
       list.set(item.id, { id: item.id, state: item.state, who: item.author, title: item.title, at: { at: branchOf(item.id), path: documentPathOf(item.id) } });
     }
-    if (input.state === undefined || input.state === "accepted") {
+    // A declined search needs the main branch too: a turned-down item whose document got there later was accepted.
+    if (input.state === undefined || input.state === "accepted" || input.state === "declined") {
       const { work } = await fetchTexts(src, [], { work: true });
       if (work !== undefined) {
         if (tree?.oid !== work) {
           const listed = await listTree(src, work);
           tree = { oid: work, files: listed.files.flatMap((file) => { const id = idOfTreePath(file.path); return id === undefined ? [] : [{ id, blob: file.sha }]; }), cut: listed.truncated };
         }
-        cut = tree.cut;
-        for (const file of tree.files) if (!list.has(file.id)) list.set(file.id, { id: file.id, state: "accepted", at: { at: "HEAD", path: documentPathOf(file.id) }, blob: file.blob });
+        cut = tree.cut && input.state !== "declined";
+        for (const file of tree.files) {
+          onMain.add(file.id);
+          if (!list.has(file.id)) list.set(file.id, { id: file.id, state: settledState(true, false), at: { at: "HEAD", path: documentPathOf(file.id) }, blob: file.blob });
+        }
       }
     }
     if (input.state === undefined || input.state === "declined") {
@@ -140,7 +150,7 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
         for (const pull of closed.pulls) {
           const id = itemOf(pull, board.team.mainBranch);
           if (id === undefined || list.has(id)) continue;
-          list.set(id, { id, state: "declined", who: pull.author ?? SOMEONE, title: titleWords(pull.title), at: { at: COMMIT.test(pull.headOid) ? pull.headOid : "HEAD", path: documentPathOf(id) } });
+          list.set(id, { id, state: settledState(onMain.has(id), true), who: pull.author ?? SOMEONE, title: titleWords(pull.title), at: { at: COMMIT.test(pull.headOid) ? pull.headOid : "HEAD", path: documentPathOf(id) } });
         }
         cursor = closed.next;
         if (cursor === undefined) break;

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { GitHubError } from "../../../src/github/client.js";
 import { putFile, readFile } from "../../../src/github/files.js";
+import { requestReviews } from "../../../src/github/pulls.js";
 import { accept, askToLook, decline, putUp, sendBack } from "../../../src/work/decide.js";
 import { documentPathOf, branchOf } from "../../../src/work/id.js";
 import { actionsFor, fetchItem } from "../../../src/work/item.js";
 import { saveWork, startWork } from "../../../src/work/save.js";
-import { DAY, SOLO, TEAM, read, setup, type Harness } from "./harness.js";
+import { DAY, SOLO, TEAM, read, seed, setup, type Harness } from "./harness.js";
 
 const ID = "2026-12-17-claim-status";
 const merges = (h: Harness) => h.world.requests.filter((r) => r.method === "PUT" && r.path.endsWith("/merge"));
@@ -372,6 +373,22 @@ describe("sending back, declining and asking", () => {
     expect(again.ok).toBe(true);
     h.as("sam-ortiz");
     expect((await askToLook(await read(h, ID), "dana-reyes", undefined, h.env())).ok).toBe(true);
+  });
+
+  it("lets an owner who was already asked to look again be asked, while another's request still stands", async () => {
+    const h = setup();
+    await seed(h, "2026-12-10-two-owners", { author: "erin-ng" });
+    h.as("dana-reyes");
+    await sendBack(await read(h, "2026-12-10-two-owners"), ["Point"], h.env());
+    h.as("sam-ortiz");
+    await sendBack(await read(h, "2026-12-10-two-owners"), ["Other point"], h.env());
+    h.as("erin-ng");
+    await requestReviews(h.src, h.repo.pulls[0]!.number, ["sam-ortiz"]);
+
+    const item = await read(h, "2026-12-10-two-owners");
+    expect(item.state).toBe("sent-back");
+    expect((await askToLook(item, "sam-ortiz", undefined, h.env())).ok).toBe(true);
+    expect((await askToLook(item, "dana-reyes", undefined, h.env())).ok).toBe(false);
   });
 
   it("an error from GitHub is the caller's to turn into words", async () => {

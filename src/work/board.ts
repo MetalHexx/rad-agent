@@ -1,10 +1,9 @@
 import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { TeamNow } from "../team/shared.js";
-import { isProductOwner } from "../team/team-file.js";
 import { documentPathOf, isWorkId, parseId } from "./id.js";
 import { readIntent } from "./intent.js";
 import { fetchOpenPulls, fetchTexts, fetchWorkRefs, type PullData } from "./queries.js";
-import { itemOf, sameLogin, stateOf, type WorkState } from "./state.js";
+import { itemOf, ownersOf, sameLogin, stateOf, type WorkState } from "./state.js";
 import { SOMEONE, titleWords } from "./words.js";
 
 /** One row of a list. */
@@ -51,7 +50,7 @@ function openItems(pulls: PullData[], team: TeamNow): Array<{ id: string; pull: 
 export async function fetchBoard(src: GitHubSource, o: { drafts?: boolean } = {}): Promise<Board> {
   const open = await fetchOpenPulls(src);
   const { team } = open;
-  const owner = (login: string): boolean => team.file.kind === "ok" && isProductOwner(team.file.team, login);
+  const owner = ownersOf(team);
   const items: WorkItem[] = openItems(open.pulls, team).map(({ id, pull }) => ({
     id,
     title: titleWords(pull.title),
@@ -78,7 +77,7 @@ export async function fetchBoard(src: GitHubSource, o: { drafts?: boolean } = {}
       const intent = read?.kind === "text" ? readIntent(read.text) : undefined;
       if (intent?.askedBy === undefined || !sameLogin(intent.askedBy, team.login)) return;
       const day = `${parseId(ref.name)!.day}T00:00:00Z`;
-      items.push({ id: ref.name, title: titleWords(intent.title), author: intent.askedBy, state: "draft", created: day, updated: ref.date ?? day, comments: 0 });
+      items.push({ id: ref.name, title: titleWords(intent.title), author: intent.askedBy, state: stateOf({ onMain: false }, owner), created: day, updated: ref.date ?? day, comments: 0 });
     });
   }
 

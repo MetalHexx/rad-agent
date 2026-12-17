@@ -1,3 +1,5 @@
+import type { TeamNow } from "../team/shared.js";
+import { isProductOwner as listedAsOwner } from "../team/team-file.js";
 import { idOfBranch } from "./id.js";
 
 export type WorkState = "draft" | "waiting" | "sent-back" | "accepted" | "declined";
@@ -12,6 +14,12 @@ export interface Trail {
 }
 
 export const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** Who counts as a product owner, by the team file as it reads now; with no readable file, nobody does. */
+export const ownersOf =
+  (team: TeamNow) =>
+  (login: string): boolean =>
+    team.file.kind === "ok" && listedAsOwner(team.file.team, login);
 
 /**
  * The reviews that stand as a request for changes: each product owner's latest review that is not a plain comment,
