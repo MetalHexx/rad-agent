@@ -8,6 +8,9 @@ import type { PullFacts } from "./state.js";
 
 export const TEXTS_PER_REQUEST = 50;
 
+/** How many of a pull request's newest reviews are read, the same for a list and for one item so the state agrees. */
+const REVIEWS = 100;
+
 const REVIEW_REQUESTS = "reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }";
 const OWNER_AND_NAME = "$owner: String!, $name: String!";
 const COMMIT = "target { oid ... on Commit { committedDate } }";
@@ -24,7 +27,7 @@ export const BOARD_PULLS = withTeam(
       number title createdAt updatedAt state isCrossRepository headRefName headRefOid baseRefName
       author { login } comments { totalCount }
       ${REVIEW_REQUESTS}
-      reviews(last: 30) { nodes { author { login } state submittedAt } }
+      reviews(last: ${REVIEWS}) { nodes { author { login } state submittedAt } }
     }
   }`,
 );
@@ -51,7 +54,7 @@ export const ITEM = withTeam(
       author { login } mergedBy { login }
       files(first: 20) { nodes { path changeType } }
       ${REVIEW_REQUESTS}
-      reviews(last: 50) { nodes { author { login } state submittedAt body commit { oid } } }
+      reviews(last: ${REVIEWS}) { nodes { author { login } state submittedAt body commit { oid } } }
       comments(last: 50) { totalCount nodes { author { login } createdAt body } }
       closing: timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { createdAt actor { login } } } }
     }
