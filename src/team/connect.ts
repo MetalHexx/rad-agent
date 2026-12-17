@@ -163,19 +163,25 @@ async function setUp(ui: Dialogs, o: ConnectEnv, now: TeamNow, named: string, cr
 
   const done = await gh<Committed>(o, now.repo, "set up the team", async (src) => {
     const readme = { path: "README.md", text: words.ROOT_README(o.productName) };
-    const rest = [
-      { path: "team/team.yml", text: team },
+    const teamFile = { path: "team/team.yml", text: team };
+    const starters = [
       { path: "team/instructions/README.md", text: words.INSTRUCTIONS_README },
       { path: "work/README.md", text: words.WORK_README },
     ];
     let mainBranch = now.mainBranch;
-    let files = rest;
+    let files = [teamFile, ...starters];
     if (now.empty) {
       const seeded = await putFile(src, { ...readme, message: words.SEED_COMMIT });
       if (!seeded.ok) return { ok: false, why: "seed" };
       mainBranch = (await fetchTeam(src)).mainBranch;
-    } else if (created || (await readFile(src, readme.path, mainBranch)) === undefined) {
-      files = [readme, ...rest];
+    } else if (created) {
+      files = [readme, teamFile, ...starters];
+    } else {
+      const absent: typeof starters = [];
+      for (const starter of [readme, ...starters]) {
+        if ((await readFile(src, starter.path, mainBranch)) === undefined) absent.push(starter);
+      }
+      files = [teamFile, ...absent];
     }
     for (let attempt = 1; ; attempt += 1) {
       const committed = await commitFiles(src, { branch: mainBranch, files, message: words.SETUP_COMMIT });

@@ -55,6 +55,8 @@ export interface WorldRepo {
   allow: { squash: boolean; merge: boolean; rebase: boolean };
   /** Paths whose blob GraphQL reports as truncated, with no text. */
   truncated: Set<string>;
+  /** Whether the tree listing says GitHub cut it short. */
+  truncatedTrees: boolean;
   readonly pulls: WorldPull[];
   readonly defaultBranch: string | undefined;
   branches(): string[];
@@ -111,6 +113,7 @@ class RepoState implements WorldRepo {
   filesNotReady = 0;
   allow = { squash: true, merge: true, rebase: true };
   truncated = new Set<string>();
+  truncatedTrees = false;
   pulls: WorldPull[] = [];
   defaultBranch: string | undefined;
   readonly blobs = new Map<string, string>();
@@ -494,7 +497,7 @@ export function createGitHubWorld(): GitHubWorld {
     if (method === "GET" && treeOf) {
       const tree = repo.trees.get(treeOf[1]!);
       if (!tree) return notFound();
-      return ok({ sha: treeOf[1], truncated: false, tree: [...tree].map(([path, blob]) => ({ path, mode: "100644", type: "blob", sha: blob })) });
+      return ok({ sha: treeOf[1], truncated: repo.truncatedTrees, tree: [...tree].map(([path, blob]) => ({ path, mode: "100644", type: "blob", sha: blob })) });
     }
     const commitOf = /^\/commits\/([0-9a-f]{40})$/.exec(rest);
     if (method === "GET" && commitOf) {

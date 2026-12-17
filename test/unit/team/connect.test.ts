@@ -178,6 +178,18 @@ describe("setting up a repo that has no team file", () => {
     expect(Object.keys(repo.files()).sort()).toEqual([...SETUP_FILES, "src/x.txt"].sort());
   });
 
+  it("leaves a README the repo already has untouched, in every starter folder", async () => {
+    const repo = world.addRepo("Acme/team", {
+      files: { "README.md": "OURS", "work/README.md": "OUR WORK NOTES", "team/instructions/README.md": "OUR INSTRUCTION NOTES" },
+      access: WRITER,
+    });
+    expect(await run(person(world, { select: [words.OPTION_HAVE], input: ["Acme/team", ""], confirm: [true] }).ui)).toEqual({ kind: "connected", repo: "Acme/team" });
+    expect(repo.file("README.md")).toBe("OURS");
+    expect(repo.file("work/README.md")).toBe("OUR WORK NOTES");
+    expect(repo.file("team/instructions/README.md")).toBe("OUR INSTRUCTION NOTES");
+    expect(repo.file("team/team.yml")).toBeDefined();
+  });
+
   it("lists a named product owner who can write, and the person setting up beside them", async () => {
     world.addUser("dana-reyes");
     const repo = world.addRepo("Acme/team", { files: { "README.md": "x" }, access: WRITER });

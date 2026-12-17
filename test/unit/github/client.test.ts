@@ -3,14 +3,13 @@ import { GITHUB_API, GitHubError, authed, fetchErrorWords, request, type GitHubS
 import { commitFiles, createBranch, listTree, putFile, readFile } from "../../../src/github/files.js";
 import { graphql } from "../../../src/github/graphql.js";
 import { commentOnPull, deleteBranch, fetchPull, fetchPullFiles, mergePull, openPull, requestReviews, submitReview, updatePull } from "../../../src/github/pulls.js";
-import { createRepo, fetchLogin, fetchOrgs, fetchReach, fetchRepo, fetchRepoAccess, fetchTeamMembership, fetchUser } from "../../../src/github/repos.js";
+import { createRepo, fetchLogin, fetchOrgs, fetchReach, fetchRepoAccess, fetchTeamMembership, fetchUser } from "../../../src/github/repos.js";
 import { SHA, json, kindOf, real, recorder, text } from "../../support/github-fetch.js";
 
 const calls: [string, (src: GitHubSource) => Promise<unknown>][] = [
   ["fetchRepoAccess", (src) => fetchRepoAccess(src)],
   ["fetchLogin", (src) => fetchLogin(src)],
   ["fetchTeamMembership", (src) => fetchTeamMembership(src, "acme/core", "ann")],
-  ["fetchRepo", (src) => fetchRepo(src)],
   ["fetchUser", (src) => fetchUser(src, "ann")],
   ["fetchReach", (src) => fetchReach(src, "ann")],
   ["fetchOrgs", (src) => fetchOrgs(src)],

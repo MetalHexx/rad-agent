@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GITHUB_API } from "../../../src/github/client.js";
-import { createRepo, fetchLogin, fetchOrgs, fetchReach, fetchRepo, fetchRepoAccess, fetchTeamMembership, fetchUser } from "../../../src/github/repos.js";
+import { createRepo, fetchLogin, fetchOrgs, fetchReach, fetchRepoAccess, fetchTeamMembership, fetchUser } from "../../../src/github/repos.js";
 import { HOSTILE } from "../../support/registry-fixtures.js";
 import { bodyOf, json, kindOf, real, recorder, text } from "../../support/github-fetch.js";
 
@@ -50,36 +50,6 @@ describe("fetchTeamMembership", () => {
   it("maps a refusal to access and a malformed body to bad-response", async () => {
     expect(await kindOf(fetchTeamMembership(real(recorder(() => text("", 403)).fetch), "acme/core", "ann"))).toBe("access");
     expect(await kindOf(fetchTeamMembership(real(recorder(() => json({ state: 1 })).fetch), "acme/core", "ann"))).toBe("bad-response");
-  });
-});
-
-describe("fetchRepo", () => {
-  const repo = {
-    full_name: "Acme/Widgets",
-    private: true,
-    default_branch: "trunk",
-    permissions: { push: true },
-    allow_merge_commit: true,
-    allow_squash_merge: false,
-    allow_rebase_merge: true,
-  };
-
-  it("reads the name as GitHub writes it, privacy, default branch, push and merge methods", async () => {
-    const { fetch, calls } = recorder(() => json(repo));
-    expect(await fetchRepo(real(fetch))).toEqual({ name: "Acme/Widgets", push: true, isPrivate: true, defaultBranch: "trunk", mergeMethods: ["merge", "rebase"] });
-    expect(calls[0]!.url).toBe(`${GITHUB_API}/repos/Acme/registry`);
-  });
-
-  it.each([
-    ["no name", { ...repo, full_name: undefined }],
-    ["no privacy flag", { ...repo, private: "yes" }],
-    ["no default branch", { ...repo, default_branch: "" }],
-  ])("rejects a body with %s", async (_name, bad) => {
-    expect(await kindOf(fetchRepo(real(recorder(() => json(bad)).fetch)))).toBe("bad-response");
-  });
-
-  it("maps a missing repo to not-found", async () => {
-    expect(await kindOf(fetchRepo(real(recorder(() => text("", 404)).fetch)))).toBe("not-found");
   });
 });
 

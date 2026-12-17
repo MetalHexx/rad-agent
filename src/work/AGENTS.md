@@ -13,6 +13,7 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 ## Rules
 
 - Import nothing from pi, not even types (`host-boundary.test.ts` checks the folder). Words are ASCII and live in `words.ts`; screen words are intent, work item, accept, send back, put up, and branch, merge and pull request appear only beside a GitHub link.
+- `intent.ts` writes its facts with the registry's `yamlScalar` (`../registry/fragment.js`); a change to that escaping changes what lands in the shared repo, so change it with care.
 - GitHub is the only store: nothing is cached except the finder's texts by blob id and its file list by tree id. A function reads the item again before it writes, and writes pinned to what it read (blob for a save, head for a review or merge).
 - An id from GitHub is used only when `parseId` accepts it; a pull request counts only when `itemOf` says it is a work item's (same repo, a `work/<id>` branch, into the main branch).
 - A GitHub failure throws `GitHubError` (the caller wraps it in `withGitHub`); a refusal that is part of the answer comes back as words. Steps that must not undo what came before (`bestEffort`: deleting a branch, repointing a link, a title) swallow only `GitHubError`.

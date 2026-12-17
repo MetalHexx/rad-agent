@@ -106,7 +106,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     name: WORK_ITEM,
     label: "Work item",
     description:
-      "Write up, read, show and find the team's work items, send one back with points, ask a teammate to take a look, and read or change the instructions you follow for them. Anything written or sent waits for the person's yes. Accepting, declining and putting up are the person's, in /work.",
+      "Write up, read, show and find the team's work items, send one back with points, ask a teammate to take a look, and read or change the instructions you follow for them. Get the person's agreement in the chat before saving an intent; sending back, asking and changing instructions ask them on screen. Accepting, declining and putting up are the person's, in /work.",
     parameters: WORK_ITEM_PARAMETERS,
     defaultActive: false,
     executionMode: "sequential",

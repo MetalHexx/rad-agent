@@ -5,7 +5,7 @@ Everything that talks to GitHub or runs a process for it, free of pi: the REST a
 ## Owns
 
 - `client.ts`: `GitHubSource`, `FetchLike`, `GitHubError` (`GitHubErrorKind`) and `fetchErrorWords`, the one set of fixed failure words; `request`, `get`, `authed`, the 10 MB bounded reader, the JSON helpers and `messageOf`; `repoApi`, `encodeSegments`.
-- `repos.ts`: the repo and the people: `fetchRepoAccess`, `fetchRepo`, `fetchLogin`, `fetchUser`, `fetchReach`, `fetchOrgs`, `fetchTeamMembership`, `createRepo`.
+- `repos.ts`: the repo and the people: `fetchRepoAccess`, `fetchLogin`, `fetchUser`, `fetchReach`, `fetchOrgs`, `fetchTeamMembership`, `createRepo`.
 - `files.ts`: `readFile`, `putFile`, `createBranch`, `commitFiles`, `listTree`.
 - `pulls.ts`: `openPull`, `fetchPull`, `fetchPullFiles`, `updatePull`, `requestReviews`, `submitReview`, `commentOnPull`, `mergePull`, `deleteBranch`.
 - `graphql.ts`: `graphql`, one operation, answered with its `data`.

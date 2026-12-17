@@ -48,37 +48,6 @@ export async function fetchTeamMembership(src: GitHubSource, team: string, login
   }
 }
 
-export interface RepoFacts {
-  /** `owner/name`, as GitHub writes it. */
-  name: string;
-  push: boolean;
-  isPrivate: boolean;
-  defaultBranch: string;
-  mergeMethods: MergeMethod[];
-}
-
-/** What the signed-in person can see of the repo `src.repo`. */
-export async function fetchRepo(src: GitHubSource): Promise<RepoFacts> {
-  const body = await getJson(src, repoApi(src), "the repo");
-  if (
-    !isRecord(body) ||
-    typeof body.full_name !== "string" ||
-    body.full_name === "" ||
-    typeof body.private !== "boolean" ||
-    typeof body.default_branch !== "string" ||
-    body.default_branch === ""
-  ) {
-    throw badResponse("the repo");
-  }
-  return {
-    name: body.full_name,
-    push: isRecord(body.permissions) && body.permissions.push === true,
-    isPrivate: body.private,
-    defaultBranch: body.default_branch,
-    mergeMethods: mergeMethodsOf(body),
-  };
-}
-
 /** The login as GitHub writes it, or undefined when there is no such account. */
 export async function fetchUser(src: GitHubSource, login: string): Promise<string | undefined> {
   try {

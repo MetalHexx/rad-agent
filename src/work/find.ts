@@ -41,6 +41,8 @@ export interface Found {
   looked: number;
   /** ...out of how many there are (open ones beyond the board's limit included; closed ones beyond five pages are not known). */
   of: number;
+  /** GitHub cut the list of accepted items short, so older ones may be missing from all of the above. */
+  cut: boolean;
 }
 
 const PER_PAGE = 10;
@@ -91,7 +93,7 @@ function excerptOf(text: string, terms: string[]): string | undefined {
  */
 export function createFinder(): (src: GitHubSource, input: FindInput) => Promise<Found> {
   const texts = new Map<string, string>();
-  let tree: { oid: string; files: Array<{ id: string; blob: string }> } | undefined;
+  let tree: { oid: string; files: Array<{ id: string; blob: string }>; cut: boolean } | undefined;
 
   const keep = (oid: string, text: string): void => {
     texts.delete(oid);
@@ -113,9 +115,10 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
     return out;
   }
 
-  async function gather(src: GitHubSource, input: FindInput): Promise<{ list: Map<string, Candidate>; unseen: number }> {
+  async function gather(src: GitHubSource, input: FindInput): Promise<{ list: Map<string, Candidate>; unseen: number; cut: boolean }> {
     const list = new Map<string, Candidate>();
     const board = await fetchBoard(src);
+    let cut = false;
     for (const item of [...board.waitingForMe, ...board.active]) {
       list.set(item.id, { id: item.id, state: item.state, who: item.author, title: item.title, at: { at: branchOf(item.id), path: documentPathOf(item.id) } });
     }
@@ -124,8 +127,9 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
       if (work !== undefined) {
         if (tree?.oid !== work) {
           const listed = await listTree(src, work);
-          tree = { oid: work, files: listed.files.flatMap((file) => { const id = idOfTreePath(file.path); return id === undefined ? [] : [{ id, blob: file.sha }]; }) };
+          tree = { oid: work, files: listed.files.flatMap((file) => { const id = idOfTreePath(file.path); return id === undefined ? [] : [{ id, blob: file.sha }]; }), cut: listed.truncated };
         }
+        cut = tree.cut;
         for (const file of tree.files) if (!list.has(file.id)) list.set(file.id, { id: file.id, state: "accepted", at: { at: "HEAD", path: documentPathOf(file.id) }, blob: file.blob });
       }
     }
@@ -142,11 +146,11 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
         if (cursor === undefined) break;
       }
     }
-    return { list, unseen: board.more };
+    return { list, unseen: board.more, cut };
   }
 
   return async (src, input) => {
-    const { list, unseen } = await gather(src, input);
+    const { list, unseen, cut } = await gather(src, input);
     const day = (value: string | undefined): string | undefined => (value !== undefined && isDay(value.trim()) ? value.trim() : undefined);
     const [from, to] = [day(input.from), day(input.to)];
     const person = input.person?.trim().replace(/^@/, "") || undefined;
@@ -203,6 +207,7 @@ export function createFinder(): (src: GitHubSource, input: FindInput) => Promise
       total: matching.length,
       looked,
       of: cheap.length + unseen,
+      cut,
     };
   };
 }

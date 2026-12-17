@@ -44,6 +44,13 @@ describe("find", () => {
     expect(h.world.unexpected).toEqual([]);
   });
 
+  it("says so when GitHub cut the list of accepted items short", async () => {
+    const h = setup({ files: accepted(5) });
+    expect((await createFinder()(h.src, {})).cut).toBe(false);
+    h.repo.truncatedTrees = true;
+    expect((await createFinder()(h.src, {})).cut).toBe(true);
+  });
+
   it("remembers texts by blob id and the tree by its id, so asking again reads nothing new", async () => {
     const h = setup({ files: accepted(400) });
     const find = createFinder();
