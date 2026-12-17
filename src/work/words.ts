@@ -321,3 +321,57 @@ export const askRefused = (login: string): string => `GitHub wouldn't ask ${clea
 export const askedWords = (login: string, url: string): string => `Asked ${clean(login)} to look at it. ${url}`;
 
 export const NO_PULL = "That intent has no one to answer to yet. Put it up first.";
+
+// ---- /work and the panel ---------------------------------------------------------------------------------------------
+
+export const WORK = "work";
+export const WORK_DESCRIPTION = "See what is waiting for you, read an intent and decide on it";
+export const PANEL_KIND = "Intent";
+export const OPTION_START = "Start something new";
+export const OPTION_CLOSE = "Close";
+export const IDEA_TITLE = "What do you want to start? Say it in a line or two.";
+export const NOT_CONNECTED = "No team repo is connected, so there is no work to show. Run /team to connect one.";
+export const NOTHING_LISTED = "Nothing is waiting for you and nothing else is open.";
+export const COULDNT_SHOW = "That intent couldn't be shown here. Nothing was done.";
+export const CLOSED = "Closed. Nothing was done.";
+
+export const LABELS: Record<ActionId, string> = {
+  accept: "Accept",
+  "put-up": "Put up",
+  "send-back": "Send back",
+  ask: "Ask",
+  decline: "Decline",
+  revise: "Revise",
+  github: "GitHub",
+  close: "Close",
+};
+
+/** The list's heading: how many wait for the person, how many are otherwise open, and what the 20-line limit left out. */
+export function listTitle(o: { waiting: number; active: number; hidden: number; agent: boolean }): string {
+  const parts = [o.waiting === 0 ? "Nothing waits for you" : `${plural(o.waiting, "item waits", "items wait")} for you`];
+  if (o.active > 0) parts.push(`${o.active} more ${o.active === 1 ? "is" : "are"} open`);
+  const lead = `${parts.join(", ")}.`;
+  if (o.hidden === 0) return lead;
+  return `${lead} ${o.hidden} more ${o.hidden === 1 ? "isn't" : "aren't"} listed${o.agent ? "; ask the agent to find the rest" : ""}.`;
+}
+
+export const ACCEPT_TITLE = "Accept this intent?";
+export const acceptMessage = (title: string): string => `Accept "${titleWords(title)}"? It becomes part of the team's work.`;
+export const DECLINE_REASON_TITLE = "Why are you declining it? The reason is left on GitHub.";
+export const DECLINE_TITLE = "Decline this intent?";
+export const declineMessage = (title: string, reason: string): string => `Decline "${titleWords(title)}" because: ${cleanBlock(reason, 500)}`;
+export const blockedMessage = (title: string): string => `Waiting for you to decide on ${titleWords(title)}`;
+
+/** The title of the plain-dialog version of the panel: the facts, the document cut short, and the link. */
+export function dialogTitle(o: { title: string; facts: string; document: string; url: string }): string {
+  const characters = [...o.document];
+  const document = characters.length <= 4000 ? o.document : `${characters.slice(0, 4000).join("")}\n...`;
+  return `${titleWords(o.title)}\n${o.facts}\n\n${document}\n\n${o.url}`;
+}
+
+/** What a session with no screen gets back: the document and the link, nothing decided. */
+export const unseenText = (o: { title: string; facts: string; document: string; url: string }): string =>
+  `${titleWords(o.title)}\n${o.facts}\n\n${o.document}\n\nOpen it on GitHub: ${o.url}`;
+
+export const handedOverWords = (what: "ask" | "send-back" | "revise"): string =>
+  what === "ask" ? "Handed to the agent to ask someone to look at it." : what === "send-back" ? "Handed to the agent to send back with your points." : "Handed to the agent to revise it with you.";

@@ -5,6 +5,7 @@ import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { createBrandingExtension } from "../extensions/branding/index.js";
 import { createRepoRegistryExtension } from "../extensions/repo-registry/index.js";
 import { createTeamExtension } from "../extensions/team/index.js";
+import { createWorkExtension } from "../extensions/work/index.js";
 import { createWelcomeExtension } from "../extensions/welcome/index.js";
 import { findInstallRoot, findRunningBuild, installLayout } from "../layout.js";
 import { PRODUCT, githubApiBaseUrl, releasesBaseUrl, resolveStateDir } from "../product.js";
@@ -12,6 +13,7 @@ import { REPO_REGISTRY } from "../registry/settings.js";
 import { TEAM } from "../team/settings.js";
 import { createUpdateNoticeExtension, isOn } from "../update/notice.js";
 import { VERSION } from "../version.js";
+import { WORK } from "../work/words.js";
 import { routeArgs } from "./args.js";
 import { applyEnvironmentPlan, planPiEnvironment } from "./environment.js";
 import { findGitBash, readShellPathSetting } from "./git-bash.js";
@@ -92,6 +94,17 @@ export async function run(argv: string[]): Promise<void> {
         stateDir,
         env: process.env,
         githubApi: githubApiBaseUrl(process.env),
+      }),
+    },
+    {
+      name: WORK,
+      builtin: true,
+      factory: createWorkExtension({
+        product: PRODUCT,
+        stateDir,
+        env: process.env,
+        githubApi: githubApiBaseUrl(process.env),
+        textKit: (o) => pi.textKit(o),
       }),
     },
     {

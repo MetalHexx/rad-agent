@@ -7,7 +7,7 @@ Each built-in extension keeps its own settings and data in its own folder, `~/.r
 - Only your own file counts. A project folder never supplies settings, and neither does pi's `settings.json`.
 - A value that does not fit falls back to its default, and you see one error notice at startup that names the key. A file that is not valid JSON is left as it is and every key takes its default.
 
-Today `repo-registry` and `team` have settings.
+Today `repo-registry` and `team` have settings; `work` has none of its own yet.
 
 ## repo-registry
 
@@ -84,3 +84,21 @@ While a repo is connected, Rad Agent stops the agent's shell commands (`bash` an
 ### Turn it off
 
 Add `-builtin:team` to the `extensions` list in pi's settings. `/team` and the guard are then gone and nothing else changes.
+
+## work
+
+The team's work from the side of the person who decides. It uses the repo that `team` connects, so there is nothing to set up, and it has no settings of its own yet. Its folder, `<state>/builtin/work/`, is empty for now.
+
+### /work
+
+`/work` connects a team repo first when none is connected (the same questions as `/team`). Then it reads GitHub and shows one list: what is waiting for you to decide, what else is open, and a line to close it. Each line has the title, its state, who asked and how long ago. The list shows 20 lines at most and says how many more there are. When GitHub can't be reached, `/work` says so and shows no list.
+
+Choosing an intent opens a panel with its text, who asked and its state. A product owner can accept or decline it; the person whose draft it is can put it up. Accepting asks one question, naming the intent. Declining asks why, then one question. Putting up asks none. Answering no returns to the panel. If the intent changed on GitHub while you were reading it, nothing is done and you see the new version; a reason you had typed goes back into the input box when it is empty. Someone who is not a product owner is never offered accept, send back or decline. "GitHub" opens the page in your browser and leaves the panel open. Where the terminal can't draw the panel (RPC), the same choices come as a list, with the text cut at 4,000 characters and the link.
+
+### The startup notice
+
+At startup, in interactive and RPC sessions, with a team connected, `work` asks GitHub once, in the background, whether intents wait for you or one of yours was sent back, and says so in one line. When nothing waits, or GitHub can't be reached, it says nothing. `PI_OFFLINE=1` and `--offline` stop the request. It also remembers who you are and whether you are a product owner, in `team`'s `seen.json`. The line never reaches the agent.
+
+### Turn it off
+
+Add `-builtin:work` to the `extensions` list in pi's settings. `/work` and the startup notice are then gone and nothing else changes. The command guard stays, because `team` registers it too.

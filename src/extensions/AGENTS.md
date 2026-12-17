@@ -1,6 +1,6 @@
 # src/extensions
 
-The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command) and `team` (`/team` and the command guard). Each is a thin shell over pi's public extension API.
+The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command), `team` (`/team` and the command guard) and `work` (`/work` and the startup notice). Each is a thin shell over pi's public extension API.
 
 ## Owns
 
@@ -8,7 +8,8 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - `welcome/index.ts`: `createWelcomeExtension` and `noUsableProvider`, which reads pi's startup snapshot: `ctx.model` (when nothing is chosen pi reports a placeholder with provider, id and api all `"unknown"`, never `undefined`) and `ctx.modelRegistry.getAvailable()`.
 - `repo-registry/index.ts`: `createRepoRegistryExtension`: settings and tools at load, the copy, standing and fixed prompt section at each `session_start`, and the background refresh with its notices. `session.ts` is the `RegistrySession` the tools read at call time; `tools.ts` the query, bind and write tools; `write.ts` the write flow (`runWriteFlow`); `shared.ts` the `SharedPort` for shared changes; `bind.ts` the confirm-first bind and clone flow shared with `command.ts` (`/repo-registry`). The logic is in `src/registry`.
 - `team/index.ts`: `createTeamExtension` registers `/team` (`command.ts`, a thin screen over `src/team`) and the guard, `registerTeamGuard`, a `tool_call` handler that blocks a tool's string `command` when `blocksCommand` says so. It adds no tool and no prompt text. It is a function of its own so another built-in can register it too and switching one off keeps the guard.
-- The host lists each factory in `src/host/run.ts` as a built-in (`builtin:branding`, `builtin:welcome`, `builtin:repo-registry`, `builtin:team`); `-builtin:welcome` switches one off. A name must not collide with pi's own built-ins.
+- `work/index.ts`: `createWorkExtension` registers `/work` (`command.ts`: connect if needed, then the list), the startup check and the guard (`registerTeamGuard`, so it protects the repo even with `team` switched off). `session.ts` is the `WorkSession` the command and the agent's tool share; `open.ts` is `openItem`, the one way an item gets on screen and the person's choice acted on; `screen.ts` is the panel overlay (tui) or the select version (rpc). The logic is in `src/work`.
+- The host lists each factory in `src/host/run.ts` as a built-in (`builtin:branding`, `builtin:welcome`, `builtin:repo-registry`, `builtin:team`, `builtin:work`); `-builtin:welcome` switches one off. A name must not collide with pi's own built-ins.
 
 ## Rules
 
@@ -50,6 +51,14 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - `/team` re-reads the team file from GitHub each time it opens and again right before a change; a different blob than the one shown stops the change and shows a fresh view. A GitHub failure is shown as fixed words and never as current data. Setting up a repo that has no team file reuses `connectTeam`, with its first two questions answered for the person.
 - `seen.json` is rewritten at every successful look; it only holds text that may be out of date (the guard's main branch name).
 
+### work
+
+- The connected repo is `team`'s `settings.json`, read at each use. `PI_OFFLINE` is read inside `session_start`; the one background `fetchBoard({ drafts: false })` is never awaited, runs only for a `startup` in tui or rpc with a team connected, writes `seen.json`, and shows one notice only if nothing replaced the session; a failure shows nothing.
+- `session.read` is about what the agent was handed, never the screen: `openItem` does not set it. Without `session.agent`, Ask, Send back, Revise and Start something new are not offered and the panel has no briefing.
+- The briefing is asked for only in tui mode, only when accept or send back is offered, never for the person's own intent, and is aborted when the panel closes.
+- Accept takes one confirm naming the item; decline a reason, then one confirm; put up none. A no returns to the panel. A `changed` outcome shows the new version; a reason typed before a failure goes back to the input box if it is empty.
+- The text kit is built before the overlay opens (`PLAIN_KIT` when missing); the panel guards `tui.terminal.rows` because a render can come after the session was replaced.
+
 ## Pitfalls
 
 - `repo-registry` reads `PI_OFFLINE` inside `session_start`, never at factory time: pi's `main()` sets it after the host built the factories. The refresh is never awaited, never notifies after `session_shutdown`, and its section text is fixed for the session (the prompt cache).
@@ -62,6 +71,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 - `test/unit/extensions/` with `fake-pi.ts`: a fake pi and fake themes. It has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`.
 - `team.test.ts` runs `/team` and the guard on the fake pi against the in-memory GitHub; `team.integration.test.ts` runs them in real pi over RPC against that GitHub behind a local server (`test/support/github-world-server.ts`).
+- `work.test.ts` runs `/work`, the panel (driven through a fake `ui.custom`) and the startup check on the fake pi against the in-memory GitHub; `work.integration.test.ts` runs them in real pi over RPC, and the panel in a pty (Linux and macOS only).
 - `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty.
 - The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only).
 - `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry.
