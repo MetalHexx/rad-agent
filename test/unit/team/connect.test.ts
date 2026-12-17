@@ -202,19 +202,29 @@ describe("setting up a repo that has no team file", () => {
   });
 
   it.each([
-    ["has only read access", "reader-ray"],
-    ["is not on GitHub", "no-such-person"],
-    ["is not a name at all", "<b>evil</b>‮"],
-  ])("takes the role themselves when the named product owner %s, and says so", async (_why, named) => {
+    ["has only read access", "reader-ray", "reader-ray can't write"],
+    ["is not on GitHub", "no-such-person", "isn't a GitHub account"],
+    ["is not a name at all", "<b>evil</b>\u202e", "isn't a GitHub account"],
+  ])("asks again, before anything is confirmed, when the named product owner %s", async (_why, named, said) => {
     world.addUser("reader-ray");
     const repo = world.addRepo("Acme/team", { files: { "README.md": "x" }, access: WRITER });
-    const { ui, seen } = person(world, { select: [words.OPTION_HAVE], input: ["Acme/team", named], confirm: [true] });
+    const { ui, seen } = person(world, { select: [words.OPTION_HAVE], input: ["Acme/team", named, ""], confirm: [true] });
     expect(await run(ui)).toEqual({ kind: "connected", repo: "Acme/team" });
+    expect(seen.inputs.filter((title) => title === words.PRODUCT_OWNER_TITLE)).toHaveLength(2);
+    const warning = seen.notes.find((note) => note.type === "warning")!.message;
+    expect(warning).toContain(said);
+    expect(warning).toContain("leave the name blank");
+    expect(warning).not.toMatch(/[<>\u202e]/);
+    expect(seen.confirms).toHaveLength(1);
+    expect(seen.confirms[0]!.message).toContain("The product owner will be casey,");
     expect(teamOf(repo.file("team/team.yml")).members).toEqual([{ name: "casey", github: "casey", roles: [PRODUCT_OWNER] }]);
-    const closing = seen.notes.at(-1)!.message;
-    expect(closing).toContain("/team");
-    expect(closing).toContain("you are the product owner");
-    expect(closing).not.toMatch(/[<>"‮]/);
+  });
+
+  it("sets nothing up when three names in a row will not do", async () => {
+    const repo = world.addRepo("Acme/team", { files: { "README.md": "x" }, access: WRITER });
+    const { ui, seen, writes } = person(world, { select: [words.OPTION_HAVE], input: ["Acme/team", "nobody-1", "nobody-2", "nobody-3"], confirm: [true] });
+    expect(await run(ui)).toEqual({ kind: "failed", text: words.NO_PRODUCT_OWNER });
+    expect([seen.confirms.length, writes(), repo.commitCount(), savedRepo()]).toEqual([0, 0, 1, undefined]);
   });
 
   it("leaves everything alone when the person says no", async () => {
@@ -280,7 +290,21 @@ describe("creating a repo for the team", () => {
     const { ui, seen } = person(world, { select: [words.OPTION_CREATE, "casey"], input: ["team-x", "dana-reyes"], confirm: [true] });
     expect(await run(ui)).toEqual({ kind: "connected", repo: "casey/team-x" });
     expect(teamOf(world.repo("casey/team-x").file("team/team.yml")).members).toEqual([{ name: "casey", github: "casey", roles: [PRODUCT_OWNER] }]);
+    expect(seen.confirms[0]!.message).toContain("If dana-reyes can't write to the new repo yet, you will be the product owner");
     expect(seen.notes.at(-1)!.message).toContain("dana-reyes can't write");
+  });
+
+  it("adds no such warning when the person is the product owner", async () => {
+    const { ui, seen } = person(world, { select: [words.OPTION_CREATE, "casey"], input: ["team-x", "@Casey"], confirm: [true] });
+    expect(await run(ui)).toEqual({ kind: "connected", repo: "casey/team-x" });
+    expect(seen.confirms[0]!.message).not.toContain("can't write");
+  });
+
+  it("asks again for a product owner who is not on GitHub, before creating anything", async () => {
+    const { ui, seen, writes } = person(world, { select: [words.OPTION_CREATE, "casey"], input: ["team-x", "ghost", ""], confirm: [false] });
+    expect(await run(ui)).toEqual({ kind: "not-now" });
+    expect(seen.notes.some((note) => note.type === "warning" && note.message.includes("ghost"))).toBe(true);
+    expect([seen.confirms.length, writes()]).toEqual([1, 0]);
   });
 
   it("asks again for an account that does not exist", async () => {

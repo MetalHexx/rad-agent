@@ -49,11 +49,27 @@ export async function connectTeam(ui: Dialogs, o: ConnectEnv): Promise<ConnectOu
   return NOT_NOW;
 }
 
-async function askProductOwner(ui: Dialogs, login: string): Promise<string | undefined> {
-  const typed = await ui.input(words.PRODUCT_OWNER_TITLE, words.PRODUCT_OWNER_PLACEHOLDER);
-  if (typed === undefined) return undefined;
-  const name = typed.trim().replace(/^@/, "");
-  return name === "" ? login : name;
+/**
+ * Asks who the product owner is until the answer is one setup can keep: an account that exists and, when `repo` is
+ * already there, can write to it (a repo about to be made has no one in it to check). Blank is the person themselves.
+ */
+async function askProductOwner(ui: Dialogs, o: ConnectEnv, login: string, repo?: string): Promise<string | ConnectOutcome> {
+  for (let attempt = 0; attempt < TRIES; attempt += 1) {
+    const typed = await ui.input(words.PRODUCT_OWNER_TITLE, words.PRODUCT_OWNER_PLACEHOLDER);
+    if (typed === undefined) return NOT_NOW;
+    const name = typed.trim().replace(/^@/, "");
+    if (name === "" || name.toLowerCase() === login.toLowerCase()) return login;
+    const checked = await gh(o, repo ?? NO_REPO, "check the product owner", async (src): Promise<{ found: string } | { why: string }> => {
+      const found = isLogin(name) ? await fetchUser(src, name) : undefined;
+      if (found === undefined) return { why: words.noAccount(name) };
+      if (repo !== undefined && (await fetchReach(src, found)) !== "write") return { why: words.noOwnerReach(found, repo) };
+      return { found };
+    });
+    if (!checked.ok) return failed(checked.text);
+    if ("found" in checked.value) return checked.value.found;
+    ui.notify(`${checked.value.why} ${words.OWNER_OR_BLANK}`, "warning");
+  }
+  return failed(words.NO_PRODUCT_OWNER);
 }
 
 async function connectExisting(ui: Dialogs, o: ConnectEnv): Promise<ConnectOutcome> {
@@ -76,8 +92,8 @@ async function connectExisting(ui: Dialogs, o: ConnectEnv): Promise<ConnectOutco
   if (now.file.kind === "unreadable") return failed(words.unreadableFile(now.repo, now.file.line));
   if (now.file.kind === "ok") return save(ui, o, now, { productOwner: now.productOwner, mainBranch: now.mainBranch });
 
-  const owner = await askProductOwner(ui, now.login);
-  if (owner === undefined) return NOT_NOW;
+  const owner = await askProductOwner(ui, o, now.login, now.repo);
+  if (typeof owner !== "string") return owner;
   if (!(await ui.confirm(words.setupTitle(now.repo), words.setupMessage(now.repo, owner, false)))) return NOT_NOW;
   return setUp(ui, o, now, owner, false);
 }
@@ -116,10 +132,10 @@ async function createNew(ui: Dialogs, o: ConnectEnv): Promise<ConnectOutcome> {
   }
   if (name === undefined) return failed(words.BAD_NAME);
 
-  const productOwner = await askProductOwner(ui, login);
-  if (productOwner === undefined) return NOT_NOW;
+  const productOwner = await askProductOwner(ui, o, login);
+  if (typeof productOwner !== "string") return productOwner;
   const wanted = `${owner}/${name}`;
-  if (!(await ui.confirm(words.setupTitle(wanted), words.setupMessage(wanted, productOwner, true)))) return NOT_NOW;
+  if (!(await ui.confirm(words.setupTitle(wanted), words.setupMessage(wanted, productOwner, true, productOwner !== login)))) return NOT_NOW;
 
   const made = await gh(o, wanted, "create the repo", (src) => createRepo(src, { owner, login, name, description: words.REPO_DESCRIPTION(o.productName) }));
   if (!made.ok) return failed(made.text);
@@ -146,7 +162,7 @@ async function setUp(ui: Dialogs, o: ConnectEnv, now: TeamNow, named: string, cr
   let productOwner = self;
   let replaced: string | undefined;
   if (named.toLowerCase() !== self.toLowerCase()) {
-    const reach = isLogin(named) ? await gh(o, now.repo, "check the product owner's access", (src) => fetchReach(src, named)) : { ok: true as const, value: "none" };
+    const reach = await gh(o, now.repo, "check the product owner's access", (src) => fetchReach(src, named));
     if (!reach.ok) return failed(reach.text);
     if (reach.value === "write") productOwner = named;
     else replaced = words.replacedOwnerWords(named, now.repo);

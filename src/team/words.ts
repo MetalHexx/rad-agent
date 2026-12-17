@@ -70,10 +70,14 @@ export const NAME_TITLE = "Name of the repo (leave blank for the suggestion)";
 export const BAD_NAME = "That isn't a name GitHub accepts for a repo.";
 export const PRODUCT_OWNER_TITLE = "Who is the product owner? Their GitHub name (leave blank for you)";
 export const PRODUCT_OWNER_PLACEHOLDER = "me";
+export const OWNER_OR_BLANK = "Name someone else, or leave the name blank to be the product owner yourself.";
+export const NO_PRODUCT_OWNER = "No product owner was chosen, so nothing was set up or connected.";
 
 export const setupTitle = (repo: string): string => `Set up your team in ${clean(repo)}?`;
-export const setupMessage = (repo: string, owner: string, createsRepo: boolean): string =>
-  `${createsRepo ? `This creates the private repo ${clean(repo)} and puts` : `This puts`} in it: the team file, a folder for the team's instructions, a folder for the team's work, and a README. The product owner will be ${clean(owner)}, and you will be on the team.`;
+/** `unchecked`: the named owner's access can't be known until the repo exists, so say who holds the role if they have none. */
+export const setupMessage = (repo: string, owner: string, createsRepo: boolean, unchecked = false): string =>
+  `${createsRepo ? `This creates the private repo ${clean(repo)} and puts` : `This puts`} in it: the team file, a folder for the team's instructions, a folder for the team's work, and a README. The product owner will be ${clean(owner)}, and you will be on the team.` +
+  (unchecked ? ` If ${clean(owner)} can't write to the new repo yet, you will be the product owner until you change it with /team.` : "");
 
 export const nameTaken = (repo: string): string => `A repo called ${clean(repo)} already exists. Nothing was created.`;
 export const NOT_ALLOWED_TITLE = "You can't create a repo there";
