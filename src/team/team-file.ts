@@ -168,6 +168,13 @@ export function isProductOwner(team: TeamFile, login: string): boolean {
   return team.members.some((member) => sameLogin(member.github, login) && member.roles.includes(PRODUCT_OWNER));
 }
 
+/** The members a typed name means: by GitHub name or whole name, ignoring case, else (two letters or more) part of a name. */
+export function membersCalled(members: readonly Member[], typed: string): Member[] {
+  const wanted = typed.trim().replace(/^@/, "").toLowerCase();
+  const exact = members.filter((member) => member.github.toLowerCase() === wanted || member.name.trim().toLowerCase() === wanted);
+  return exact.length > 0 ? exact : members.filter((member) => wanted.length >= 2 && member.name.toLowerCase().includes(wanted));
+}
+
 export function productOwners(team: TeamFile): Member[] {
   return team.members.filter((member) => member.roles.includes(PRODUCT_OWNER));
 }

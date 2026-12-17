@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRODUCT_OWNER, editTeamFile, isProductOwner, newTeamFile, productOwners, readTeamFile, type Member } from "../../../src/team/team-file.js";
+import { PRODUCT_OWNER, editTeamFile, isProductOwner, membersCalled, newTeamFile, productOwners, readTeamFile, type Member } from "../../../src/team/team-file.js";
 import { TEAM_YML } from "./harness.js";
 
 const read = (text: string) => {
@@ -207,5 +207,22 @@ describe("editing the team file", () => {
     const text = edit(TEAM_YML, { kind: "add", member: evil });
     expect(read(text).members.map((m) => m.github)).toEqual(["dana-reyes", "sam-ortiz", "eve"]);
     expect(read(text).members[2]).toEqual(evil);
+  });
+});
+
+describe("who a typed name means", () => {
+  const members: Member[] = [
+    { name: "Dana Reyes", github: "dana-reyes", roles: [] },
+    { name: "Dan Cole", github: "dcole", roles: [] },
+    { name: "Sam Ortiz", github: "sam-ortiz", roles: [] },
+  ];
+  const meant = (typed: string): string[] => membersCalled(members, typed).map((member) => member.github);
+
+  it("takes a GitHub name or a whole name first, then part of a name of two letters or more", () => {
+    expect(meant("@DCole")).toEqual(["dcole"]);
+    expect(meant(" sam ortiz ")).toEqual(["sam-ortiz"]);
+    expect(meant("dan")).toEqual(["dana-reyes", "dcole"]);
+    expect(meant("s")).toEqual([]);
+    expect(meant("nobody")).toEqual([]);
   });
 });

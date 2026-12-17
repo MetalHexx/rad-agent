@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MAX_LAYER, composeInstructions, fetchTeamLayers, readPersonLayer } from "../../../src/team/instructions.js";
+import { MAX_LAYER, composeInstructions, fetchTeamLayers, readPersonLayer, writePersonLayer } from "../../../src/team/instructions.js";
 import { INSTRUCTIONS_LAST_LINES } from "../../../src/team/words.js";
 import { setup } from "./harness.js";
 
@@ -58,6 +58,21 @@ describe("the person's layer", () => {
     expect(readPersonLayer(dir, "empty")).toBeUndefined();
     expect(readPersonLayer(dir, "missing")).toBeUndefined();
     expect(readPersonLayer(dir, "../settings")).toBeUndefined();
+  });
+});
+
+describe("writing the person's layer", () => {
+  let dir: string;
+  beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "team-person-"))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("is read back as written, and says when it could not be written", () => {
+    expect(writePersonLayer(dir, "plan", "Short plans.")).toBe(true);
+    expect(readPersonLayer(dir, "plan")).toBe("Short plans.\n");
+    expect(writePersonLayer(dir, "../settings", "x")).toBe(false);
+    const file = join(dir, "not-a-folder");
+    writeFileSync(file, "x");
+    expect(writePersonLayer(file, "plan", "x")).toBe(false);
   });
 });
 

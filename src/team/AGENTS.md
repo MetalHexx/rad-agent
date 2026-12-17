@@ -7,11 +7,11 @@ that uses it is `/team` in [src/extensions](../extensions/AGENTS.md); the GitHub
 ## Owns
 
 - `fields.ts`: a small tolerant reader for the YAML these files use (top-level keys and their extents, scalars, flow and block lists, comments, the facts at the top of a document). It takes lines and knows nothing of teams.
-- `team-file.ts`: `team/team.yml`: `readTeamFile`, `newTeamFile`, `editTeamFile` (add, remove, change roles), `isProductOwner`, `productOwners`.
+- `team-file.ts`: `team/team.yml`: `readTeamFile`, `newTeamFile`, `editTeamFile` (add, remove, change roles), `isProductOwner`, `productOwners`, `membersCalled` (who a typed name means).
 - `settings.ts`: `TEAM`, `teamSettingsSpec` (one key, `repo`), `loadTeamSettings`, and `readSeen`/`writeSeen` for `seen.json`.
 - `shared.ts`: `withGitHub` (a sign-in per call, fixed-word failures), `TeamNow` and the `Team` query (`TEAM_FIELDS`, `fetchTeam`).
 - `connect.ts`: `connectTeam` and `connectRepo` (a repo already chosen), setting up through a `Dialogs` interface with no pi type. `change.ts`: `proposeChange` and `mergeProposed`, a file change as a pull request.
-- `instructions.ts`: `composeInstructions` (default, team, person, two fixed lines), `fetchTeamLayers`, `readPersonLayer`, `MAX_LAYER`.
+- `instructions.ts`: `composeInstructions` (default, team, person, two fixed lines), `fetchTeamLayers`, `readPersonLayer`/`writePersonLayer`, `MAX_LAYER`.
 - `guard.ts`: `blocksCommand`, the rule for which shell commands touch the shared repo's decisions. `words.ts`: every sentence a person or the agent sees.
 
 ## Rules

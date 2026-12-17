@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GitHubError, badResponse, isRecord, type GitHubSource } from "../github/client.js";
 import { graphql } from "../github/graphql.js";
@@ -50,6 +50,21 @@ export function readPersonLayer(dir: string, topic: string): string | undefined 
     return text.trim() === "" ? undefined : text;
   } catch {
     return undefined;
+  }
+}
+
+/** Keeps the person's own preferences for a topic. False when they could not be written. */
+export function writePersonLayer(dir: string, topic: string, text: string): boolean {
+  if (!TOPIC.test(topic)) return false;
+  const folder = join(dir, "instructions");
+  const file = join(folder, `${topic}.md`);
+  try {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(`${file}.tmp`, `${text}\n`);
+    renameSync(`${file}.tmp`, file);
+    return true;
+  } catch {
+    return false;
   }
 }
 

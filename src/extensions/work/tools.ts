@@ -1,11 +1,9 @@
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { GitHubSource } from "../../github/client.js";
-import { MAX_LAYER, fetchTeamLayers, readPersonLayer } from "../../team/instructions.js";
+import { MAX_LAYER, fetchTeamLayers, readPersonLayer, writePersonLayer } from "../../team/instructions.js";
 import { mergeProposed, proposeChange } from "../../team/change.js";
 import { fetchTeam, withGitHub, type Failure } from "../../team/shared.js";
-import { productOwners } from "../../team/team-file.js";
+import { membersCalled, productOwners } from "../../team/team-file.js";
 import * as teamWords from "../../team/words.js";
 import { WORK_ITEM, WORK_ITEMS, WORK_ITEMS_DESCRIPTION, WORK_ITEMS_LABEL, WORK_ITEMS_PARAMETERS, awarenessText } from "../../work/awareness.js";
 import { askToLook, sendBack } from "../../work/decide.js";
@@ -53,7 +51,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 const reply = (answer: string) => ({ content: [{ type: "text" as const, text: answer }], details: undefined });
-const lowerAt = (value: string): string => value.trim().replace(/^@/, "").toLowerCase();
 
 /**
  * The work extension's two tools and its prompt section. `work_items` is always on and loads `work_item` the first
@@ -246,9 +243,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const { item } = got;
     if (item.team.file.kind !== "ok") return words.NO_TEAM_FILE;
     const members = item.team.file.team.members;
-    const wanted = lowerAt(person);
-    const exact = members.filter((member) => member.github.toLowerCase() === wanted || member.name.trim().toLowerCase() === wanted);
-    const matches = exact.length > 0 ? exact : members.filter((member) => wanted.length >= 2 && member.name.toLowerCase().includes(wanted));
+    const matches = membersCalled(members, person);
     if (matches.length === 0) return words.noOneCalled(person, members.map((member) => member.name.trim() || member.github));
     if (matches.length > 1) return words.manyCalled(person, matches.map((member) => member.github));
     const member = matches[0]!;
@@ -299,16 +294,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
   async function writePerson(topic: string, after: string, ctx: ExtensionContext): Promise<string> {
     const before = readPersonLayer(o.workDir, topic);
     if (!(await ctx.ui.confirm(words.CHANGE_INSTRUCTIONS_TITLE, words.changeInstructionsMessage({ layer: "person", topic, before, after })))) return words.SAID_NO;
-    const dir = join(o.workDir, "instructions");
-    const file = join(dir, `${topic}.md`);
-    try {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(`${file}.tmp`, `${after}\n`);
-      renameSync(`${file}.tmp`, file);
-    } catch {
-      return words.COULDNT_WRITE_INSTRUCTIONS;
-    }
-    return words.personInstructionsSaved(topic);
+    return writePersonLayer(o.workDir, topic, after) ? words.personInstructionsSaved(topic) : words.COULDNT_WRITE_INSTRUCTIONS;
   }
 
   async function proposeTeam(topic: string, after: string, ctx: ExtensionContext): Promise<string> {
