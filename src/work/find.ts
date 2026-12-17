@@ -41,7 +41,7 @@ export interface Found {
   looked: number;
   /** ...out of how many there are (open ones beyond the board's limit included; closed ones beyond five pages are not known). */
   of: number;
-  /** GitHub cut the list of accepted items short, so older ones may be missing from all of the above. */
+  /** GitHub cut the list of accepted items short, so some may be missing from all of the above. */
   cut: boolean;
 }
 

@@ -426,7 +426,7 @@ const PAGE_SIZE = 10;
 
 /** A search's answer: how much was looked at, then the rows as data (titles and excerpts come from the documents). */
 export function foundWords(found: { items: readonly FoundRow[]; total: number; looked: number; of: number; cut?: boolean }, page: number): string {
-  const scope = `Looked at ${found.looked} of ${found.of}${found.looked < found.of ? "; narrow the question to cover the rest" : ""}.${found.cut === true ? " GitHub cut its list of accepted items short, so older ones may be missing." : ""}`;
+  const scope = `Looked at ${found.looked} of ${found.of}${found.looked < found.of ? "; narrow the question to cover the rest" : ""}.${found.cut === true ? " GitHub cut its list of accepted items short, so some may be missing." : ""}`;
   if (found.total === 0) return `Nothing matched. ${scope}`;
   const pages = Math.max(1, Math.ceil(found.total / PAGE_SIZE));
   if (found.items.length === 0) return `${plural(found.total, "item matches", "items match")}, but there is nothing on page ${page}. There are ${plural(pages, "page", "pages")}. ${scope}`;

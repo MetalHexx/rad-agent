@@ -4,6 +4,7 @@ import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { decline } from "../../../src/work/decide.js";
 import { createFinder } from "../../../src/work/find.js";
 import { writeIntent } from "../../../src/work/intent.js";
+import { foundWords } from "../../../src/work/words.js";
 import { DAY, TEAM, read, seed, setup } from "./harness.js";
 
 const PEOPLE = ["dana-reyes", "sam-ortiz", "erin-ng"];
@@ -48,7 +49,9 @@ describe("find", () => {
     const h = setup({ files: accepted(5) });
     expect((await createFinder()(h.src, {})).cut).toBe(false);
     h.repo.truncatedTrees = true;
-    expect((await createFinder()(h.src, {})).cut).toBe(true);
+    const cut = await createFinder()(h.src, {});
+    expect(cut.cut).toBe(true);
+    expect(foundWords(cut, 1)).toContain("GitHub cut its list of accepted items short, so some may be missing.");
   });
 
   it("remembers texts by blob id and the tree by its id, so asking again reads nothing new", async () => {
