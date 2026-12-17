@@ -26,7 +26,7 @@ The `rad-agent` command: settles pi's environment, state folder and managed sett
 - An unpackaged run (`node dist/cli.js`) has no `build.json`, so no `tools/` on PATH and pi downloads its own `rg` and `fd`. Use the `rad-agent-dev` skill, which provides them.
 - A `bash.exe` on PATH (WSL, WindowsApps) is not Git Bash; `findGitBash` ignores it on purpose.
 
-- `textKit` loads `@earendil-works/pi-tui` on its first call, never at startup. That is a second copy of what pi carries in its bundle, safe only because the kit hands out strings, never components, keys or classes. It is found through pi's dependencies and is not in `package.json`.
+- `textKit` loads `@earendil-works/pi-tui` on its first call, never at startup. That is a second copy of what pi carries in its bundle, safe only because the kit hands out strings, never components, keys or classes. It is found through pi's dependencies and is not in `package.json`. When pi was loaded by its public entry that copy is pi's own, so `textKit` answers `undefined` (callers draw with `PLAIN_KIT`) rather than change pi's settings for it.
 
 ## Tests
 

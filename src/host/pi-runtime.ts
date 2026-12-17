@@ -87,12 +87,15 @@ function markdownTheme(mod: PiModule, colour: boolean): MarkdownTheme {
   }
 }
 
-function toRuntime(mod: PiModule): PiRuntime | undefined {
+/** `bundled`: `mod` is pi's bundled entry, which carries its own copy of the drawing package. */
+export function toRuntime(mod: PiModule, { bundled }: { bundled: boolean }): PiRuntime | undefined {
   if (typeof mod.main !== "function") return undefined;
   return {
     main: mod.main,
     version: String(mod.VERSION ?? ""),
     async textKit({ colour }) {
+      // Loaded by its public entry, pi draws with the very module `loadTui` changes a setting of: leave it alone.
+      if (!bundled) return undefined;
       const tui = await loadTui();
       if (!tui) return undefined;
       const theme = markdownTheme(mod, colour);
@@ -125,10 +128,10 @@ export async function loadPi(): Promise<PiRuntime> {
   const entry = import.meta.resolve(PI_PACKAGE);
   const bundleUrl = new URL("./bundle/index.js", entry);
   if (existsSync(fileURLToPath(bundleUrl))) {
-    const runtime = toRuntime((await import(bundleUrl.href)) as PiModule);
+    const runtime = toRuntime((await import(bundleUrl.href)) as PiModule, { bundled: true });
     if (runtime) return runtime;
   }
-  const runtime = toRuntime((await import(PI_PACKAGE)) as PiModule);
+  const runtime = toRuntime((await import(PI_PACKAGE)) as PiModule, { bundled: false });
   if (!runtime) throw new Error(`${PI_PACKAGE} does not export a main function`);
   return runtime;
 }
