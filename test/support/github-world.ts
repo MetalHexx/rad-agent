@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import type { FetchLike } from "../../src/github/client.js";
 
 /**
- * An in-memory GitHub for the team's tests: repos with branches, commits and files, pull requests with reviews and
- * review requests, and GraphQL by `operationName`. It answers what the client's calls need, follows the rules that
- * matter here (own approvals, stale blobs and heads, missing approvals) and records every request. A route or
- * operation it does not know answers 500 and is listed in `unexpected`, so a test fails loudly instead of passing on a gap.
- * Used as a `FetchLike`, or behind a local server in the integration tests.
+ * An in-memory GitHub for the team's and the work items' tests: repos with branches, commits and files, pull requests
+ * with reviews and review requests, and GraphQL by `operationName` (Team, Instructions, Board, Item, Closed, Texts).
+ * It answers what the client's calls need, follows the rules that matter here (own approvals, stale blobs and heads,
+ * missing approvals) and records every request. Timestamps come from a clock that moves one minute per event. A route
+ * or operation it does not know answers 500 and is listed in `unexpected`, so a test fails loudly instead of passing
+ * on a gap. Used as a `FetchLike`, or behind a local server in the integration tests.
  */
 
 export interface WorldPull {
@@ -19,8 +20,20 @@ export interface WorldPull {
   state: "open" | "closed";
   merged: boolean;
   requested: string[];
-  reviews: Array<{ id: number; user: string; state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED"; commit: string }>;
-  comments: Array<{ user: string; body: string }>;
+  reviews: Array<{ id: number; user: string; state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED"; commit: string; body: string; at: string }>;
+  comments: Array<{ user: string; body: string; at: string }>;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string;
+  closedBy?: string;
+  mergedAt?: string;
+  mergedBy?: string;
+  /** The head when it was last seen, for a branch that was deleted. */
+  lastHead?: string;
+  /** Set by a test: the pull request comes from a fork. */
+  fork?: boolean;
+  /** Set by a test: GraphQL shows the author as a deleted account (null). */
+  ghost?: boolean;
 }
 
 export interface WorldRepo {
@@ -36,6 +49,12 @@ export interface WorldRepo {
   settling: number;
   /** How many more merges are answered 405 although nothing stops them, as GitHub does just after a pull request opens. */
   mergeNotReady: number;
+  /** How many more reads of a work item list no files for its pull request, as GitHub does for a moment after one opens. */
+  filesNotReady: number;
+  /** The merge methods the repo allows. */
+  allow: { squash: boolean; merge: boolean; rebase: boolean };
+  /** Paths whose blob GraphQL reports as truncated, with no text. */
+  truncated: Set<string>;
   readonly pulls: WorldPull[];
   readonly defaultBranch: string | undefined;
   branches(): string[];
@@ -73,6 +92,7 @@ interface Commit {
   tree: string;
   message: string;
   author: string;
+  date: string;
 }
 
 const sha1 = (text: string): string => createHash("sha1").update(text).digest("hex");
@@ -88,6 +108,9 @@ class RepoState implements WorldRepo {
   access: Record<string, "write" | "read"> = {};
   settling = 0;
   mergeNotReady = 0;
+  filesNotReady = 0;
+  allow = { squash: true, merge: true, rebase: true };
+  truncated = new Set<string>();
   pulls: WorldPull[] = [];
   defaultBranch: string | undefined;
   readonly blobs = new Map<string, string>();
@@ -102,6 +125,7 @@ class RepoState implements WorldRepo {
     readonly name: string,
     private readonly owner: string,
     isPrivate: boolean,
+    private readonly stamp: () => string,
   ) {
     this.isPrivate = isPrivate;
   }
@@ -144,7 +168,7 @@ class RepoState implements WorldRepo {
   storeCommit(tree: string, parent: string | undefined, message: string, author: string): string {
     this.counter += 1;
     const sha = sha1(`commit ${this.name} ${this.counter} ${tree} ${parent ?? ""} ${message}`);
-    this.commits.set(sha, { sha, ...(parent !== undefined ? { parent } : {}), tree, message, author });
+    this.commits.set(sha, { sha, ...(parent !== undefined ? { parent } : {}), tree, message, author, date: this.stamp() });
     return sha;
   }
   /** One commit on `branch` (made if it does not exist) with `changes` on top of its head. */
@@ -159,6 +183,12 @@ class RepoState implements WorldRepo {
   }
   write(path: string, text: string, branch = this.defaultBranch ?? "main"): void {
     this.commit(branch, { [path]: text }, `Write ${path}`, this.owner);
+  }
+  /** The id of the tree of the files under `prefix` at `commit`, or undefined when there are none. */
+  subtreeId(commit: string | undefined, prefix: string): string | undefined {
+    const entries: Tree = new Map();
+    for (const [path, blob] of this.treeAt(commit)) if (path.startsWith(`${prefix}/`)) entries.set(path.slice(prefix.length + 1), blob);
+    return entries.size === 0 ? undefined : this.storeTree(entries);
   }
   isAncestor(ancestor: string, of: string): boolean {
     for (let sha: string | undefined = of; sha !== undefined; sha = this.commits.get(sha)?.parent) if (sha === ancestor) return true;
@@ -179,6 +209,8 @@ export function createGitHubWorld(): GitHubWorld {
   const unexpected: string[] = [];
   let nextPull = 0;
   let nextReview = 0;
+  let clock = Date.UTC(2026, 0, 1);
+  const stamp = (): string => new Date((clock += 60_000)).toISOString().replace(".000Z", "Z");
 
   const world: GitHubWorld = {
     login: "casey",
@@ -189,7 +221,7 @@ export function createGitHubWorld(): GitHubWorld {
     addOrg: (name, o) => void orgs.set(LOGIN_CASE(name), { name, canCreate: o?.canCreate ?? true }),
     addRepo(name, o) {
       const owner = name.split("/")[0]!;
-      const repo = new RepoState(name, owner, o?.private ?? true);
+      const repo = new RepoState(name, owner, o?.private ?? true, stamp);
       repo.approvals = o?.approvals ?? 0;
       repo.protectedMain = o?.protectedMain ?? false;
       repo.access = Object.fromEntries(Object.entries(o?.access ?? {}).map(([login, level]) => [LOGIN_CASE(login), level]));
@@ -269,13 +301,72 @@ export function createGitHubWorld(): GitHubWorld {
   }
 
   function visibleFacts(repo: RepoState, level: string): unknown {
-    return { full_name: repo.name, private: repo.isPrivate, default_branch: repo.defaultBranch ?? "main", permissions: { push: level === "admin" || level === "write" }, allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true };
+    return { full_name: repo.name, private: repo.isPrivate, default_branch: repo.defaultBranch ?? "main", permissions: { push: level === "admin" || level === "write" }, allow_merge_commit: repo.allow.merge, allow_squash_merge: repo.allow.squash, allow_rebase_merge: repo.allow.rebase };
+  }
+
+  const OPERATIONS = new Set(["Team", "Instructions", "Board", "Item", "Closed", "Texts"]);
+  const PAGE = 100;
+  const blobFacts = (repo: RepoState, path: string, blob: string): unknown =>
+    repo.truncated.has(path) ? { oid: blob, text: null, isTruncated: true } : { oid: blob, text: repo.blobs.get(blob)!, isTruncated: false };
+
+  /** What `object(expression: "<ref>:<path>")` answers: a blob, a tree, or null. The ref is HEAD, a branch or a commit. */
+  function objectAt(repo: RepoState, expression: string): unknown {
+    const colon = expression.indexOf(":");
+    const at = expression.slice(0, colon);
+    const path = expression.slice(colon + 1);
+    const commit = at === "HEAD" ? (repo.defaultBranch === undefined ? undefined : repo.head(repo.defaultBranch)) : (repo.head(at) ?? (repo.commits.has(at) ? at : undefined));
+    if (commit === undefined) return null;
+    const blob = repo.treeAt(commit).get(path);
+    if (blob !== undefined) return blobFacts(repo, path, blob);
+    const tree = repo.subtreeId(commit, path);
+    return tree === undefined ? null : { oid: tree };
+  }
+
+  const reviewDecision = (repo: RepoState, pull: WorldPull): string | null => {
+    if (repo.approvals === 0) return null;
+    const latest = new Map<string, WorldPull["reviews"][number]>();
+    for (const review of pull.reviews) if (review.state !== "COMMENTED") latest.set(LOGIN_CASE(review.user), review);
+    const counted = [...latest.values()].filter((review) => LOGIN_CASE(review.user) !== LOGIN_CASE(pull.author) && canWrite(repo, review.user));
+    if (counted.some((review) => review.state === "CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
+    return counted.filter((review) => review.state === "APPROVED").length >= repo.approvals ? "APPROVED" : "REVIEW_REQUIRED";
+  };
+
+  function pullNode(repo: RepoState, pull: WorldPull): unknown {
+    const changes = Object.keys(changesOf(repo, pull));
+    const before = repo.treeAt(repo.madeFrom.get(pull.head) ?? repo.head(pull.base));
+    const person = (login: string | undefined, ghost = false): unknown => (login === undefined || ghost ? null : { login });
+    const listed = repo.filesNotReady > 0 ? [] : changes.slice(0, 20).map((path) => ({ path, changeType: before.has(path) ? "MODIFIED" : "ADDED" }));
+    return {
+      number: pull.number,
+      title: pull.title,
+      state: pull.merged ? "MERGED" : pull.state === "open" ? "OPEN" : "CLOSED",
+      createdAt: pull.createdAt,
+      updatedAt: pull.updatedAt,
+      closedAt: pull.closedAt ?? null,
+      mergedAt: pull.mergedAt ?? null,
+      isCrossRepository: pull.fork === true,
+      headRefName: pull.head,
+      headRefOid: repo.head(pull.head) ?? pull.lastHead ?? "",
+      baseRefName: pull.base,
+      changedFiles: changes.length,
+      reviewDecision: reviewDecision(repo, pull),
+      author: person(pull.author, pull.ghost),
+      mergedBy: person(pull.mergedBy),
+      files: { nodes: listed },
+      reviewRequests: { nodes: pull.requested.map((login) => ({ requestedReviewer: { login } })) },
+      reviews: {
+        nodes: pull.reviews.map((review) => ({ author: { login: review.user }, state: review.state, submittedAt: review.at, body: review.body, commit: { oid: review.commit } })),
+      },
+      comments: { totalCount: pull.comments.length, nodes: pull.comments.map((comment) => ({ author: { login: comment.user }, createdAt: comment.at, body: comment.body })) },
+      closing: { nodes: pull.state === "closed" && !pull.merged ? [{ createdAt: pull.closedAt, actor: person(pull.closedBy) }] : [] },
+    };
   }
 
   function graphql(body: Record<string, unknown>): Answer | undefined {
-    const operation = body.operationName;
-    if (operation !== "Team" && operation !== "Instructions") return undefined;
+    const operation = String(body.operationName);
+    if (!OPERATIONS.has(operation)) return undefined;
     const variables = (body.variables ?? {}) as Record<string, unknown>;
+    const query = String(body.query);
     const repo = repos.get(LOGIN_CASE(`${String(variables.owner)}/${String(variables.name)}`));
     const level = repo ? levelOf(repo, world.login) : "none";
     if (!repo || level === "none") return ok({ data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }] });
@@ -287,9 +378,41 @@ export function createGitHubWorld(): GitHubWorld {
       viewerPermission: level === "admin" ? "ADMIN" : level === "write" ? "WRITE" : "READ",
       defaultBranchRef: branch === undefined ? null : { name: branch, target: { oid: repo.head(branch) } },
     };
-    for (const alias of String(body.query).matchAll(/(\w+):\s*object\(expression:\s*"HEAD:([^"]+)"\)/g)) {
-      const text = branch === undefined ? undefined : repo.file(alias[2]!, branch);
-      fields[alias[1]!] = text === undefined ? null : { oid: blobSha(text), text, isTruncated: false };
+    for (const alias of query.matchAll(/(\w+):\s*object\(expression:\s*"([^"]+)"\)/g)) fields[alias[1]!] = objectAt(repo, alias[2]!);
+
+    const pulls = (pick: (pull: WorldPull) => boolean): WorldPull[] => repo.pulls.filter(pick);
+    if (operation === "Board" && query.includes("pullRequests(")) {
+      const open = pulls((pull) => pull.state === "open");
+      fields.pullRequests = { totalCount: open.length, nodes: open.slice(0, PAGE).map((pull) => pullNode(repo, pull)) };
+    }
+    if (operation === "Board" && query.includes("refs(")) {
+      const names = repo.branches().filter((name) => name.startsWith("work/")).map((name) => name.slice("work/".length)).sort().reverse();
+      fields.refs = {
+        totalCount: names.length,
+        nodes: names.slice(0, PAGE).map((name) => {
+          const oid = repo.head(`work/${name}`)!;
+          return { name, target: { oid, committedDate: repo.commits.get(oid)!.date }, associatedPullRequests: { totalCount: pulls((pull) => pull.head === `work/${name}`).length } };
+        }),
+      };
+    }
+    if (operation === "Closed") {
+      const closed = pulls((pull) => pull.state === "closed" && !pull.merged).sort((a, b) => b.number - a.number);
+      const from = typeof variables.cursor === "string" ? Number(variables.cursor) : 0;
+      const page = closed.slice(from, from + PAGE);
+      fields.pullRequests = { pageInfo: { hasNextPage: from + PAGE < closed.length, endCursor: String(from + PAGE) }, nodes: page.map((pull) => pullNode(repo, pull)) };
+    }
+    if (operation === "Item") {
+      const ref = String(variables.ref).replace(/^refs\/heads\//, "");
+      const head = repo.head(ref);
+      fields.squashMergeAllowed = repo.allow.squash;
+      fields.mergeCommitAllowed = repo.allow.merge;
+      fields.rebaseMergeAllowed = repo.allow.rebase;
+      fields.ref = head === undefined ? null : { target: { oid: head, committedDate: repo.commits.get(head)!.date } };
+      fields.onBranch = objectAt(repo, String(variables.branchText));
+      fields.onMain = objectAt(repo, String(variables.mainText));
+      const named = pulls((pull) => pull.head === variables.branch).sort((a, b) => b.number - a.number);
+      fields.pullRequests = { nodes: named.slice(0, 10).map((pull) => pullNode(repo, pull)) };
+      if (repo.filesNotReady > 0) repo.filesNotReady -= 1;
     }
     return ok({ data: { viewer: { login: world.login }, repository: fields } });
   }
@@ -367,6 +490,12 @@ export function createGitHubWorld(): GitHubWorld {
       repo.madeFrom.set(name, String(body.sha));
       return ok({ ref: `refs/heads/${name}`, object: { sha: String(body.sha) } }, 201);
     }
+    const treeOf = /^\/trees\/([0-9a-f]{40})$/.exec(rest);
+    if (method === "GET" && treeOf) {
+      const tree = repo.trees.get(treeOf[1]!);
+      if (!tree) return notFound();
+      return ok({ sha: treeOf[1], truncated: false, tree: [...tree].map(([path, blob]) => ({ path, mode: "100644", type: "blob", sha: blob })) });
+    }
     const commitOf = /^\/commits\/([0-9a-f]{40})$/.exec(rest);
     if (method === "GET" && commitOf) {
       const commit = repo.commits.get(commitOf[1]!);
@@ -395,6 +524,7 @@ export function createGitHubWorld(): GitHubWorld {
       const name = heads[1]!;
       if (repo.head(name) === undefined) return refuse(422, "Reference does not exist");
       if (name === repo.defaultBranch) return refuse(422, "Cannot delete the default branch");
+      for (const pull of repo.pulls) if (pull.head === name) pull.lastHead = repo.head(name);
       repo.refs.delete(name);
       return { status: 204, body: undefined };
     }
@@ -408,6 +538,12 @@ export function createGitHubWorld(): GitHubWorld {
     const changes: Record<string, string> = {};
     for (const [path, blob] of repo.treeAt(repo.head(pull.head))) if (before.get(path) !== blob) changes[path] = repo.blobs.get(blob)!;
     return changes;
+  }
+
+  /** Marks the pull request as changed now and returns the time. */
+  function touch(pull: WorldPull): string {
+    pull.updatedAt = stamp();
+    return pull.updatedAt;
   }
 
   function pullFacts(repo: RepoState, pull: WorldPull): unknown {
@@ -428,7 +564,8 @@ export function createGitHubWorld(): GitHubWorld {
       const headSha = repo.head(head);
       if (headSha === undefined || repo.head(base) === undefined) return refuse(422, "Validation Failed: head or base is not a branch");
       if (headSha === repo.head(base)) return refuse(422, "Validation Failed: No commits between base and head");
-      const pull: WorldPull = { number: (nextPull += 1), title: String(body.title), body: String(body.body ?? ""), author, head, base, state: "open", merged: false, requested: [], reviews: [], comments: [] };
+      const now = stamp();
+      const pull: WorldPull = { number: (nextPull += 1), title: String(body.title), body: String(body.body ?? ""), author, head, base, state: "open", merged: false, requested: [], reviews: [], comments: [], createdAt: now, updatedAt: now, lastHead: headSha };
       repo.pulls.push(pull);
       return ok({ number: pull.number }, 201);
     }
@@ -441,14 +578,19 @@ export function createGitHubWorld(): GitHubWorld {
     const sub = pullPath?.[2] ?? "";
 
     if (comment && method === "POST") {
-      pull.comments.push({ user: author, body: String(body.body) });
+      pull.comments.push({ user: author, body: String(body.body), at: touch(pull) });
       return ok({ id: pull.comments.length }, 201);
     }
     if (method === "GET" && sub === "") return ok(pullFacts(repo, pull));
     if (method === "PATCH" && sub === "") {
       if (body.title !== undefined) pull.title = String(body.title);
       if (body.body !== undefined) pull.body = String(body.body);
-      if (body.state === "closed") pull.state = "closed";
+      if (body.state === "closed" && pull.state === "open") {
+        pull.state = "closed";
+        pull.closedAt = touch(pull);
+        pull.closedBy = author;
+        pull.lastHead = repo.head(pull.head) ?? pull.lastHead;
+      } else touch(pull);
       return ok(pullFacts(repo, pull));
     }
     if (method === "GET" && sub === "/files") {
@@ -464,6 +606,7 @@ export function createGitHubWorld(): GitHubWorld {
         if (!canWrite(repo, name)) return refuse(422, "Reviews may only be requested from collaborators. One or more of the users or teams you specified is not a collaborator of the repository.");
       }
       for (const name of names) if (!pull.requested.some((have) => LOGIN_CASE(have) === LOGIN_CASE(name))) pull.requested.push(name);
+      touch(pull);
       return ok({ number: pull.number }, 201);
     }
     if (method === "POST" && sub === "/reviews") {
@@ -473,7 +616,7 @@ export function createGitHubWorld(): GitHubWorld {
       }
       if (body.commit_id !== undefined && body.commit_id !== repo.head(pull.head)) return refuse(422, "Unprocessable Entity: Head branch was modified. Review and try the merge again.");
       const state = event === "APPROVE" ? "APPROVED" : event === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : "COMMENTED";
-      pull.reviews.push({ id: (nextReview += 1), user: author, state, commit: String(body.commit_id ?? repo.head(pull.head)) });
+      pull.reviews.push({ id: (nextReview += 1), user: author, state, commit: String(body.commit_id ?? repo.head(pull.head)), body: String(body.body ?? ""), at: touch(pull) });
       pull.requested = pull.requested.filter((name) => LOGIN_CASE(name) !== LOGIN_CASE(author));
       return ok({ id: nextReview });
     }
@@ -496,9 +639,12 @@ export function createGitHubWorld(): GitHubWorld {
       return refuse(405, `At least ${repo.approvals} approving review is required by reviewers with write access.`);
     }
     if (!canWrite(repo, author)) return notFound();
-    const merged = repo.commit(pull.base, changesOf(repo, pull), `Merge pull request #${pull.number}`, author);
+    const merged = repo.commit(pull.base, changesOf(repo, pull), typeof body.commit_title === "string" ? body.commit_title : `Merge pull request #${pull.number}`, author);
     pull.state = "closed";
     pull.merged = true;
+    pull.mergedAt = pull.closedAt = touch(pull);
+    pull.mergedBy = author;
+    pull.lastHead = repo.head(pull.head) ?? pull.lastHead;
     return ok({ merged: true, sha: merged });
   }
 
