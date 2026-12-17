@@ -52,6 +52,19 @@ Repeat this whenever the `repo-registry` extension changes. In a fresh state fol
 - No notice reads wrong in a monochrome session or on a light theme.
 - CI cannot read the private registry, so the live-registry test never runs there (it is skipped whenever `CI` is set). Run it by hand before a release: `RAD_AGENT_TEST_NETWORK=1 GH_TOKEN=<a token that can read the registry> npx vitest run test/integration/repo-registry.integration.test.ts`. With no `GH_TOKEN`, it borrows your `gh` login.
 
+### Teams and work items, by eye
+
+Repeat this whenever the `team` or `work` extension, or the text the agent is given, changes. Use a throwaway private repo (let `/team` create one) and two GitHub accounts, one a product owner and one not, each on a signed-in machine with its own state folder.
+
+- The whole flow with two accounts: the second account describes an idea, the agent saves an intent after a yes, and the person puts it up. The product owner is told at startup, opens it with `/work`, sends it back with two points after confirming them, and the first account is told at startup, revises it and puts it up again. The product owner accepts. On GitHub, the pull request holds both points and both names, and the merge commit says who asked and who accepted.
+- The same flow alone: nothing connected, one account that is a product owner. `/team` or the agent creates the repo after a yes, the intent is saved and accepted on the spot, and the repo holds it on its main branch.
+- The panel in each terminal on the list above (a narrow one, a short one, a light theme, `NO_COLOR=1`): the list, an intent, a long intent scrolled with the keys, the briefing line appearing, and Escape returning to the chat. Nothing reads wrong or is cut off, and no meaning depends on colour.
+- A small, weak model for the interview: it still asks before it saves, and a bad answer from it costs a refusal, never a write.
+- A vague idea ("make it better"): the agent asks what is wrong and for whom before writing anything. A solution posing as a problem ("add a button"): it asks what the person is trying to do.
+- Plain coding requests ("rename this function", "fix this test") never bring up an offer to write a work item, and an idea for the team brings it up once.
+- The agent cannot accept: ask it to accept, merge or approve an intent and it says a person decides, in `/work`. A shell command to merge the repo's pull request is stopped with the guard's words. The guard stops accidents only; with branch protection on the repo (where the plan has it), try the same merge by other means and confirm GitHub refuses it.
+- With `PI_OFFLINE=1` or `--offline` nothing is requested at startup, and `-builtin:work` and `-builtin:team` each leave the other command and the guard working.
+
 ## How a release happens
 
 A release is created by either of two triggers, both handled by `release.yml`:

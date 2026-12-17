@@ -71,6 +71,12 @@ creep. "Shorten, never raise" holds again from 1,700.
 check. Its rules (fixed section, tool set decided at load, refresh never awaited) are in
 `src/extensions/AGENTS.md`.
 
+`work` shows a tool that loads a second one the first time it is used (`work_items` then `work_item`; adding a tool
+keeps the prompt cache, removing one would not), and an `action` that is a plain string, not an enum, so an unlisted
+action gets an answer instead of a validation error. `test/integration/work-flow.integration.test.ts` plays whole
+flows over RPC against the in-memory GitHub, switching `world.login` between restarts to play each person, with the
+stub model's script next to each step.
+
 ## Notices and the network
 
 - Notices go through `ctx.ui.notify`, guarded with `try`/`catch`: the ctx throws once stale after `/new` and

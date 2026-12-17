@@ -111,6 +111,23 @@ The briefing in the panel is a separate, short request to your current model wit
 
 For each topic (`interview`, `intent`, `briefing`, `send-back`) the agent follows, in this order: the instructions that ship with Rad Agent, then your team's (`team/instructions/<topic>.md` in the team repo; with `replaces_default: true` at the top of the file it replaces the shipped ones), then your own (`<state>/builtin/work/instructions/<topic>.md`). Each added layer is 6,000 characters at most. Where yours and the team's disagree, the team's win, and no instruction changes who decides or lets a confirmation be skipped. Ask the agent to change either layer: your own file is written after your yes, and a change to the team's is opened as a pull request for the product owners.
 
+The team's file lives in the team repo and applies to everyone. This one, `team/instructions/intent.md`, adds to what ships:
+
+```markdown
+Write every intent as the problem, who has it and what better would look like.
+Name the product area when one is clear.
+```
+
+Put `replaces_default: true` between two lines of dashes at the top of the file to replace what ships instead of adding to it.
+
+Yours lives on your machine and applies only to you. This one, `<state>/builtin/work/instructions/interview.md`, asks the agent to keep to short questions:
+
+```markdown
+Ask one question at a time, and keep each to a line.
+```
+
+When a topic has both, the agent reads the shipped text (unless the team replaced it), then the team's, then yours, and where they disagree the team's wins. A change you make through the agent to your own file takes effect the next time the agent reads it; a change to the team's needs a product owner to merge it.
+
 ### Turn it off
 
 Add `-builtin:work` to the `extensions` list in pi's settings. `/work`, the agent's two tools and the startup notice are then gone and nothing else changes. The command guard stays, because `team` registers it too.

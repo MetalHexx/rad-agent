@@ -76,6 +76,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - `team.test.ts` runs `/team` and the guard on the fake pi against the in-memory GitHub; `team.integration.test.ts` runs them in real pi over RPC against that GitHub behind a local server (`test/support/github-world-server.ts`).
 - `work-agent.test.ts` runs the two tools and `AgentSide` on the fake pi (which can answer `modelRegistry.complete`) against the in-memory GitHub; `budget.test.ts` holds the work section's own 100-token ceiling.
 - `work.test.ts` runs `/work`, the panel (driven through a fake `ui.custom`) and the startup check on the fake pi against the in-memory GitHub; `work.integration.test.ts` runs them in real pi over RPC, and the panel in a pty (Linux and macOS only).
+- `work-flow.integration.test.ts` plays four whole flows in real pi over RPC (alone; two people with a send back; the gate holding; switching `work` or `team` off), switching `world.login` between restarts to play each person.
 - `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty.
 - The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only).
 - `repo-registry.integration.test.ts` runs the stub model against `dist/` and, with `RAD_AGENT_TEST_NETWORK=1`, the real registry.
