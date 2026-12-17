@@ -43,8 +43,8 @@ function openItems(pulls: PullData[], team: TeamNow): Array<{ id: string; pull: 
 
 /**
  * What waits for the person and what else is going on, read live: up to 100 open pull requests of work items in one
- * request and, unless `drafts` is false (the startup check), the work branches that have none in a second and the
- * person's own drafts' documents in a third. `more` counts the open pull requests the limit left out and, at most,
+ * request and, unless `drafts` is false (the startup check), the work branches that have none in a second and their
+ * documents, as the branch and the main branch hold them, in a third; the person's own drafts are listed. `more` counts the open pull requests the limit left out and, at most,
  * the work branches it left out that cannot belong to an open pull request.
  */
 export async function fetchBoard(src: GitHubSource, o: { drafts?: boolean } = {}): Promise<Board> {
@@ -70,14 +70,20 @@ export async function fetchBoard(src: GitHubSource, o: { drafts?: boolean } = {}
     const drafts = work.refs.filter((ref) => isWorkId(ref.name) && COMMIT.test(ref.oid) && ref.pulls === 0 && !taken.has(ref.name));
     const { texts } = await fetchTexts(
       src,
-      drafts.map((ref) => ({ at: ref.oid, path: documentPathOf(ref.name) })),
+      drafts.flatMap((ref) => [
+        { at: ref.oid, path: documentPathOf(ref.name) },
+        { at: "HEAD", path: documentPathOf(ref.name) },
+      ]),
     );
     drafts.forEach((ref, index) => {
-      const read = texts[index];
+      const [read, main] = [texts[2 * index], texts[2 * index + 1]];
+      // A document that reached main without a pull request is accepted: no draft, and nothing left to list here.
+      const state = stateOf({ onMain: main !== undefined && main.kind !== "none" }, owner);
+      if (state !== "draft") return;
       const intent = read?.kind === "text" ? readIntent(read.text) : undefined;
       if (intent?.askedBy === undefined || !sameLogin(intent.askedBy, team.login)) return;
       const day = `${parseId(ref.name)!.day}T00:00:00Z`;
-      items.push({ id: ref.name, title: titleWords(intent.title), author: intent.askedBy, state: stateOf({ onMain: false }, owner), created: day, updated: ref.date ?? day, comments: 0 });
+      items.push({ id: ref.name, title: titleWords(intent.title), author: intent.askedBy, state, created: day, updated: ref.date ?? day, comments: 0 });
     });
   }
 

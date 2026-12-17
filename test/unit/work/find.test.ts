@@ -138,6 +138,19 @@ describe("find", () => {
     expect((await find(h.src, {})).items.find((item) => item.id === id)?.state).toBe("accepted");
   });
 
+  it("calls a branch whose document is already on main accepted, not a draft", async () => {
+    const h = setup({ files: accepted(1) });
+    const id = "2026-12-09-pushed-by-hand";
+    await seed(h, id, { author: "dana-reyes", title: "Pushed by hand", up: false });
+    h.repo.write(documentPathOf(id), h.repo.file(documentPathOf(id), branchOf(id))!);
+    const find = createFinder();
+
+    expect((await find(h.src, { state: "draft" })).items).toEqual([]);
+    expect((await find(h.src, { state: "accepted" })).items.map((item) => item.id)).toContain(id);
+    expect((await find(h.src, {})).items.find((item) => item.id === id)?.state).toBe("accepted");
+    expect((await read(h, id)).state).toBe("accepted");
+  });
+
   it("reads at most five pages of 100 closed pull requests", async () => {
     const h = setup();
     for (let i = 0; i < 520; i += 1) {
