@@ -30,4 +30,4 @@ The `rad-agent` command: settles pi's environment, state folder and managed sett
 
 ## Tests
 
-`test/unit/{environment,git-bash,launch-notices,managed-settings,host-boundary}.test.ts`, and `update/args.test.ts` for routing. The integration suite starts a real build with a stub model: `npm run test:integration`.
+`test/unit/{environment,git-bash,launch-notices,managed-settings,host-boundary,pi-runtime}.test.ts`, and `update/args.test.ts` for routing. The integration suite starts a real build with a stub model: `npm run test:integration`.

@@ -48,7 +48,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 - The connected repo is read from `settings.json` at every `tool_call` and every `/team`, never cached, so connecting mid-session counts at once. `/reload` is not needed.
 - The guard lets a command through on any error in its handler: a throw would make pi block every command.
-- `/team` re-reads the team file from GitHub each time it opens and again right before a change; a different blob than the one shown stops the change and shows a fresh view. A GitHub failure is shown as fixed words and never as current data. Setting up a repo that has no team file reuses `connectTeam`, with its first two questions answered for the person.
+- `/team` re-reads the team file from GitHub each time it opens and again right before a change; a different blob than the one shown stops the change and shows a fresh view. A GitHub failure is shown as fixed words and never as current data. Setting up a repo that has no team file calls `connectRepo` with the connected repo, so neither the way in nor the address is asked again.
 - `seen.json` is rewritten at every successful look; it only holds text that may be out of date (the guard's main branch name).
 
 ### work
