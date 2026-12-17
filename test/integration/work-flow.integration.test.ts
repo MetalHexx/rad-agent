@@ -241,6 +241,28 @@ describe("work, from the idea to the decision", () => {
   );
 
   it(
+    "/work: Start something new hands the model the instructions and the idea",
+    async () => {
+      await twoPeople();
+      script = () => ({ text: "Tell me more." });
+      const rpc = open();
+      const answer = answerer(rpc);
+      await started(rpc);
+      rpc.send({ type: "prompt", message: "/work" });
+      await answer(select("Start something new"));
+      await answer(input("show where a claim stands"));
+      await finished(rpc);
+
+      const sent = JSON.stringify(stub.requests.at(-1)!.messages);
+      expect(sent).toContain("show where a claim stands");
+      expect(sent).toContain("helping someone write down an idea");
+      expect(stub.requests.at(-1)!.toolNames).toContain("work_item");
+      expectNoTrouble();
+    },
+    RUN,
+  );
+
+  it(
     "the gate holds: a made-up accept action and a merge command both fail, and the intent still waits",
     async () => {
       const h = setup({ team: DANA_AND_SAM });

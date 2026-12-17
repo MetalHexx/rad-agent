@@ -393,11 +393,10 @@ describe("an item over RPC", () => {
     expect(merges()).toBe(0);
   });
 
-  it("returns the text and the link, decided nothing, when there is no UI", async () => {
+  it("returns the text and the link when there is no UI", async () => {
     await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n" });
     const t = start("dana-reyes", { mode: "print" });
     const result = await openItem(t.session, ID, t.fake.ctx as never);
-    expect(result.decided).toBe(false);
     expect(result.text).toContain("Show where a claim stands.");
     expect(result.text).toContain(`https://github.com/${REPO}/pull/`);
     expect(t.fake.select).not.toHaveBeenCalled();
@@ -407,7 +406,7 @@ describe("an item over RPC", () => {
     await seed(h, ID, { title: "Claim status" });
     const t = start("dana-reyes");
     t.fake.invalidate();
-    await expect(openItem(t.session, ID, t.fake.ctx as never)).resolves.toMatchObject({ decided: false });
+    await expect(openItem(t.session, ID, t.fake.ctx as never)).resolves.toMatchObject({ text: expect.any(String) });
     await expect(t.run()).resolves.toBeUndefined();
     expect(merges()).toBe(0);
   });

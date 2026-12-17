@@ -11,10 +11,9 @@ import { ACCEPT_TITLE, CLOSED, COULDNT_SHOW, DECLINE_REASON_TITLE, DECLINE_TITLE
 import { showItem } from "./screen.js";
 import { say, type WorkSession } from "./session.js";
 
-/** `text` is what happened (or, with nothing to show it on, the intent itself); `decided` is whether the person accepted, declined or put it up. */
+/** `text` is what happened (or, with nothing to show it on, the intent itself). */
 export interface OpenResult {
   text: string;
-  decided: boolean;
 }
 
 const HANDED_OVER: ReadonlySet<ActionId> = new Set<ActionId>(["ask", "send-back", "revise"]);
@@ -28,7 +27,7 @@ export async function openItem(session: WorkSession, id: string, ctx: ExtensionC
   try {
     return await run(session, id, ctx);
   } catch {
-    return { text: COULDNT_SHOW, decided: false };
+    return { text: COULDNT_SHOW };
   }
 }
 
@@ -49,17 +48,17 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
   const shared = session.shared();
   if (shared === undefined) {
     say(ctx, NOT_CONNECTED, "warning");
-    return { text: NOT_CONNECTED, decided: false };
+    return { text: NOT_CONNECTED };
   }
   const fetched = await withGitHub(shared, "look at that intent", (src) => fetchItem(src, id));
   if (!fetched.ok) {
     say(ctx, fetched.text, "error");
-    return { text: fetched.text, decided: false };
+    return { text: fetched.text };
   }
   let item = fetched.value;
   if (item === undefined) {
     say(ctx, GONE, "warning");
-    return { text: GONE, decided: false };
+    return { text: GONE };
   }
 
   const briefed = new Map<string, string[]>();
@@ -90,15 +89,15 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
         : {}),
     });
 
-    if (shown.kind === "unseen") return { text: shown.text, decided: false };
-    if (shown.kind === "closed" || shown.id === "close") return { text: CLOSED, decided: false };
+    if (shown.kind === "unseen") return { text: shown.text };
+    if (shown.kind === "closed" || shown.id === "close") return { text: CLOSED };
     const action = shown.id as ActionId;
 
     if (HANDED_OVER.has(action) && session.agent !== undefined) {
       await session.agent.handOver(action as "ask" | "send-back" | "revise", current, ctx);
       const text = handedOverWords(action as "ask" | "send-back" | "revise");
       say(ctx, text);
-      return { text, decided: false };
+      return { text };
     }
 
     let reason: string | undefined;
@@ -120,11 +119,11 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
 
     if (outcome.ok) {
       say(ctx, outcome.text);
-      return { text: outcome.text, decided: true };
+      return { text: outcome.text };
     }
     if (reason !== undefined) keepReason(ctx, reason);
     say(ctx, outcome.text, "warning");
-    if (outcome.changed === undefined) return { text: outcome.text, decided: false };
+    if (outcome.changed === undefined) return { text: outcome.text };
     item = outcome.changed;
   }
 }
