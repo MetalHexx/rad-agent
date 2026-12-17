@@ -63,6 +63,9 @@ export function writeSeen(dir: string, seen: Seen): void {
     writeFileSync(tmp, `${JSON.stringify(seen, null, 2)}\n`);
     renameSync(tmp, file);
   } catch {
-    rmSync(tmp, { force: true });
+    // `force` only forgives a missing file: where a folder of the path is a file, Linux and macOS still throw.
+    try {
+      rmSync(tmp, { force: true });
+    } catch {}
   }
 }
