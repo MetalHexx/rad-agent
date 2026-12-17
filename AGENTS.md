@@ -19,7 +19,7 @@ the skills. Read a module's `AGENTS.md` before editing it.
 - **No agent attribution** in commits or pull request text: no `Co-Authored-By`, no "Generated with".
 - Commit, push and open pull requests only when asked; offer instead. Never force-push, never merge, never skip checks or hooks.
 - Before a commit: `npm run typecheck` and `npm test`. Add `render:check` when `product.json` or `templates/` changed, and the integration tests when `src/host`, startup or packaging changed.
-- pi is loaded at runtime only by `src/host/pi-runtime.ts`; `src/tui-components`, `src/settings`, `src/github` and `src/registry` import nothing from pi. Tests enforce both.
+- pi is loaded at runtime only by `src/host/pi-runtime.ts`; `src/tui-components`, `src/settings`, `src/github`, `src/registry` and `src/team` import nothing from pi. Tests enforce both.
 - The product name, command and state folder come from `product.json`, colours from `brand.json`. Never hard-code them.
 - Pins belong to the bump automation: do not hand-edit `package-lock.json`, `build/tools.json` or `build/node.json` outside the flows in `docs/maintaining.md`. pi stays exact-pinned; keep runtime dependencies few.
 - GitHub Actions are pinned by commit SHA with the version in a comment. The required check names are load-bearing (`pi-bump.yml` verifies them).
@@ -36,6 +36,7 @@ A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` sk
 - [src/settings](src/settings/AGENTS.md): the shared, pi-free settings resolver for the built-ins' own folders.
 - [src/github](src/github/AGENTS.md): the pi-free GitHub access: REST and GraphQL client, sign-in, process runner, browser opener, and the text and address cleaners they share.
 - [src/registry](src/registry/AGENTS.md): the repo registry's pi-free logic: model, recognition, impact, answers, personal entries, entry checks, refresh and bindings, and shared changes: pull requests, the write-only clone and CODEOWNERS.
+- [src/team](src/team/AGENTS.md): a team's pi-free logic: its shared repo, the team file and product owners, setting up, the instruction layers, the command guard and its words.
 - [src/update](src/update/AGENTS.md): the launch-time update check and `rad-agent update`.
 - [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
 - [test](test/AGENTS.md): unit, integration and end-to-end suites, and their support code.

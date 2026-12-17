@@ -1,0 +1,506 @@
+import { createHash } from "node:crypto";
+import type { FetchLike } from "../../src/github/client.js";
+
+/**
+ * An in-memory GitHub for the team's tests: repos with branches, commits and files, pull requests with reviews and
+ * review requests, and GraphQL by `operationName`. It answers what the client's calls need, follows the rules that
+ * matter here (own approvals, stale blobs and heads, missing approvals) and records every request. A route or
+ * operation it does not know answers 500 and is listed in `unexpected`, so a test fails loudly instead of passing on a gap.
+ * Used as a `FetchLike`, or behind a local server in the integration tests.
+ */
+
+export interface WorldPull {
+  number: number;
+  title: string;
+  body: string;
+  author: string;
+  head: string;
+  base: string;
+  state: "open" | "closed";
+  merged: boolean;
+  requested: string[];
+  reviews: Array<{ id: number; user: string; state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED"; commit: string }>;
+  comments: Array<{ user: string; body: string }>;
+}
+
+export interface WorldRepo {
+  /** `owner/name` as created. */
+  readonly name: string;
+  isPrivate: boolean;
+  /** Approving reviews a merge into the default branch needs. */
+  approvals: number;
+  /** The default branch takes no direct commits, only merged pull requests. */
+  protectedMain: boolean;
+  access: Record<string, "write" | "read">;
+  /** How many more answers to the `git/*` calls are 409, as GitHub does for a moment after `auto_init`. */
+  settling: number;
+  /** How many more merges are answered 405 although nothing stops them, as GitHub does just after a pull request opens. */
+  mergeNotReady: number;
+  readonly pulls: WorldPull[];
+  readonly defaultBranch: string | undefined;
+  branches(): string[];
+  head(branch: string): string | undefined;
+  /** Files at the head of a branch (the default branch when omitted). */
+  files(branch?: string): Record<string, string>;
+  file(path: string, branch?: string): string | undefined;
+  /** Commits on a branch's first-parent line. */
+  commitCount(branch?: string): number;
+  /** A commit made directly, to set a state up. */
+  write(path: string, text: string, branch?: string): void;
+}
+
+export interface GitHubWorld {
+  /** Who the next requests act as. */
+  login: string;
+  /** How many answers to `git/*` calls are 409 in a repo made through the API, as with `auto_init`. */
+  settleNewRepos: number;
+  requests: Array<{ method: string; path: string; operation?: string; body?: unknown }>;
+  unexpected: string[];
+  addUser(login: string): void;
+  addOrg(name: string, o?: { canCreate?: boolean }): void;
+  /** `files` given (even `{}`) makes a repo with a first commit; left out, the repo is empty. */
+  addRepo(name: string, o?: { private?: boolean; files?: Record<string, string>; access?: Record<string, "write" | "read">; approvals?: number; protectedMain?: boolean }): WorldRepo;
+  repo(name: string): WorldRepo;
+  handle(method: string, path: string, body: unknown): { status: number; body: unknown };
+  fetch: FetchLike;
+}
+
+type Answer = { status: number; body: unknown };
+type Tree = Map<string, string>;
+interface Commit {
+  sha: string;
+  parent?: string;
+  tree: string;
+  message: string;
+  author: string;
+}
+
+const sha1 = (text: string): string => createHash("sha1").update(text).digest("hex");
+const blobSha = (text: string): string => sha1(`blob ${Buffer.byteLength(text)}\0${text}`);
+const ok = (body: unknown, status = 200): Answer => ({ status, body });
+const refuse = (status: number, message: string): Answer => ({ status, body: { message } });
+const notFound = (): Answer => refuse(404, "Not Found");
+
+class RepoState implements WorldRepo {
+  isPrivate: boolean;
+  approvals = 0;
+  protectedMain = false;
+  access: Record<string, "write" | "read"> = {};
+  settling = 0;
+  mergeNotReady = 0;
+  pulls: WorldPull[] = [];
+  defaultBranch: string | undefined;
+  readonly blobs = new Map<string, string>();
+  readonly trees = new Map<string, Tree>();
+  readonly commits = new Map<string, Commit>();
+  readonly refs = new Map<string, string>();
+  /** The commit a branch was made from, so a merge applies only what the branch added. */
+  readonly madeFrom = new Map<string, string>();
+  private counter = 0;
+
+  constructor(
+    readonly name: string,
+    private readonly owner: string,
+    isPrivate: boolean,
+  ) {
+    this.isPrivate = isPrivate;
+  }
+
+  get ownerLogin(): string {
+    return this.owner;
+  }
+
+  branches(): string[] {
+    return [...this.refs.keys()];
+  }
+  head(branch: string): string | undefined {
+    return this.refs.get(branch);
+  }
+  treeAt(commit: string | undefined): Tree {
+    return commit === undefined ? new Map() : (this.trees.get(this.commits.get(commit)!.tree) ?? new Map());
+  }
+  files(branch = this.defaultBranch ?? ""): Record<string, string> {
+    return Object.fromEntries([...this.treeAt(this.refs.get(branch))].map(([path, blob]) => [path, this.blobs.get(blob)!]));
+  }
+  file(path: string, branch?: string): string | undefined {
+    return this.files(branch)[path];
+  }
+  commitCount(branch = this.defaultBranch ?? ""): number {
+    let count = 0;
+    for (let sha = this.refs.get(branch); sha !== undefined; sha = this.commits.get(sha)!.parent) count += 1;
+    return count;
+  }
+
+  storeBlob(text: string): string {
+    const sha = blobSha(text);
+    this.blobs.set(sha, text);
+    return sha;
+  }
+  storeTree(tree: Tree): string {
+    const sha = sha1(`tree ${JSON.stringify([...tree].sort())}`);
+    this.trees.set(sha, tree);
+    return sha;
+  }
+  storeCommit(tree: string, parent: string | undefined, message: string, author: string): string {
+    this.counter += 1;
+    const sha = sha1(`commit ${this.name} ${this.counter} ${tree} ${parent ?? ""} ${message}`);
+    this.commits.set(sha, { sha, ...(parent !== undefined ? { parent } : {}), tree, message, author });
+    return sha;
+  }
+  /** One commit on `branch` (made if it does not exist) with `changes` on top of its head. */
+  commit(branch: string, changes: Record<string, string>, message: string, author: string): string {
+    const parent = this.refs.get(branch);
+    const tree = new Map(this.treeAt(parent));
+    for (const [path, text] of Object.entries(changes)) tree.set(path, this.storeBlob(text));
+    const sha = this.storeCommit(this.storeTree(tree), parent, message, author);
+    this.refs.set(branch, sha);
+    if (this.defaultBranch === undefined) this.defaultBranch = branch;
+    return sha;
+  }
+  write(path: string, text: string, branch = this.defaultBranch ?? "main"): void {
+    this.commit(branch, { [path]: text }, `Write ${path}`, this.owner);
+  }
+  isAncestor(ancestor: string, of: string): boolean {
+    for (let sha: string | undefined = of; sha !== undefined; sha = this.commits.get(sha)?.parent) if (sha === ancestor) return true;
+    return false;
+  }
+  isEmpty(): boolean {
+    return this.defaultBranch === undefined;
+  }
+}
+
+const LOGIN_CASE = (text: string): string => text.toLowerCase();
+
+export function createGitHubWorld(): GitHubWorld {
+  const users = new Map<string, string>();
+  const orgs = new Map<string, { name: string; canCreate: boolean }>();
+  const repos = new Map<string, RepoState>();
+  const requests: GitHubWorld["requests"] = [];
+  const unexpected: string[] = [];
+  let nextPull = 0;
+  let nextReview = 0;
+
+  const world: GitHubWorld = {
+    login: "casey",
+    settleNewRepos: 0,
+    requests,
+    unexpected,
+    addUser: (login) => void users.set(LOGIN_CASE(login), login),
+    addOrg: (name, o) => void orgs.set(LOGIN_CASE(name), { name, canCreate: o?.canCreate ?? true }),
+    addRepo(name, o) {
+      const owner = name.split("/")[0]!;
+      const repo = new RepoState(name, owner, o?.private ?? true);
+      repo.approvals = o?.approvals ?? 0;
+      repo.protectedMain = o?.protectedMain ?? false;
+      repo.access = Object.fromEntries(Object.entries(o?.access ?? {}).map(([login, level]) => [LOGIN_CASE(login), level]));
+      repos.set(LOGIN_CASE(name), repo);
+      if (o?.files !== undefined) repo.commit("main", o.files, "Initial commit", owner);
+      return repo;
+    },
+    repo(name) {
+      const found = repos.get(LOGIN_CASE(name));
+      if (!found) throw new Error(`no repo ${name} in the world`);
+      return found;
+    },
+    handle: (method, path, body) => handle(method, path, body),
+    fetch: async (url, init) => {
+      const target = new URL(url);
+      const text = init.body;
+      const answer = handle(init.method ?? "GET", target.pathname + target.search, text === undefined ? undefined : (JSON.parse(text) as unknown));
+      const empty = answer.status === 204 || answer.body === undefined;
+      return new Response(empty ? null : JSON.stringify(answer.body), { status: answer.status, headers: { "content-type": "application/json" } });
+    },
+  };
+
+  const known = (login: string): string | undefined => users.get(LOGIN_CASE(login)) ?? orgs.get(LOGIN_CASE(login))?.name ?? (LOGIN_CASE(login) === LOGIN_CASE(world.login) ? world.login : undefined);
+
+  /** What `login` can do in the repo: `admin` is the owner, `none` cannot even see a private repo. */
+  const levelOf = (repo: RepoState, login: string): "admin" | "write" | "read" | "none" => {
+    if (LOGIN_CASE(login) === LOGIN_CASE(repo.ownerLogin) && !orgs.has(LOGIN_CASE(repo.ownerLogin))) return "admin";
+    return repo.access[LOGIN_CASE(login)] ?? (repo.isPrivate ? "none" : "read");
+  };
+  const canWrite = (repo: RepoState, login: string): boolean => ["admin", "write"].includes(levelOf(repo, login));
+
+  function handle(method: string, rawPath: string, body: unknown): Answer {
+    const [pathname = "", query = ""] = rawPath.split("?");
+    const path = decodeURIComponent(pathname);
+    const params = new URLSearchParams(query);
+    const operation = path === "/graphql" && typeof body === "object" && body !== null ? String((body as Record<string, unknown>).operationName) : undefined;
+    requests.push({ method, path: rawPath, ...(operation !== undefined ? { operation } : {}), ...(body !== undefined ? { body } : {}) });
+
+    const answer = route(method, path, params, (body ?? {}) as Record<string, unknown>);
+    if (answer) return answer;
+    unexpected.push(`${method} ${path}${operation ? ` ${operation}` : ""}`);
+    return refuse(500, `the world does not know ${method} ${path}`);
+  }
+
+  function route(method: string, path: string, params: URLSearchParams, body: Record<string, unknown>): Answer | undefined {
+    const login = world.login;
+    if (method === "GET" && path === "/user") return ok({ login });
+    if (method === "GET" && path === "/user/orgs") return ok([...orgs.values()].map((org) => ({ login: org.name })));
+    const user = /^\/users\/([^/]+)$/.exec(path);
+    if (method === "GET" && user) {
+      const found = known(user[1]!);
+      return found ? ok({ login: found }) : notFound();
+    }
+    if (method === "POST" && path === "/user/repos") return createRepo(login, login, body);
+    const org = /^\/orgs\/([^/]+)\/repos$/.exec(path);
+    if (method === "POST" && org) {
+      const found = orgs.get(LOGIN_CASE(org[1]!));
+      if (!found) return notFound();
+      return found.canCreate ? createRepo(found.name, login, body) : refuse(403, "You do not have permission to create repositories in this organization.");
+    }
+    if (method === "POST" && path === "/graphql") return graphql(body);
+
+    const scoped = /^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(path);
+    if (!scoped) return undefined;
+    const repo = repos.get(LOGIN_CASE(`${scoped[1]}/${scoped[2]}`));
+    if (!repo || levelOf(repo, login) === "none") return notFound();
+    return repoRoute(repo, method, scoped[3] ?? "", params, body);
+  }
+
+  function createRepo(owner: string, creator: string, body: Record<string, unknown>): Answer {
+    const name = String(body.name);
+    const full = `${owner}/${name}`;
+    if (repos.has(LOGIN_CASE(full))) return { status: 422, body: { message: "Repository creation failed.", errors: [{ message: "name already exists on this account" }] } };
+    const repo = world.addRepo(full, { private: body.private !== false, access: { [creator]: "write" }, ...(body.auto_init === true ? { files: { "README.md": `# ${name}\n` } } : {}) });
+    repo.settling = world.settleNewRepos;
+    return ok({ full_name: full, private: repo.isPrivate, default_branch: repo.defaultBranch ?? "main" }, 201);
+  }
+
+  function visibleFacts(repo: RepoState, level: string): unknown {
+    return { full_name: repo.name, private: repo.isPrivate, default_branch: repo.defaultBranch ?? "main", permissions: { push: level === "admin" || level === "write" }, allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true };
+  }
+
+  function graphql(body: Record<string, unknown>): Answer | undefined {
+    const operation = body.operationName;
+    if (operation !== "Team" && operation !== "Instructions") return undefined;
+    const variables = (body.variables ?? {}) as Record<string, unknown>;
+    const repo = repos.get(LOGIN_CASE(`${String(variables.owner)}/${String(variables.name)}`));
+    const level = repo ? levelOf(repo, world.login) : "none";
+    if (!repo || level === "none") return ok({ data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }] });
+    const branch = repo.defaultBranch;
+    const fields: Record<string, unknown> = {
+      nameWithOwner: repo.name,
+      isPrivate: repo.isPrivate,
+      isEmpty: repo.isEmpty(),
+      viewerPermission: level === "admin" ? "ADMIN" : level === "write" ? "WRITE" : "READ",
+      defaultBranchRef: branch === undefined ? null : { name: branch, target: { oid: repo.head(branch) } },
+    };
+    for (const alias of String(body.query).matchAll(/(\w+):\s*object\(expression:\s*"HEAD:([^"]+)"\)/g)) {
+      const text = branch === undefined ? undefined : repo.file(alias[2]!, branch);
+      fields[alias[1]!] = text === undefined ? null : { oid: blobSha(text), text, isTruncated: false };
+    }
+    return ok({ data: { viewer: { login: world.login }, repository: fields } });
+  }
+
+  function repoRoute(repo: RepoState, method: string, rest: string, params: URLSearchParams, body: Record<string, unknown>): Answer | undefined {
+    const login = world.login;
+    const level = levelOf(repo, login);
+    const author = login;
+    if (method === "GET" && rest === "") return ok(visibleFacts(repo, level));
+
+    const permission = /^\/collaborators\/([^/]+)\/permission$/.exec(rest);
+    if (method === "GET" && permission) {
+      const who = known(permission[1]!);
+      return who ? ok({ permission: levelOf(repo, who) }) : notFound();
+    }
+
+    const contents = /^\/contents\/(.+)$/.exec(rest);
+    if (contents) return contentsRoute(repo, method, contents[1]!, params, body);
+
+    if (rest.startsWith("/git/")) {
+      if (repo.isEmpty()) return refuse(409, "Git Repository is empty.");
+      if (repo.settling > 0) {
+        repo.settling -= 1;
+        return refuse(409, "Git Repository is empty.");
+      }
+      return gitRoute(repo, method, rest.slice("/git".length), body, author);
+    }
+
+    return pullsRoute(repo, method, rest, params, body, author);
+  }
+
+  function contentsRoute(repo: RepoState, method: string, path: string, params: URLSearchParams, body: Record<string, unknown>): Answer | undefined {
+    if (method === "GET") {
+      const ref = params.get("ref") ?? repo.defaultBranch;
+      const commit = ref === null || ref === undefined ? undefined : (repo.head(ref) ?? (repo.commits.has(ref) ? ref : undefined));
+      const text = commit === undefined ? undefined : [...repo.treeAt(commit)].find(([name]) => name === path);
+      if (!text) return notFound();
+      const content = repo.blobs.get(text[1])!;
+      return ok({ type: "file", path, sha: text[1], encoding: "base64", content: Buffer.from(content, "utf8").toString("base64") });
+    }
+    if (method !== "PUT") return undefined;
+    if (!canWrite(repo, world.login)) return notFound();
+    const text = Buffer.from(String(body.content), "base64").toString("utf8");
+    const message = String(body.message);
+    if (repo.isEmpty()) {
+      if (body.branch !== undefined) return refuse(404, "Branch not found");
+      const commit = repo.commit("main", { [path]: text }, message, world.login);
+      return ok({ content: { sha: blobSha(text) }, commit: { sha: commit } }, 201);
+    }
+    const branch = typeof body.branch === "string" ? body.branch : repo.defaultBranch!;
+    const head = repo.head(branch);
+    if (head === undefined) return refuse(404, `Branch ${branch} not found`);
+    if (repo.protectedMain && branch === repo.defaultBranch) return refuse(409, "Changes must be made through a pull request.");
+    const existing = repo.treeAt(head).get(path);
+    if (existing !== undefined) {
+      if (body.sha === undefined) return refuse(422, "Invalid request. \"sha\" wasn't supplied.");
+      if (body.sha !== existing) return refuse(409, `${path} does not match ${String(body.sha)}`);
+    }
+    const commit = repo.commit(branch, { [path]: text }, message, world.login);
+    return ok({ content: { sha: blobSha(text) }, commit: { sha: commit } }, existing === undefined ? 201 : 200);
+  }
+
+  function gitRoute(repo: RepoState, method: string, rest: string, body: Record<string, unknown>, author: string): Answer | undefined {
+    if (!canWrite(repo, author) && method !== "GET") return notFound();
+    const ref = /^\/ref\/heads\/(.+)$/.exec(rest);
+    if (method === "GET" && ref) {
+      const head = repo.head(ref[1]!);
+      return head === undefined ? notFound() : ok({ ref: `refs/heads/${ref[1]}`, object: { sha: head } });
+    }
+    if (method === "POST" && rest === "/refs") {
+      const name = String(body.ref).replace(/^refs\/heads\//, "");
+      if (repo.head(name) !== undefined) return refuse(422, "Reference already exists");
+      if (!repo.commits.has(String(body.sha))) return refuse(422, "Object does not exist");
+      repo.refs.set(name, String(body.sha));
+      repo.madeFrom.set(name, String(body.sha));
+      return ok({ ref: `refs/heads/${name}`, object: { sha: String(body.sha) } }, 201);
+    }
+    const commitOf = /^\/commits\/([0-9a-f]{40})$/.exec(rest);
+    if (method === "GET" && commitOf) {
+      const commit = repo.commits.get(commitOf[1]!);
+      return commit ? ok({ sha: commit.sha, tree: { sha: commit.tree } }) : notFound();
+    }
+    if (method === "POST" && rest === "/trees") {
+      const tree = new Map(repo.trees.get(String(body.base_tree)) ?? []);
+      for (const entry of body.tree as Array<{ path: string; content: string }>) tree.set(entry.path, repo.storeBlob(entry.content));
+      return ok({ sha: repo.storeTree(tree) }, 201);
+    }
+    if (method === "POST" && rest === "/commits") {
+      const parent = (body.parents as string[])[0];
+      return ok({ sha: repo.storeCommit(String(body.tree), parent, String(body.message), author) }, 201);
+    }
+    const heads = /^\/refs\/heads\/(.+)$/.exec(rest);
+    if (heads && method === "PATCH") {
+      const name = heads[1]!;
+      const current = repo.head(name);
+      if (current === undefined) return refuse(422, "Reference does not exist");
+      if (repo.protectedMain && name === repo.defaultBranch) return refuse(422, `Protected branch update failed for refs/heads/${name}.`);
+      if (body.force !== true && !repo.isAncestor(current, String(body.sha))) return refuse(422, "Update is not a fast forward");
+      repo.refs.set(name, String(body.sha));
+      return ok({ ref: `refs/heads/${name}`, object: { sha: String(body.sha) } });
+    }
+    if (heads && method === "DELETE") {
+      const name = heads[1]!;
+      if (repo.head(name) === undefined) return refuse(422, "Reference does not exist");
+      if (name === repo.defaultBranch) return refuse(422, "Cannot delete the default branch");
+      repo.refs.delete(name);
+      return { status: 204, body: undefined };
+    }
+    return undefined;
+  }
+
+  /** The paths a branch changed since it was made, and what it holds there. */
+  function changesOf(repo: RepoState, pull: WorldPull): Record<string, string> {
+    const start = repo.madeFrom.get(pull.head) ?? repo.head(pull.base);
+    const before = repo.treeAt(start);
+    const changes: Record<string, string> = {};
+    for (const [path, blob] of repo.treeAt(repo.head(pull.head))) if (before.get(path) !== blob) changes[path] = repo.blobs.get(blob)!;
+    return changes;
+  }
+
+  function pullFacts(repo: RepoState, pull: WorldPull): unknown {
+    const id = [...repos.values()].indexOf(repo) + 1;
+    return {
+      number: pull.number,
+      state: pull.state,
+      merged: pull.merged,
+      head: { sha: repo.head(pull.head), ref: pull.head, repo: { id } },
+      base: { ref: pull.base, repo: { id } },
+    };
+  }
+
+  function pullsRoute(repo: RepoState, method: string, rest: string, params: URLSearchParams, body: Record<string, unknown>, author: string): Answer | undefined {
+    if (method === "POST" && rest === "/pulls") {
+      const head = String(body.head);
+      const base = String(body.base);
+      const headSha = repo.head(head);
+      if (headSha === undefined || repo.head(base) === undefined) return refuse(422, "Validation Failed: head or base is not a branch");
+      if (headSha === repo.head(base)) return refuse(422, "Validation Failed: No commits between base and head");
+      const pull: WorldPull = { number: (nextPull += 1), title: String(body.title), body: String(body.body ?? ""), author, head, base, state: "open", merged: false, requested: [], reviews: [], comments: [] };
+      repo.pulls.push(pull);
+      return ok({ number: pull.number }, 201);
+    }
+    const pullPath = /^\/pulls\/(\d+)(\/.*)?$/.exec(rest);
+    const comment = /^\/issues\/(\d+)\/comments$/.exec(rest);
+    const number = Number((pullPath ?? comment)?.[1]);
+    const pull = repo.pulls.find((candidate) => candidate.number === number);
+    if (!pullPath && !comment) return undefined;
+    if (!pull) return notFound();
+    const sub = pullPath?.[2] ?? "";
+
+    if (comment && method === "POST") {
+      pull.comments.push({ user: author, body: String(body.body) });
+      return ok({ id: pull.comments.length }, 201);
+    }
+    if (method === "GET" && sub === "") return ok(pullFacts(repo, pull));
+    if (method === "PATCH" && sub === "") {
+      if (body.title !== undefined) pull.title = String(body.title);
+      if (body.body !== undefined) pull.body = String(body.body);
+      if (body.state === "closed") pull.state = "closed";
+      return ok(pullFacts(repo, pull));
+    }
+    if (method === "GET" && sub === "/files") {
+      const page = Number(params.get("page") ?? 1);
+      const size = Number(params.get("per_page") ?? 30);
+      const names = Object.keys(changesOf(repo, pull)).map((filename) => ({ filename, status: "added" }));
+      return ok(names.slice((page - 1) * size, page * size));
+    }
+    if (method === "POST" && sub === "/requested_reviewers") {
+      const names = body.reviewers as string[];
+      for (const name of names) {
+        if (LOGIN_CASE(name) === LOGIN_CASE(pull.author)) return refuse(422, "Review cannot be requested from pull request author.");
+        if (!canWrite(repo, name)) return refuse(422, "Reviews may only be requested from collaborators. One or more of the users or teams you specified is not a collaborator of the repository.");
+      }
+      for (const name of names) if (!pull.requested.some((have) => LOGIN_CASE(have) === LOGIN_CASE(name))) pull.requested.push(name);
+      return ok({ number: pull.number }, 201);
+    }
+    if (method === "POST" && sub === "/reviews") {
+      const event = String(body.event);
+      if (LOGIN_CASE(author) === LOGIN_CASE(pull.author) && (event === "APPROVE" || event === "REQUEST_CHANGES")) {
+        return refuse(422, event === "APPROVE" ? "Unprocessable Entity: Can not approve your own pull request" : "Unprocessable Entity: Can not request changes on your own pull request");
+      }
+      if (body.commit_id !== undefined && body.commit_id !== repo.head(pull.head)) return refuse(422, "Unprocessable Entity: Head branch was modified. Review and try the merge again.");
+      const state = event === "APPROVE" ? "APPROVED" : event === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : "COMMENTED";
+      pull.reviews.push({ id: (nextReview += 1), user: author, state, commit: String(body.commit_id ?? repo.head(pull.head)) });
+      pull.requested = pull.requested.filter((name) => LOGIN_CASE(name) !== LOGIN_CASE(author));
+      return ok({ id: nextReview });
+    }
+    if (method === "PUT" && sub === "/merge") return mergeRoute(repo, pull, body, author);
+    return undefined;
+  }
+
+  function mergeRoute(repo: RepoState, pull: WorldPull, body: Record<string, unknown>, author: string): Answer {
+    if (pull.state !== "open") return refuse(405, "Pull Request is not mergeable");
+    if (body.sha !== undefined && body.sha !== repo.head(pull.head)) return refuse(409, "Head branch was modified. Review and try the merge again.");
+    if (repo.mergeNotReady > 0) {
+      repo.mergeNotReady -= 1;
+      return refuse(405, "Base branch was modified. Review and try the merge again.");
+    }
+    const latest = new Map<string, WorldPull["reviews"][number]>();
+    for (const review of pull.reviews) if (review.state !== "COMMENTED") latest.set(LOGIN_CASE(review.user), review);
+    const counted = [...latest.values()].filter((review) => LOGIN_CASE(review.user) !== LOGIN_CASE(pull.author) && canWrite(repo, review.user));
+    if (counted.some((review) => review.state === "CHANGES_REQUESTED")) return refuse(405, "Changes were requested on this pull request.");
+    if (pull.base === repo.defaultBranch && counted.filter((review) => review.state === "APPROVED").length < repo.approvals) {
+      return refuse(405, `At least ${repo.approvals} approving review is required by reviewers with write access.`);
+    }
+    if (!canWrite(repo, author)) return notFound();
+    const merged = repo.commit(pull.base, changesOf(repo, pull), `Merge pull request #${pull.number}`, author);
+    pull.state = "closed";
+    pull.merged = true;
+    return ok({ merged: true, sha: merged });
+  }
+
+  return world;
+}

@@ -14,7 +14,7 @@ function tsFiles(dir: string): string[] {
 }
 
 /** Folders that must not mention pi at all, so they work with any host and any theme. */
-const PI_FREE_DIRS = ["tui-components", "settings", "registry", "github"];
+const PI_FREE_DIRS = ["tui-components", "settings", "registry", "github", "team"];
 
 const PI = String.raw`["']@earendil-works\/`;
 

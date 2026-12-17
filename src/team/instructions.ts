@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { GitHubError, badResponse, isRecord, type GitHubSource } from "../github/client.js";
+import { graphql } from "../github/graphql.js";
+import { keysIn, readScalar, splitFacts } from "./fields.js";
+import { repoVariables } from "./shared.js";
+import { INSTRUCTIONS_LAST_LINES, PERSON_LAYER_TITLE, TEAM_LAYER_TITLE } from "./words.js";
+
+/** The characters a layer may add; the rest is left out. */
+export const MAX_LAYER = 6000;
+
+/** The agent's instructions for one topic, from the three places they can come from. */
+export interface Layers {
+  /** What ships with the product. */
+  fallback: string;
+  team?: { text: string; replaces: boolean };
+  person?: string;
+}
+
+const TOPIC = /^[a-z][a-z0-9-]*$/;
+const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
+
+/** One layer's text as the agent may read it: line breaks kept, control and format characters removed, capped. */
+function cleaned(text: string): string {
+  const kept = text.replace(/\r\n?/g, "\n").replace(INVISIBLE, (char) => (char === "\n" || char === "\t" ? char : ""));
+  const characters = [...kept.trim()];
+  return characters.length <= MAX_LAYER ? characters.join("") : characters.slice(0, MAX_LAYER).join("").trimEnd();
+}
+
+/**
+ * The default first, then the team's (which takes the default's place when it says so), then the person's own, and
+ * always the two fixed lines from code: the team's instructions win a conflict, and nothing here moves a decision.
+ */
+export function composeInstructions(l: Layers): string {
+  const team = l.team ? cleaned(l.team.text) : "";
+  const person = l.person === undefined ? "" : cleaned(l.person);
+  const parts: string[] = [];
+  if (!(l.team?.replaces && team !== "")) parts.push(l.fallback.trim());
+  if (team !== "") parts.push(`${TEAM_LAYER_TITLE}\n${team}`);
+  if (person !== "") parts.push(`${PERSON_LAYER_TITLE}\n${person}`);
+  parts.push(INSTRUCTIONS_LAST_LINES);
+  return parts.filter((part) => part !== "").join("\n\n");
+}
+
+/** The person's own preferences for a topic: `<dir>/instructions/<topic>.md`, or undefined when there is none. */
+export function readPersonLayer(dir: string, topic: string): string | undefined {
+  if (!TOPIC.test(topic)) return undefined;
+  try {
+    const text = readFileSync(join(dir, "instructions", `${topic}.md`), "utf8");
+    return text.trim() === "" ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the facts at the top of a team file say `replaces_default: true`. */
+function replacesDefault(facts: string[]): boolean {
+  const keys = keysIn(facts, 0, facts.length);
+  const key = keys.ok ? keys.keys.find((candidate) => candidate.key === "replaces_default") : undefined;
+  return key !== undefined && readScalar(key.rest)?.toLowerCase() === "true";
+}
+
+/**
+ * The team's file for each topic, `team/instructions/<topic>.md` on the main branch, in one request. A topic with no
+ * file, or one too large for GitHub to send whole, has none. `text` is what the agent reads, without the facts.
+ */
+export async function fetchTeamLayers(
+  src: GitHubSource,
+  topics: readonly string[],
+): Promise<Record<string, { text: string; replaces: boolean; sha: string } | undefined>> {
+  const bad = topics.find((topic) => !TOPIC.test(topic));
+  if (bad !== undefined) throw new Error(`not a topic: ${bad}`);
+  if (topics.length === 0) return {};
+  const fields = topics
+    .map((topic, index) => `t${index}: object(expression: "HEAD:team/instructions/${topic}.md") { ... on Blob { oid text isTruncated } }`)
+    .join("\n  ");
+  const data = await graphql(src, {
+    name: "Instructions",
+    query: `query Instructions($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {\n  ${fields}\n  }\n}`,
+    variables: repoVariables(src),
+  });
+  const repository = data.repository;
+  if (!isRecord(repository)) throw new GitHubError("not-found", "GitHub answered with no repository");
+  const layers: Record<string, { text: string; replaces: boolean; sha: string } | undefined> = {};
+  topics.forEach((topic, index) => {
+    const blob = repository[`t${index}`];
+    if (blob === null || blob === undefined) {
+      layers[topic] = undefined;
+      return;
+    }
+    if (!isRecord(blob) || typeof blob.text !== "string" || typeof blob.oid !== "string") throw badResponse("the instructions");
+    if (blob.isTruncated === true) {
+      layers[topic] = undefined;
+      return;
+    }
+    const { facts, body } = splitFacts(blob.text);
+    layers[topic] = { text: body, replaces: replacesDefault(facts), sha: blob.oid };
+  });
+  return layers;
+}
