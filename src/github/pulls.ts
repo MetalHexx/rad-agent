@@ -101,7 +101,6 @@ export async function mergePull(
   return { ok: false, status: reply.status, message: messageOf(reply.text) };
 }
 
-
 /** Changes a pull request's title or body, or closes it. */
 export async function updatePull(src: GitHubSource, number: number, change: { title?: string; body?: string; state?: "closed" }): Promise<void> {
   await authed(src, { method: "PATCH", path: `${repoApi(src)}/pulls/${number}`, body: change });

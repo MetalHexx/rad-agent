@@ -1,6 +1,6 @@
 # src/extensions
 
-The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable) `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command), `team` (`/team` and the command guard) and `work` (`/work`, the startup notice and the agent's two tools). Each is a thin shell over pi's public extension API.
+The built-in pi extensions every build ships, one folder each: `branding` (the startup header and the terminal title), `welcome` (the sign-in window, shown while no model provider is usable), `repo-registry` (the repo registry's prompt section, query tools, bind tool, write tool and `/repo-registry` command), `team` (`/team` and the command guard) and `work` (`/work`, the startup notice and the agent's two tools). Each is a thin shell over pi's public extension API.
 
 ## Owns
 

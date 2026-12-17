@@ -42,6 +42,7 @@ The repo registry's pi-free logic: the validated read model, recognition of wher
 - Personal entries only add. Shared wins every collision (name, group name, or `github`, ignoring case): the personal entry is left out and reported in `clashes`. A pending entry the shared copy now has is `settled` and `settlePromotions` removes it, but only when it waits on the connected registry's pull request; one promoted to another registry, or with none connected, stays a clash and stays in the file.
 - `mergePersonal` never mutates the parsed registry, and `indexRegistry` is unchanged, so every read sees personal entries.
 - The 500-character description limit is a write rule in `checks.ts`; reads never reject length. New names follow the registry's slug rule (`SLUG`), and `checkRepoEdit` checks only the fields being changed.
+- `src/team` and `src/work` also use `yamlScalar` (how their files write a value), and the team's command guard uses `findGitLocation` and `remoteIdentity`: change any of the three with care, because what a team's shared repo holds or lets through changes with it.
 - `fragment.ts` handles only the registry's own YAML subset and refuses the rest (anchors, aliases, tags, flow mappings, duplicate keys, mixed line endings and the like) with the file and line, so a person makes that change by hand.
 - An edit in `fragment.ts` touches only its own extents: every other byte, comment and line ending stays.
 - `planChange` re-reads each written text with `readOutline` against the expected outline; a mismatch refuses and nothing is written.
