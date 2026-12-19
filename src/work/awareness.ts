@@ -8,8 +8,8 @@ export const WORK_ITEMS_DESCRIPTION = "Load tools to start, find or open work it
 /** Exactly this: adding `additionalProperties` alone would take the section and the tool over their ceiling. */
 export const WORK_ITEMS_PARAMETERS = { type: "object", properties: {} } as const;
 
-const TEAM = "The team writes ideas up as work items in a shared repo.";
-const OFFER = "something for the team to consider, offer once to start one with work_items. Just do coding requests.";
+const TEAM = "Team ideas are work items in a shared repo.";
+const OFFER = "an idea, offer once to write it up with work_items. If it could be an idea or a job to build, ask which first.";
 
 /**
  * The section for the session, from what was last seen of the person. The role only words this text: every decision

@@ -18,6 +18,11 @@ describe("the always-on section", () => {
     expect(none).toContain("No team is connected");
   });
 
+  it("asks which when a message could be an idea or a job, and only when a team is connected", () => {
+    for (const text of [owner, member]) expect(text).toMatch(/could be an idea or a job to build, ask which first/);
+    expect(none).not.toContain("ask which");
+  });
+
   it("keeps the loading tool's parameters exactly empty", () => {
     expect(WORK_ITEMS_PARAMETERS).toEqual({ type: "object", properties: {} });
   });
