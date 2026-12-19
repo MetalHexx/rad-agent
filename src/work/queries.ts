@@ -196,7 +196,8 @@ function readPull(node: Record<string, unknown>): PullData {
     changedFiles: isCount(node.changedFiles) ? node.changedFiles : 0,
     ...(typeof node.reviewDecision === "string" ? { reviewDecision: node.reviewDecision } : {}),
     files: nodesOf(node.files, what).map((file) => ({ path: text(file.path, what), changeType: text(file.changeType, what) })),
-    commentList: nodesOf(comments, what).map((comment) => {
+    // Only `Item` asks for the comments themselves; the Board asks for their count, and a pull request with no list has none.
+    commentList: (comments.nodes === undefined ? [] : nodesOf(comments, what)).map((comment) => {
       const login = loginOf(comment.author);
       return { ...(login !== undefined ? { login } : {}), at: text(comment.createdAt, what), body: typeof comment.body === "string" ? comment.body : "" };
     }),

@@ -334,7 +334,8 @@ export function createGitHubWorld(): GitHubWorld {
     return counted.filter((review) => review.state === "APPROVED").length >= repo.approvals ? "APPROVED" : "REVIEW_REQUIRED";
   };
 
-  function pullNode(repo: RepoState, pull: WorldPull): unknown {
+  /** `commentList` false answers `comments` with its count only, as GitHub does for the Board, which selects nothing else of it. */
+  function pullNode(repo: RepoState, pull: WorldPull, commentList = true): unknown {
     const changes = Object.keys(changesOf(repo, pull));
     const before = repo.treeAt(repo.madeFrom.get(pull.head) ?? repo.head(pull.base));
     const person = (login: string | undefined, ghost = false): unknown => (login === undefined || ghost ? null : { login });
@@ -360,7 +361,10 @@ export function createGitHubWorld(): GitHubWorld {
       reviews: {
         nodes: pull.reviews.map((review) => ({ author: { login: review.user }, state: review.state, submittedAt: review.at, body: review.body, commit: { oid: review.commit } })),
       },
-      comments: { totalCount: pull.comments.length, nodes: pull.comments.map((comment) => ({ author: { login: comment.user }, createdAt: comment.at, body: comment.body })) },
+      comments: {
+        totalCount: pull.comments.length,
+        ...(commentList ? { nodes: pull.comments.map((comment) => ({ author: { login: comment.user }, createdAt: comment.at, body: comment.body })) } : {}),
+      },
       closing: { nodes: pull.state === "closed" && !pull.merged ? [{ createdAt: pull.closedAt, actor: person(pull.closedBy) }] : [] },
     };
   }
@@ -386,7 +390,7 @@ export function createGitHubWorld(): GitHubWorld {
     const pulls = (pick: (pull: WorldPull) => boolean): WorldPull[] => repo.pulls.filter(pick);
     if (operation === "Board" && query.includes("pullRequests(")) {
       const open = pulls((pull) => pull.state === "open");
-      fields.pullRequests = { totalCount: open.length, nodes: open.slice(0, PAGE).map((pull) => pullNode(repo, pull)) };
+      fields.pullRequests = { totalCount: open.length, nodes: open.slice(0, PAGE).map((pull) => pullNode(repo, pull, false)) };
     }
     if (operation === "Board" && query.includes("refs(")) {
       const names = repo.branches().filter((name) => name.startsWith("work/")).map((name) => name.slice("work/".length)).sort().reverse();

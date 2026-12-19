@@ -22,7 +22,8 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 
 ## Pitfalls
 
-- With `refPrefix: "refs/heads/work/"` a ref's `name` has no prefix, while `headRefName` does. `requestedReviewer` is `{}` for a team; an `author` can be null (shown as someone).
+- With `refPrefix: "refs/heads/work/"` a ref's `name` has no prefix, while `headRefName` does, so GitHub counts no `associatedPullRequests` on it, ever: the board leaves an open pull request's branch out of the drafts because it read that pull request, not because of the count. `requestedReviewer` is `{}` for a team; an `author` can be null (shown as someone).
+- A reader may require only what every query that feeds it selects: the Board asks for a pull request's comment count and not its comments, so `commentList` is empty there.
 - `reviewDecision` stays `CHANGES_REQUESTED` until the person who asked for changes approves, so an owner accepting after a send-back approves first.
 - A new pull request can list no files for a moment, and a merge just after one opens can answer 405: both are looked at again, never merged blind.
 - A truncated blob has no usable text: the item is `unreadable` and only linked to.
