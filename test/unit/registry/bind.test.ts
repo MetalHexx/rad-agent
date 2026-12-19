@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cloneRepo, defaultCloneParent, planFolderBinding, verifyBindingPath, verifyFolder, writeBinding } from "../../../src/registry/bind.js";
 import { readBindings, type BindingsFile } from "../../../src/registry/bindings.js";
 import { findGitLocation } from "../../../src/registry/location.js";
-import { neutralCwd, type RunCommand, type RunOptions, type RunResult } from "../../../src/registry/run.js";
+import { neutralCwd, type RunCommand, type RunOptions, type RunResult } from "../../../src/github/run.js";
 import { indexRegistry } from "../../../src/registry/tree.js";
 import { makeGitRepo, makeWorktree, smallRegistries, toRegistry } from "../../support/registry-fixtures.js";
 

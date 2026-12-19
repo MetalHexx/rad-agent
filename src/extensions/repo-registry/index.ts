@@ -2,14 +2,14 @@ import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-codi
 import type { Product } from "../../product.js";
 import { awarenessSection } from "../../registry/awareness.js";
 import { readBindings } from "../../registry/bindings.js";
-import { borrowGitHubToken } from "../../registry/credentials.js";
-import type { FetchLike } from "../../registry/github.js";
+import { borrowGitHubToken } from "../../github/credentials.js";
+import type { FetchLike } from "../../github/client.js";
 import { draftFromFolder } from "../../registry/draft.js";
 import { clashNotice, damagedCopyNotice, personalUnreadableNotice, refreshNotice, settingsNotice, type Notice } from "../../registry/notices.js";
 import { EMPTY_PERSONAL, readPersonal } from "../../registry/personal.js";
 import { findStanding } from "../../registry/recognize.js";
 import { refreshRegistry } from "../../registry/refresh.js";
-import type { RunCommand } from "../../registry/run.js";
+import type { RunCommand } from "../../github/run.js";
 import { loadRepoRegistrySettings, REPO_REGISTRY, repoRegistrySettingsSpec } from "../../registry/settings.js";
 import { readCopy, readSyncState, registryFiles } from "../../registry/store.js";
 import { builtinDir, ensureSchemaCopy, settingsSchema } from "../../settings/index.js";

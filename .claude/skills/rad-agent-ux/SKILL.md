@@ -12,8 +12,8 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
 
 1. **Calm and short.** Say what, why and what next, in plain words. No decoration that carries no information.
 2. **pi first.** Climb only as far as you must: `ctx.ui` calls (notify, title, status) → header/footer/widget
-   factories → `ctx.ui.custom` (overlays). Never build a second renderer. For generic UI (measuring width, lists,
-   boxes) pi-tui is the tool; do not rebuild it here. (We do not import pi-tui yet: see "Where things live".)
+   factories → `ctx.ui.custom` (overlays). Never build a second renderer. For generic UI (measuring width, wrapping,
+   Markdown) pi-tui is the tool, reached only through the text kit: see "Where things live".
 3. **Brand by role, never by hex.** Ask the painter for `accent`, `highlight` and so on. Colours live in
    `brand.json`; names live in `product.json`. Use brand colours for identity moments (banner, welcome frame) and
    pi's theme for everything else, so the user's own theme still rules their screen.
@@ -42,9 +42,9 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
 - `src/extensions/<name>/`: one folder per built-in, a thin shell that wires a screen into pi. Screens
   (`create…Component`) live in `src/tui-components/`, so they can be tested without pi.
 - **Extract on the second user.** Code used by one screen stays in that screen. No component kit for one caller.
-- pi-tui is parked: our extensions are handed to pi as an inline factory, so importing pi-tui directly might
-  load a second copy (pi's packages doc warns that a physical copy of a host-provided package can duplicate classes;
-  whether an inline factory hits that is untested), and the boundary test forbids it. Test before changing that.
+- pi-tui is reached only through the text kit (`PiRuntime.textKit`, in `src/host/pi-runtime.ts`), which loads it on first use and
+  returns strings. Never use its components, keys or classes: a second copy of them handed to pi would duplicate classes.
+  `src/tui-components` sees only the `TextKit` interface (`PLAIN_KIT` is the fallback).
 
 ## Before calling it done
 

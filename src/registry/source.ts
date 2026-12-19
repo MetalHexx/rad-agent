@@ -11,7 +11,7 @@ import { CODEOWNERS_PATHS } from "./codeowners.js";
 import { remoteIdentity } from "./identity.js";
 import { findGitLocation } from "./location.js";
 import { validGithub } from "./model.js";
-import { gitEnv, neutralCwd, promptlessGitEnv, runCommand, type RunCommand, type RunResult } from "./run.js";
+import { gitEnv, neutralCwd, promptlessGitEnv, runCommand, type RunCommand, type RunResult } from "../github/run.js";
 import { writeAtomic, type RegistryFiles } from "./store.js";
 import { sanitizeRegistryText } from "./text.js";
 import { PRODUCT } from "../product.js";

@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { gitEnv, neutralCwd, runCommand } from "../../../src/registry/run.js";
+import { gitEnv, neutralCwd, runCommand } from "../../../src/github/run.js";
 
 const node = (script: string, input?: string, timeoutMs = 10_000) =>
   runCommand(process.execPath, ["-e", script], { cwd: tmpdir(), input, timeoutMs });

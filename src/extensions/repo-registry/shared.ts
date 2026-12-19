@@ -1,6 +1,6 @@
 import type { RepoFields } from "../../registry/checks.js";
 import type { Change as PlanChange } from "../../registry/change.js";
-import type { FetchLike } from "../../registry/github.js";
+import type { FetchLike } from "../../github/client.js";
 import {
   addDomain,
   addRepo,
@@ -16,7 +16,7 @@ import {
 } from "../../registry/personal.js";
 import { openChange, prepareChange, type ProposeEnv } from "../../registry/propose.js";
 import { checkPull, mergeChange, ownBranch, prepareMerge, type PullsEnv } from "../../registry/pulls.js";
-import type { RunCommand } from "../../registry/run.js";
+import type { RunCommand } from "../../github/run.js";
 import {
   addDomainLines,
   addRepoLines,

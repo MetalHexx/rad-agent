@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { borrowGitHubToken } from "../../../src/registry/credentials.js";
-import { neutralCwd, type RunCommand } from "../../../src/registry/run.js";
+import { borrowGitHubToken } from "../../../src/github/credentials.js";
+import { neutralCwd, type RunCommand } from "../../../src/github/run.js";
 
 interface Call {
   file: string;

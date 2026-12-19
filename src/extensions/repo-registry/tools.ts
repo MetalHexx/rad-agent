@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { browseAnswer, impactAnswer, notAvailableAnswer, offerLine, searchAnswer, showAnswer, type AnswerContext } from "../../registry/answers.js";
 import { HABITS } from "../../registry/awareness.js";
-import type { RunCommand } from "../../registry/run.js";
+import type { RunCommand } from "../../github/run.js";
 import { NAME_CHANGE } from "../../registry/write-answers.js";
 import { runBindFlow } from "./bind.js";
 import { copyDateOf, type RegistrySession } from "./session.js";

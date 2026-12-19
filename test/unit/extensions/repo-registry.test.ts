@@ -6,7 +6,7 @@ import { createRepoRegistryExtension, type RepoRegistryExtensionOptions } from "
 import { createRegistrySession, rebuildIndex, updatePersonal, withWriteLock } from "../../../src/extensions/repo-registry/session.js";
 import { PRODUCT } from "../../../src/product.js";
 import { HABITS } from "../../../src/registry/awareness.js";
-import type { FetchLike } from "../../../src/registry/github.js";
+import type { FetchLike } from "../../../src/github/client.js";
 import { readPersonal, type PersonalEntries, type PersonalRepo } from "../../../src/registry/personal.js";
 import { readSyncState, registryFiles } from "../../../src/registry/store.js";
 import { generateRegistry, makeGitRepo, smallRegistries, toRegistry } from "../../support/registry-fixtures.js";

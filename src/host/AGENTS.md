@@ -4,7 +4,7 @@ The `rad-agent` command: settles pi's environment, state folder and managed sett
 
 ## Owns
 
-- The only runtime import of pi (`pi-runtime.ts`, which prefers pi's bundled entry and falls back to the public one).
+- The only runtime import of pi (`pi-runtime.ts`, which prefers pi's bundled entry and falls back to the public one), and the `TextKit` built on pi's drawing package (`PiRuntime.textKit`).
 - The environment pi runs in (`environment.ts`): agent folder, update prompts off, inherited pi levers dropped, Node, `tools/` and Git appended to PATH.
 - Who handles a command line (`args.ts`): `update` of pi itself is ours, packages and models stay pi's.
 - Settings we keep current in pi's `settings.json` (`managed-settings.ts`), Git Bash lookup (`git-bash.ts`), startup notices (`launch-notices.ts`).
@@ -26,6 +26,8 @@ The `rad-agent` command: settles pi's environment, state folder and managed sett
 - An unpackaged run (`node dist/cli.js`) has no `build.json`, so no `tools/` on PATH and pi downloads its own `rg` and `fd`. Use the `rad-agent-dev` skill, which provides them.
 - A `bash.exe` on PATH (WSL, WindowsApps) is not Git Bash; `findGitBash` ignores it on purpose.
 
+- `textKit` loads `@earendil-works/pi-tui` on its first call, never at startup. That is a second copy of what pi carries in its bundle, safe only because the kit hands out strings, never components, keys or classes. It is found through pi's dependencies and is not in `package.json`. When pi was loaded by its public entry that copy is pi's own, so `textKit` answers `undefined` (callers draw with `PLAIN_KIT`) rather than change pi's settings for it.
+
 ## Tests
 
-`test/unit/{environment,git-bash,launch-notices,managed-settings,host-boundary}.test.ts`, and `update/args.test.ts` for routing. The integration suite starts a real build with a stub model: `npm run test:integration`.
+`test/unit/{environment,git-bash,launch-notices,managed-settings,host-boundary,pi-runtime}.test.ts`, and `update/args.test.ts` for routing. The integration suite starts a real build with a stub model: `npm run test:integration`.

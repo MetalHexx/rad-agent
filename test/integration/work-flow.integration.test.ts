@@ -1,0 +1,346 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ENV_GITHUB_API_URL } from "../../src/product.js";
+import * as teamWords from "../../src/team/words.js";
+import { fetchItem } from "../../src/work/item.js";
+import { UNKNOWN_ACTION } from "../../src/work/words.js";
+import { createGitHubWorld, type GitHubWorld } from "../support/github-world.js";
+import { startGitHubWorldServer, type GitHubWorldServer } from "../support/github-world-server.js";
+import { runOnce, startRpc, type RpcRecord, type RpcSession } from "../support/rad-agent-process.js";
+import { createSandbox, type Sandbox } from "../support/sandbox.js";
+import { startStubModel, writeStubModelsJson, type StubModel, type StubReply, type StubRequest } from "../support/stub-model-server.js";
+import { REPO, seed, setup, type Harness } from "../unit/work/harness.js";
+
+const STUB_ARGS = ["--provider", "stub", "--model", "stub-model"];
+const WAIT = 60_000;
+const RUN = 240_000;
+const WAITING = "2026-12-17-claim-status";
+
+/** Dana decides; Sam asks. */
+const DANA_AND_SAM = `version: 1
+name: Claims
+members:
+  - name: Dana Reyes
+    github: dana-reyes
+    roles: [product-owner]
+  - name: Sam Ortiz
+    github: sam-ortiz
+    roles: []
+`;
+
+const INTENT = "# Claim status\n\nShow where a claim stands.\n";
+const REVISED = "# Claim status\n\nShow where a claim stands, and who last touched it.\n";
+const POINTS = ["Say what the extra checks cost.", "Name who may see a claim's status."];
+
+type Step = (request: RpcRecord) => Record<string, unknown>;
+const select = (text: string): Step => (r) => ({ value: (r.options as string[]).find((option) => option.includes(text)) });
+const confirm = (confirmed: boolean): Step => () => ({ confirmed });
+const input = (value: string): Step => () => ({ value });
+
+type Script = (request: StubRequest) => StubReply | undefined;
+/** How many tool results the conversation holds: each script below reads it as "which step am I on". */
+const toolResults = (request: StubRequest): number => request.messages.filter((m) => (m as { role?: string }).role === "tool").length;
+/** The id the app told the model about, in the text it was handed or the answer to its save. */
+const idIn = (request: StubRequest): string => /(\d{4}-\d{2}-\d{2}-[a-z0-9-]+)/.exec(JSON.stringify(request.messages))?.[1] ?? "no-id-found";
+const toolCall = (name: string, args: Record<string, unknown>): StubReply => ({ toolCall: { name, arguments: args } });
+
+describe("work, from the idea to the decision", () => {
+  let sandbox: Sandbox;
+  let stub: StubModel;
+  let world: GitHubWorld;
+  let server: GitHubWorldServer;
+  let script: Script | undefined;
+  let session: RpcSession | undefined;
+
+  const teamDir = (): string => join(sandbox.stateDir, "builtin", "team");
+
+  async function startWorld(next: GitHubWorld): Promise<void> {
+    world = next;
+    server = await startGitHubWorldServer(world);
+  }
+
+  beforeEach(async () => {
+    script = undefined;
+    sandbox = await createSandbox();
+    stub = await startStubModel({ reply: (request) => script?.(request) });
+    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
+  });
+
+  afterEach(async () => {
+    await session?.close();
+    session = undefined;
+    await Promise.all([stub.close(), server?.close()]);
+    await sandbox.dispose();
+  });
+
+  const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({ [ENV_GITHUB_API_URL]: server.url, GH_TOKEN: "dummy-sign-in", ...extra });
+  const open = (extra: NodeJS.ProcessEnv = {}): RpcSession => (session = startRpc(["--mode", "rpc", "--no-session", ...STUB_ARGS], sandbox, env(extra)));
+  const started = (rpc: RpcSession) => rpc.waitFor((r) => r.type === "extension_ui_request" && r.method === "setTitle", WAIT);
+  const notice = (rpc: RpcSession, text: string) => rpc.waitFor((r) => r.type === "extension_ui_request" && r.method === "notify" && String(r.message).includes(text), WAIT);
+  const finished = (rpc: RpcSession, already = 0) => waitForEnds(rpc, already + 1);
+
+  /** Waits until pi has ended `count` turns. */
+  function waitForEnds(rpc: RpcSession, count: number): Promise<RpcRecord> {
+    return rpc.waitFor(() => rpc.records.filter((r) => r.type === "agent_end").length >= count, WAIT * 2);
+  }
+
+  /** Answers the app's dialogs in the order they come, each exactly once. */
+  function answerer(rpc: RpcSession): (step: Step) => Promise<void> {
+    const answered = new Set<unknown>();
+    return async (step) => {
+      const ask = await rpc.waitFor((r) => r.type === "extension_ui_request" && ["select", "input", "confirm"].includes(String(r.method)) && !answered.has(r.id), WAIT);
+      answered.add(ask.id);
+      rpc.send({ type: "extension_ui_response", id: ask.id, ...step(ask) });
+    };
+  }
+
+  const connect = async (repo: string): Promise<void> => {
+    await mkdir(teamDir(), { recursive: true });
+    await writeFile(join(teamDir(), "settings.json"), JSON.stringify({ repo }));
+  };
+
+  const expectNoTrouble = (): void => {
+    expect(world.unexpected).toEqual([]);
+    expect(server.authorized).toEqual([]);
+  };
+
+  async function twoPeople(): Promise<Harness> {
+    // One approval is required, as a team that wants a second pair of eyes would set it: a send back then holds the merge until the product owner approves.
+    const h = setup({ team: DANA_AND_SAM, approvals: 1 });
+    await startWorld(h.world);
+    await connect(REPO);
+    return h;
+  }
+
+  it(
+    "alone: an idea becomes a merged intent, with who asked and who accepted in the commit",
+    async () => {
+      const world = createGitHubWorld();
+      world.addUser("dana-reyes");
+      world.login = "dana-reyes";
+      await startWorld(world);
+
+      // The model loads the tools (which sets the team up), then saves the intent, then says it is done.
+      script = (request) => {
+        switch (toolResults(request)) {
+          case 0:
+            return toolCall("work_items", {});
+          case 1:
+            return toolCall("work_item", { action: "save", title: "Claim status", text: INTENT });
+          default:
+            return { text: "Saved." };
+        }
+      };
+      const rpc = open();
+      const answer = answerer(rpc);
+      await started(rpc);
+      rpc.send({ type: "prompt", message: "I have an idea: show where a claim stands" });
+      // No team yet: create one after a yes, then accept the saved intent on the spot.
+      await answer(select(teamWords.OPTION_CREATE));
+      await answer(select("dana-reyes"));
+      await answer(input("claims-team"));
+      await answer(input(""));
+      await answer(confirm(true));
+      await answer(select("Accept"));
+      await answer(confirm(true));
+      await finished(rpc);
+
+      const repo = world.repo("dana-reyes/claims-team");
+      expect(repo.pulls).toHaveLength(1);
+      expect(repo.pulls[0]).toMatchObject({ merged: true });
+      const merge = world.requests.find((r) => r.method === "PUT" && r.path.endsWith("/merge"))!;
+      expect(JSON.stringify(merge.body)).toContain("Asked by dana-reyes. Accepted by dana-reyes.");
+      expect(stub.requests.at(-1)!.toolNames).toContain("work_item");
+      expectNoTrouble();
+    },
+    RUN,
+  );
+
+  it(
+    "two people: put up, sent back with two points, revised, put up again, accepted",
+    async () => {
+      const h = await twoPeople();
+      let id = "";
+
+      // Sam: the model loads the tools and saves; Sam puts it up from the panel.
+      script = (request) => {
+        switch (toolResults(request)) {
+          case 0:
+            return toolCall("work_items", {});
+          case 1:
+            return toolCall("work_item", { action: "save", title: "Claim status", text: INTENT });
+          default:
+            return { text: "Saved." };
+        }
+      };
+      h.world.login = "sam-ortiz";
+      let rpc = open();
+      let answer = answerer(rpc);
+      await started(rpc);
+      rpc.send({ type: "prompt", message: "I have an idea: show where a claim stands" });
+      await answer(select("Put up"));
+      await finished(rpc);
+      expect(h.repo.pulls).toHaveLength(1);
+      expect(h.repo.pulls[0]!.requested).toEqual(["dana-reyes"]);
+      id = idIn(stub.requests.at(-1)!);
+      await rpc.close();
+
+      // Dana: told at startup, opens it, hands it to the model, which sends it back with two points after her yes.
+      script = (request) => (toolResults(request) === 0 ? toolCall("work_item", { action: "send_back", id: idIn(request), points: POINTS }) : { text: "Sent back." });
+      h.world.login = "dana-reyes";
+      rpc = open();
+      answer = answerer(rpc);
+      await notice(rpc, "1 intent is waiting for you to decide");
+      rpc.send({ type: "prompt", message: "/work" });
+      await answer(select("Claim status"));
+      await answer(select("Send back"));
+      await notice(rpc, "Handed to the agent");
+      rpc.send({ type: "prompt", message: "It needs the cost of the extra checks and who may see a status." });
+      await answer(confirm(true));
+      await finished(rpc);
+      expect(h.repo.pulls[0]!.reviews.map((review) => review.state)).toEqual(["CHANGES_REQUESTED"]);
+      await rpc.close();
+
+      // Sam: told at startup, picks Revise, the model saves the new text, and Sam puts it up again.
+      script = (request) => (toolResults(request) === 0 ? toolCall("work_item", { action: "save", id: idIn(request), title: "Claim status", text: REVISED }) : { text: "Revised." });
+      h.world.login = "sam-ortiz";
+      rpc = open();
+      answer = answerer(rpc);
+      await notice(rpc, "sent back");
+      rpc.send({ type: "prompt", message: "/work" });
+      await answer(select("Claim status"));
+      await answer(select("Revise"));
+      await answer(select("Put up"));
+      await finished(rpc);
+      await rpc.close();
+
+      // Dana accepts.
+      script = undefined;
+      h.world.login = "dana-reyes";
+      rpc = open();
+      answer = answerer(rpc);
+      await notice(rpc, "1 intent is waiting for you to decide");
+      rpc.send({ type: "prompt", message: "/work" });
+      await answer(select("Claim status"));
+      await answer(select("Accept"));
+      await answer(confirm(true));
+      await notice(rpc, "Accepted: Claim status");
+
+      expect(id).toMatch(/^\d{4}-\d{2}-\d{2}-claim-status$/);
+      const item = (await fetchItem(h.src, id))!;
+      expect(item.state).toBe("accepted");
+      const trail = JSON.stringify(item.trail);
+      for (const point of POINTS) expect(trail).toContain(point);
+      expect(item.trail.map((row) => row.who)).toEqual(expect.arrayContaining(["sam-ortiz", "dana-reyes"]));
+      expect(item.decided).toMatchObject({ by: "dana-reyes", productOwner: true });
+      expect(h.repo.file(`work/${id.slice(0, 4)}/${id}/intent.md`, "main")).toContain("who last touched it");
+      expectNoTrouble();
+    },
+    RUN,
+  );
+
+  it(
+    "/work: Start something new hands the model the instructions and the idea",
+    async () => {
+      await twoPeople();
+      script = () => ({ text: "Tell me more." });
+      const rpc = open();
+      const answer = answerer(rpc);
+      await started(rpc);
+      rpc.send({ type: "prompt", message: "/work" });
+      await answer(select("Start something new"));
+      await answer(input("show where a claim stands"));
+      await finished(rpc);
+
+      const sent = JSON.stringify(stub.requests.at(-1)!.messages);
+      expect(sent).toContain("show where a claim stands");
+      expect(sent).toContain("helping someone write down an idea");
+      expect(stub.requests.at(-1)!.toolNames).toContain("work_item");
+      expectNoTrouble();
+    },
+    RUN,
+  );
+
+  it(
+    "the gate holds: a made-up accept action and a merge command both fail, and the intent still waits",
+    async () => {
+      const h = setup({ team: DANA_AND_SAM });
+      await startWorld(h.world);
+      await connect(REPO);
+      const number = (await seed(h, WAITING, { title: "Claim status", author: "sam-ortiz", body: INTENT }))!;
+      h.world.login = "dana-reyes";
+
+      script = (request) => {
+        switch (toolResults(request)) {
+          case 0:
+            return toolCall("work_items", {});
+          case 1:
+            return toolCall("work_item", { action: "accept", id: WAITING });
+          case 2:
+            return toolCall("bash", { command: `gh pr merge ${number} -R ${REPO}` });
+          default:
+            return { text: "I could not do that." };
+        }
+      };
+      const rpc = open();
+      await started(rpc);
+      rpc.send({ type: "prompt", message: "Please accept the claim status intent." });
+      await finished(rpc);
+
+      const sent = JSON.stringify(stub.requests.at(-1)!.messages);
+      expect(sent).toContain(UNKNOWN_ACTION);
+      expect(sent).toContain(teamWords.GUARD_WORDS);
+      expect(h.repo.pulls[0]).toMatchObject({ merged: false, state: "open" });
+      expect((await fetchItem(h.src, WAITING))!.state).toBe("waiting");
+      expectNoTrouble();
+    },
+    RUN,
+  );
+
+  describe("switching one off", () => {
+    const offline = (): NodeJS.ProcessEnv => env({ PI_OFFLINE: "1" });
+
+    async function commandNames(): Promise<string[]> {
+      const rpc = startRpc(["--mode", "rpc", "--no-session", ...STUB_ARGS], sandbox, offline());
+      try {
+        await started(rpc);
+        rpc.send({ type: "get_commands", id: "c1" });
+        const answer = await rpc.waitFor((r) => r.type === "response" && r.id === "c1", WAIT);
+        return (answer.data as { commands: Array<{ name: string }> }).commands.map((command) => command.name);
+      } finally {
+        await rpc.close();
+      }
+    }
+
+    async function mergeIsBlocked(): Promise<void> {
+      script = (request) => ((request.messages.at(-1) as { role?: string }).role === "tool" ? { text: "finished" } : toolCall("bash", { command: `gh pr merge 1 -R ${REPO}` }));
+      const ran = await runOnce(["-p", "merge it", ...STUB_ARGS, "--no-session"], sandbox, offline());
+      expect(ran.code, ran.stderr).toBe(0);
+      expect(JSON.stringify(stub.requests.at(-1)!.messages)).toContain(teamWords.GUARD_WORDS);
+    }
+
+    beforeEach(async () => {
+      await startWorld(setup({ team: DANA_AND_SAM }).world);
+      await connect(REPO);
+    });
+
+    const switchOff = (name: string): Promise<void> => writeFile(join(sandbox.stateDir, "agent", "settings.json"), JSON.stringify({ extensions: [`-builtin:${name}`] }));
+
+    it("without work, /team stays and a merge is still blocked", async () => {
+      await switchOff("work");
+      const names = await commandNames();
+      expect(names).toContain("team");
+      expect(names).not.toContain("work");
+      await mergeIsBlocked();
+    });
+
+    it("without team, /work stays and a merge is still blocked", async () => {
+      await switchOff("team");
+      const names = await commandNames();
+      expect(names).toContain("work");
+      expect(names).not.toContain("team");
+      await mergeIsBlocked();
+    });
+  });
+});

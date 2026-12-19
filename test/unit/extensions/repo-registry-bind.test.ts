@@ -6,7 +6,7 @@ import { runBindFlow, type BindRequest, type BindUI } from "../../../src/extensi
 import { createRegistrySession, type RegistrySession } from "../../../src/extensions/repo-registry/session.js";
 import { createBindTool } from "../../../src/extensions/repo-registry/tools.js";
 import { readBindings } from "../../../src/registry/bindings.js";
-import { neutralCwd, type RunCommand, type RunOptions } from "../../../src/registry/run.js";
+import { neutralCwd, type RunCommand, type RunOptions } from "../../../src/github/run.js";
 import { registryFiles } from "../../../src/registry/store.js";
 import { indexRegistry } from "../../../src/registry/tree.js";
 import { makeGitRepo, makeWorktree, smallRegistries, toRegistry } from "../../support/registry-fixtures.js";

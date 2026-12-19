@@ -7,7 +7,7 @@ Each built-in extension keeps its own settings and data in its own folder, `~/.r
 - Only your own file counts. A project folder never supplies settings, and neither does pi's `settings.json`.
 - A value that does not fit falls back to its default, and you see one error notice at startup that names the key. A file that is not valid JSON is left as it is and every key takes its default.
 
-Today only `repo-registry` has settings.
+Today `repo-registry` and `team` have settings; `work` has none, only instruction files of its own.
 
 ## repo-registry
 
@@ -47,3 +47,87 @@ At startup, in interactive and RPC sessions, the extension asks GitHub whether t
 ### Turn it off
 
 Add `-builtin:repo-registry` to the `extensions` list in pi's settings. The extension then loads nothing and makes no request. Removing `registry` from `settings.json` has the same effect for the agent but keeps the extension's command.
+
+## team
+
+Connects Rad Agent to the GitHub repo your team shares: who is on the team and who the product owners are. It adds no tool and no prompt text, so it costs no tokens.
+
+| Key | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `repo` | `owner/name` of a GitHub repo | not set | The repo your team shares. Leave it out to work on your own. |
+
+A change to `settings.json` applies the next time Rad Agent starts or you run `/reload`.
+
+### /team
+
+With nothing connected, `/team` asks whether you have your team's repo address or want one created for you, shows what it will put in the repo, and only writes after your yes. Once connected, `/team` reads the team file from GitHub each time and lists the team: the repo, the team's name and each person with their role (twelve at most, then how many more). From the list you can add yourself or someone else, change roles, remove someone, open the team file on GitHub or connect a different repo.
+
+Every change is shown as before and after, confirmed, and then opened as a pull request. A product owner is then asked whether to merge it now or leave it open. Anyone else is told which product owners can merge it. If the file changed on GitHub after you looked at it, nothing is changed and you see the new view. A person can only be made a product owner when their GitHub account exists and can write to the repo. When GitHub can't be reached, `/team` says so and shows nothing as if it were current; you can still connect a different repo.
+
+### Files in the folder
+
+- `settings.json`: the `repo` key. `/team` writes it when you connect.
+- `seen.json`: what the last look at the repo said (which repo, who you are, whether you are a product owner, the main branch name). It is only used for wording and for the guard's branch name, never to decide what the repo allows. Safe to delete.
+
+### Credentials
+
+Like the repo registry, `/team` borrows a GitHub credential you already have, in this order: the `GH_TOKEN` or `GITHUB_TOKEN` environment variable, then the GitHub CLI (`gh auth token`), then your git credentials. It is borrowed for each call, stored nowhere, and sent only to `api.github.com`.
+
+### Who can change the team file
+
+Anyone with write access to the repo can open a change to `team/team.yml` through `/team`. The product owners listed in that file decide which changes are merged. That is a rule the tools follow, not a lock: GitHub itself only enforces it through branch protection on the main branch (required reviews, restricted merges), which private repos on GitHub's free plan don't have. Where you can, turn branch protection on.
+
+### The guard
+
+While a repo is connected, Rad Agent stops the agent's shell commands (`bash` and `powershell`) that would make a person's decision in the shared repo, such as merging its pull requests or pushing to its main branch. The agent is told that a person decides this, in `/work` or `/team`, and nothing is run. It looks at each command as written, including a `cd` before it, a variable or a command substitution, so it stops the ordinary ways, but it is a safety net for an agent that is trying to help, not a defence against one that is trying to get around it, and it does not see what a script file or another program does. Branch protection on GitHub is the stronger lock. If the guard itself fails, the command is let through.
+
+### Turn it off
+
+Add `-builtin:team` to the `extensions` list in pi's settings. `/team` and the guard are then gone and nothing else changes.
+
+## work
+
+The team's work: for the person who decides, `/work`; for everyone, an agent that can help write an idea up as a work item, find and show older ones, prepare the briefing a product owner reads, and turn "this isn't right" into clear points. It uses the repo that `team` connects, so there is nothing to set up, and it has no settings. Its folder, `<state>/builtin/work/`, holds only your own instructions for the agent (below).
+
+### /work
+
+`/work` connects a team repo first when none is connected (the same questions as `/team`). Then it reads GitHub and shows one list: what is waiting for you to decide, what else is open, and a line to close it. Each line has the title, its state, who asked and how long ago. The list shows 20 lines at most and says how many more there are. When GitHub can't be reached, `/work` says so and shows no list.
+
+Choosing an intent opens a panel with its text, who asked and its state. A product owner can accept or decline it; the person whose draft it is can put it up. Accepting asks one question, naming the intent. Declining asks why, then one question. Putting up asks none. Answering no returns to the panel. If the intent changed on GitHub while you were reading it, nothing is done and you see the new version; a reason you had typed goes back into the input box when it is empty. Someone who is not a product owner is never offered accept, send back or decline. "GitHub" opens the page in your browser and leaves the panel open. Where the terminal can't draw the panel (RPC), the same choices come as a list, with the text cut at 4,000 characters and the link.
+
+### The startup notice
+
+At startup, in interactive and RPC sessions, with a team connected, `work` asks GitHub once, in the background, whether intents wait for you or one of yours was sent back, and says so in one line. When nothing waits, or GitHub can't be reached, it says nothing. `PI_OFFLINE=1` and `--offline` stop the request. It also remembers who you are and whether you are a product owner, in `team`'s `seen.json`. The line never reaches the agent.
+
+### The agent's side
+
+Every request carries one small tool, `work_items`, and one short line of prompt text (under 100 tokens together). It adds nothing else until you start using work items: choosing "Start something new" in `/work`, opening an intent and choosing Ask, Send back or Revise, or the agent calling `work_items` after you raise an idea. Then a second tool, `work_item`, is added for the rest of the session. It is added once and never taken away, because adding a tool keeps the prompt cache on current Claude and OpenAI models (older ones lose it once). The agent offers to start a work item at most once, from that prompt line only.
+
+`work_item` can save an intent (opening it on screen for you to see), read, show and find work items, send one back with points, ask a teammate to take a look, and read or change the agent's instructions. Every write needs a screen. A draft is saved after you agree to it in the chat, and stays private to you until you put it up from `/work`; saving over someone else's intent, sending back, asking a teammate and changing instructions each ask you first, before they happen. It cannot accept, decline or put up: those are yours, in `/work`. Saving over someone else's intent asks first, and saving or sending back stops when the intent changed since the agent read it. When GitHub can't be reached the agent is told your text is still in the chat. Domains are checked against your repo registry's local copy when one is connected, and left out when none is.
+
+The briefing in the panel is a separate, short request to your current model with the intent as data and none of your chat. It is recorded in the session's usage as `work`. It shows nothing when it fails.
+
+### The agent's instructions: three layers
+
+For each topic (`interview`, `intent`, `briefing`, `send-back`) the agent follows, in this order: the instructions that ship with Rad Agent, then your team's (`team/instructions/<topic>.md` in the team repo; with `replaces_default: true` at the top of the file it replaces the shipped ones), then your own (`<state>/builtin/work/instructions/<topic>.md`). Each added layer is 6,000 characters at most. Where yours and the team's disagree, the team's win, and no instruction changes who decides or lets a confirmation be skipped. Ask the agent to change either layer: your own file is written after your yes, and a change to the team's is opened as a pull request for the product owners.
+
+The team's file lives in the team repo and applies to everyone. This one, `team/instructions/intent.md`, adds to what ships:
+
+```markdown
+Write every intent as the problem, who has it and what better would look like.
+Name the product area when one is clear.
+```
+
+Put `replaces_default: true` between two lines of dashes at the top of the file to replace what ships instead of adding to it.
+
+Yours lives on your machine and applies only to you. This one, `<state>/builtin/work/instructions/interview.md`, asks the agent to keep to short questions:
+
+```markdown
+Ask one question at a time, and keep each to a line.
+```
+
+When a topic has both, the agent reads the shipped text (unless the team replaced it), then the team's, then yours, and where they disagree the team's wins. A change you make through the agent to your own file takes effect the next time the agent reads it; a change to the team's needs a product owner to merge it.
+
+### Turn it off
+
+Add `-builtin:work` to the `extensions` list in pi's settings. `/work`, the agent's two tools and the startup notice are then gone and nothing else changes. The command guard stays, because `team` registers it too.

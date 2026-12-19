@@ -9,8 +9,10 @@ import { PRODUCT } from "../product.js";
 import { ownershipOf, type Ownership } from "./codeowners.js";
 import { planChange, type Change, type PlannedChange } from "./change.js";
 import type { RepoFields } from "./checks.js";
-import { borrowGitHubToken } from "./credentials.js";
-import { RegistryFetchError, fetchErrorWords, fetchLogin, fetchRepoAccess, fetchTeamMembership, openPull, type FetchLike, type GitHubSource } from "./github.js";
+import { borrowGitHubToken } from "../github/credentials.js";
+import { GitHubError, fetchErrorWords, type FetchLike, type GitHubSource } from "../github/client.js";
+import { openPull } from "../github/pulls.js";
+import { fetchLogin, fetchRepoAccess, fetchTeamMembership } from "../github/repos.js";
 import { pullUrl } from "./personal.js";
 import {
   NO_GIT,
@@ -90,8 +92,8 @@ async function checkAccess(o: ProposeEnv, src: GitHubSource): Promise<{ ok: true
   try {
     push = (await fetchRepoAccess(src)).push;
   } catch (error) {
-    if (error instanceof RegistryFetchError && error.kind === "access") return fail("sign-in", fetchErrorWords(error));
-    if (error instanceof RegistryFetchError && error.kind === "not-found") return fail("access", noAccess(registry));
+    if (error instanceof GitHubError && error.kind === "access") return fail("sign-in", fetchErrorWords(error));
+    if (error instanceof GitHubError && error.kind === "not-found") return fail("access", noAccess(registry));
     return fail("access", `couldn't check your access to ${registry}: ${fetchErrorWords(error)}`);
   }
   if (!push) return fail("access", noAccess(registry));

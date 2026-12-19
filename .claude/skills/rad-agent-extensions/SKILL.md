@@ -43,7 +43,7 @@ Both live in `builtinDir(stateDir, name)` (`<state>/builtin/<name>/`), through `
 
 ## Cache rules
 
-- The tool set never changes within a session.
+- The tool set may grow once, when a person starts using something, and never shrinks or changes back. Current Claude and OpenAI models keep their cached prompt when a tool is added; older ones lose it once. Removing or swapping a tool loses it everywhere.
 - Description text never carries counts, dates or names.
 - A section is built once per session and reused.
 
@@ -70,6 +70,12 @@ creep. "Shorten, never raise" holds again from 1,700.
 `docs/settings.md` its settings section, and `test/integration/repo-registry.integration.test.ts` the stub-model
 check. Its rules (fixed section, tool set decided at load, refresh never awaited) are in
 `src/extensions/AGENTS.md`.
+
+`work` shows a tool that loads a second one the first time it is used (`work_items` then `work_item`; adding a tool
+keeps the prompt cache, removing one would not), and an `action` that is a plain string, not an enum, so an unlisted
+action gets an answer instead of a validation error. `test/integration/work-flow.integration.test.ts` plays whole
+flows over RPC against the in-memory GitHub, switching `world.login` between restarts to play each person, with the
+stub model's script next to each step.
 
 ## Notices and the network
 
