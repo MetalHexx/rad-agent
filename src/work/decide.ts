@@ -228,7 +228,7 @@ export async function askToLook(read: ItemDetail, login: string, note: string | 
   if (item.standing.some((login) => sameLogin(login, who))) return refuse(askStanding(who));
   const asked = await requestReviews(o.src, item.pull, [who]);
   if (asked.length === 0) return refuse(askRefused(who));
-  const text = note === undefined ? "" : cleanBlock(note, 1000);
-  if (text !== "") await commentOnPull(o.src, item.pull, askComment(who, text));
+  const comment = askComment(who, note);
+  if (comment !== undefined) await commentOnPull(o.src, item.pull, comment);
   return done(askedWords(who, item.url));
 }

@@ -50,6 +50,25 @@ describe("the two tools", () => {
     expect(full.parameters.required).toEqual(["action"]);
   });
 
+  it("names every parameter in the action that takes it, so none is a guess", () => {
+    const t = build("dana-reyes");
+    const { properties } = (t.fake.tools.get(WORK_ITEM) as { parameters: { properties: Record<string, { description?: string }> } }).parameters;
+    const named = new Set(properties["action"]!.description!.match(/[a-z_]+/g));
+    expect(Object.keys(properties).filter((name) => name !== "action" && !named.has(name))).toEqual([]);
+  });
+
+  it("says what puts an intent on screen, when to save and what asks the person", () => {
+    const { description } = build("dana-reyes").fake.tools.get(WORK_ITEM) as { description: string };
+    for (const said of [
+      "show opens one on the person's screen (what 'show me' means); read gives only you its text.",
+      "save only after the person said the text reads right.",
+      "request_changes, look and changing instructions ask the person on screen.",
+      "Only the person accepts, declines or submits, in /work.",
+    ]) {
+      expect(description).toContain(said);
+    }
+  });
+
   it("answers an action that isn't listed with what the person can do, and changes nothing", async () => {
     await seed(h, ID, { title: "Claim status" });
     const t = build("dana-reyes");
@@ -332,15 +351,23 @@ describe("work_item: request_changes and look", () => {
     expect(await t.item(request)).toContain(words.STILL_IN_CHAT);
   });
 
-  it("asks a teammate to look after a yes, matched by name or GitHub name", async () => {
+  it("asks a teammate to look after a yes, matched by name or GitHub name, and posts the comment that was shown", async () => {
     await seed(h, ID, { title: "Claim status", author: "erin-ng" });
     const t = build("erin-ng");
-    t.answers.confirm.push(true);
-    expect(await t.item({ action: "look", id: ID, person: "Sam Ortiz", text: "Can you check the limits?" })).toContain("Asked sam-ortiz");
-    expect(t.confirms[0]!.message).toContain("Can you check the limits?");
-    expect(h.repo.pulls[0]!.requested).toContain("sam-ortiz");
-    t.answers.confirm.push(true);
+    const pull = h.repo.pulls[0]!;
+    t.answers.confirm.push(true, true);
+    expect(await t.item({ action: "look", id: ID, person: "Sam Ortiz", text: `Can you check the limits?\u200b\n${"x".repeat(2000)}\n` })).toContain("Asked sam-ortiz");
+    expect(pull.requested).toContain("sam-ortiz");
+    expect(pull.comments).toHaveLength(1);
+    const { body } = pull.comments[0]!;
+    expect(body).toMatch(/^@sam-ortiz Can you check the limits\?\nx+\.\.\.$/);
+
     expect(await t.item({ action: "look", id: ID, person: "@Dana-Reyes" })).toContain("Asked dana-reyes");
+    expect(pull.comments).toHaveLength(1);
+    expect(t.confirms).toEqual([
+      { title: "Ask Sam Ortiz to take a look?", message: `This asks them for a review of "Claim status" on GitHub and posts this comment under your name:\n${body}` },
+      { title: "Ask Dana Reyes to take a look?", message: 'This asks them for a review of "Claim status" on GitHub.' },
+    ]);
   });
 
   it("asks nobody on a no, for someone not on the team, or without a screen", async () => {
@@ -364,12 +391,14 @@ describe("work_item: instructions", () => {
 });
 
 describe("the agent's side", () => {
-  it("starts with the instructions as a hidden message and then the idea as the person's own", async () => {
+  it("starts with who the person is and the instructions as a hidden message, and then the idea as the person's own", async () => {
+    writeSeen(teamDir(), { repo: REPO, login: "dana-reyes", productOwner: true, mainBranch: "main" });
     const t = build("dana-reyes");
     await t.agent.start("a way to track claims", t.fake.ctx as never);
     expect(t.fake.getActiveTools()).toContain(WORK_ITEM);
     const [message, options] = t.fake.sendMessage.mock.calls[0] as [{ content: string; display: boolean }, unknown];
     expect(message.display).toBe(false);
+    expect(message.content.startsWith("You are talking to dana-reyes on GitHub.\n\n")).toBe(true);
     expect(message.content).toContain(DEFAULTS.interview);
     expect(options).toEqual({});
     expect(t.fake.sendUserMessage.mock.calls[0]).toEqual(["a way to track claims", undefined]);

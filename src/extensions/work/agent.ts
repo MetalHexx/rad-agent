@@ -1,8 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { itemForAgent } from "../../work/agent-words.js";
 import { handOverText } from "../../work/instructions.js";
 import type { HandedOver } from "../../work/state.js";
-import { itemForAgent } from "../../work/words.js";
-import { composedInstructions, instructionsWithAreas, type WorkFolders } from "./instructions.js";
+import { composedInstructions, instructionsToStart, instructionsWithAreas, type WorkFolders } from "./instructions.js";
 import type { AgentSide, WorkSession } from "./session.js";
 
 export interface AgentOptions extends WorkFolders {
@@ -32,7 +32,7 @@ export function createAgentSide(pi: ExtensionAPI, session: WorkSession, o: Agent
   return {
     async start(idea, ctx) {
       o.turnOn();
-      const content = await instructionsWithAreas(session, o, ["interview", "intent"]);
+      const content = await instructionsToStart(session, o);
       pi.sendMessage({ customType: "work-instructions", content, display: false }, {});
       pi.sendUserMessage(idea, isIdle(ctx) ? undefined : { deliverAs: "followUp" });
     },

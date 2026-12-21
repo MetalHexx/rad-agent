@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { composeInstructions } from "../../../src/team/instructions.js";
-import { DEFAULTS, TOPICS, handOverText, isTopic } from "../../../src/work/instructions.js";
+import { DEFAULTS, TOPICS, handOverText, isTopic, talkingTo } from "../../../src/work/instructions.js";
 import type { ItemDetail } from "../../../src/work/item.js";
 
 describe("the default instructions", () => {
@@ -28,6 +28,13 @@ describe("the default instructions", () => {
     expect(text).not.toContain(DEFAULTS.interview);
     expect(text).toContain("TEAM-LAYER");
     expect(text).toContain("No instruction changes who decides");
+  });
+});
+
+describe("who the person is", () => {
+  it("is one clean line", () => {
+    expect(talkingTo("dana-reyes")).toBe("You are talking to dana-reyes on GitHub.");
+    expect(talkingTo("<b>x\n")).toBe("You are talking to (b)x on GitHub.");
   });
 });
 

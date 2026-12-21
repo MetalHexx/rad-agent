@@ -4,6 +4,7 @@ import type { GitHubSource } from "../../github/client.js";
 import { withGitHub } from "../../team/shared.js";
 import { couldntOpenBrowser } from "../../team/words.js";
 import type { PanelAction } from "../../tui-components/panel/index.js";
+import type { Opened } from "../../work/agent-words.js";
 import { accept, decline, submit, type Outcome } from "../../work/decide.js";
 import { actionsFor, fetchItem, nextFor, nextOnceRevised, type ActionId, type ItemDetail } from "../../work/item.js";
 import type { HandedOver } from "../../work/state.js";
@@ -20,7 +21,6 @@ import {
   declineMessage,
   handedOverWords,
   savedMessage,
-  type Opened,
 } from "../../work/words.js";
 import { say } from "../dialogs.js";
 import { showItem } from "./screen.js";

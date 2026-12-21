@@ -32,9 +32,17 @@ export function readFile(src: GitHubSource, path: string, ref: string): Promise<
 }
 
 /**
+ * Why GitHub didn't take a change to one file. The file is read again: a blob other than `sha` means someone changed it
+ * first (`changed`), the same blob means GitHub refused for its own reasons (`refused`).
+ */
+async function whyNot(src: GitHubSource, f: { path: string; branch?: string; sha?: string }, answer: string): Promise<{ ok: false; why: "changed" | "refused"; message: string }> {
+  const now = await readAt(src, f.path, f.branch);
+  return { ok: false, why: now?.sha !== f.sha ? "changed" : "refused", message: messageOf(answer) };
+}
+
+/**
  * Creates or replaces one file as a commit. `sha` is the blob being replaced (absent for a new file); `branch` absent
- * means the default branch, which also seeds an empty repo. On a 409 or 422 the file is read again: a blob other than
- * `sha` means someone saved first (`changed`), the same blob means GitHub refused for its own reasons (`refused`).
+ * means the default branch, which also seeds an empty repo.
  */
 export async function putFile(src: GitHubSource, f: { path: string; text: string; message: string; branch?: string; sha?: string }): Promise<PutResult> {
   const reply = await authed(src, {
@@ -55,8 +63,22 @@ export async function putFile(src: GitHubSource, f: { path: string; text: string
     if (!isSha(blob) || !isSha(commit)) throw badResponse("the saved file");
     return { ok: true, blob, commit };
   }
-  const now = await readAt(src, f.path, f.branch);
-  return { ok: false, why: now?.sha !== f.sha ? "changed" : "refused", message: messageOf(reply.text) };
+  return whyNot(src, f, reply.text);
+}
+
+/** Removes one file from `branch` as a commit. `sha` is the blob that goes; a file that is already gone is `changed`. */
+export async function deleteFile(src: GitHubSource, f: { path: string; message: string; branch: string; sha: string }): Promise<CommitResult> {
+  const reply = await authed(src, {
+    method: "DELETE",
+    path: `${repoApi(src)}/contents/${encodeSegments(f.path)}`,
+    body: { message: f.message, sha: f.sha, branch: f.branch },
+    passStatuses: [404, 409, 422],
+  });
+  if (reply.status >= 300) return whyNot(src, f, reply.text);
+  const body = parseJson(reply.text, "the removed file");
+  const commit = isRecord(body) && isRecord(body.commit) ? body.commit.sha : undefined;
+  if (!isSha(commit)) throw badResponse("the removed file");
+  return { ok: true, commit };
 }
 
 async function headOf(src: GitHubSource, branch: string): Promise<{ sha: string } | { status: number; message: string }> {

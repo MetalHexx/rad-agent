@@ -10,8 +10,8 @@ that uses it is `/team` in [src/extensions](../extensions/AGENTS.md); the GitHub
 - `team-file.ts`: `team/team.yml`: `readTeamFile`, `newTeamFile`, `editTeamFile` (add, remove, change roles), `isProductOwner`, `productOwners`, `membersCalled` (who a typed name means).
 - `settings.ts`: `TEAM`, `teamSettingsSpec` (one key, `repo`), `loadTeamSettings`, and `readSeen`/`writeSeen` for `seen.json`.
 - `shared.ts`: `withGitHub` (a sign-in per call, fixed-word failures), `TeamNow` and the `Team` query (`TEAM_FIELDS`, `fetchTeam`).
-- `connect.ts`: `connectTeam` and `connectRepo` (a repo already chosen), setting up through a `Dialogs` interface with no pi type. `change.ts`: `proposeChange` and `mergeProposed`, a file change as a pull request.
-- `instructions.ts`: `composeInstructions` (default, team, person, two fixed lines), `fetchTeamLayers`, `readPersonLayer`/`writePersonLayer`, `MAX_LAYER`.
+- `connect.ts`: `connectTeam` and `connectRepo` (a repo already chosen), setting up through a `Dialogs` interface with no pi type. `change.ts`: `proposeChange` and `mergeProposed`, one file changed or removed (`TeamChange`) as a pull request.
+- `instructions.ts`: `composeInstructions` (default, team, person, two fixed lines), `replacesDefault`, `fetchTeamLayers`, `readPersonLayer`/`writePersonLayer`/`removePersonLayer`, `MAX_LAYER`.
 - `guard.ts`: `blocksCommand`, the rule for which shell commands touch the shared repo's decisions. `words.ts`: every sentence a person or the agent sees.
 
 ## Rules
@@ -27,6 +27,8 @@ that uses it is `/team` in [src/extensions](../extensions/AGENTS.md); the GitHub
 ## Pitfalls
 
 - An empty repo answers 409 to the `git/*` calls: seed it with `putFile` first. A repo just made with `auto_init` can too, for a moment; setup retries three times a second apart through the injected `sleep`. A merge just after a pull request opens can answer 405 the same way.
+- GitHub sends a file it cut short with no text, so a reader asks `isTruncated` before it asks for the text (`readTeamBlob`, `readLayerBlob`).
+- A pull request's description takes 100 characters of a `TeamChange`'s `what` (`pullBody`); the rest is cut.
 - `repoFromAddress` runs before `isRepoName`; a person pastes the page's address.
 
 ## Tests

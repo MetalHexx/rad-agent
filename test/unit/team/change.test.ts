@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { submitReview } from "../../../src/github/pulls.js";
+import { readFile } from "../../../src/github/files.js";
+import { fetchPullFiles, submitReview } from "../../../src/github/pulls.js";
 import { PRODUCT } from "../../../src/product.js";
 import { mergeProposed, proposeChange, type TeamChange } from "../../../src/team/change.js";
 import { fetchTeam } from "../../../src/team/shared.js";
 import { PRODUCT_OWNER, editTeamFile } from "../../../src/team/team-file.js";
+import type { WorldRepo } from "../../support/github-world.js";
 import { TEAM_YML, setup } from "./harness.js";
 
 const AT = new Date("2026-01-02T03:04:05Z");
@@ -43,6 +45,37 @@ describe("proposeChange", () => {
     expect(repo.file("team/team.yml", BRANCH)).toBe(change.text);
     expect(repo.commitCount(BRANCH)).toBe(repo.commitCount("main") + 1);
     expect(repo.pulls[0]).toMatchObject({ title: "Add Erin Ng", head: BRANCH, base: "main", author: "dana-reyes", requested: ["sam-ortiz"] });
+  });
+
+  it("removes a file the same way, which is gone from main once it is merged", async () => {
+    const { repo, src, now } = await start();
+    const path = "team/instructions/plan.md";
+    repo.write(path, "Plan.\n");
+    const sha = (await readFile(src, path, "main"))!.sha;
+    const result = await proposeChange(src, now, { path, remove: true, sha, title: "Remove the plan instructions", what: "Removes them." }, AT);
+    if (!result.ok) throw new Error(result.text);
+    expect(result.head).toBe(repo.head(BRANCH));
+    expect(repo.file(path, BRANCH)).toBeUndefined();
+    expect(repo.file(path)).toBe("Plan.\n");
+    expect(repo.pulls[0]).toMatchObject({ title: "Remove the plan instructions", requested: ["sam-ortiz"] });
+    expect(await fetchPullFiles(src, result.number)).toEqual([path]);
+
+    repo.updateBranch(BRANCH);
+    expect(repo.file(path, BRANCH)).toBeUndefined();
+    expect(await mergeProposed(src, { ...result, head: repo.head(BRANCH)! }, async () => {})).toEqual({ ok: true });
+    expect(Object.keys(repo.files())).toEqual(["team/team.yml"]);
+  });
+
+  it.each([
+    ["another text", (repo: WorldRepo) => repo.write("team/instructions/plan.md", "New plan.\n")],
+    ["nothing left", () => {}],
+  ])("removes nothing, and leaves no branch, when someone was first with %s", async (_what, meanwhile) => {
+    const { repo, src, now } = await start();
+    meanwhile(repo);
+    const result = await proposeChange(src, now, { path: "team/instructions/plan.md", remove: true, sha: "1".repeat(40), title: "Remove it", what: "Removes it." }, AT);
+    expect(result).toEqual({ ok: false, text: expect.stringMatching(/^Couldn't open the change: someone changed that file first/) });
+    expect(repo.branches()).toEqual(["main"]);
+    expect(repo.pulls).toEqual([]);
   });
 
   it("asks no one when the person is the only product owner", async () => {

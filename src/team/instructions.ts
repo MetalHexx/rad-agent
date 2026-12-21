@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { GitHubError, badResponse, isRecord, type GitHubSource } from "../github/client.js";
 import { graphql } from "../github/graphql.js";
 import { keysIn, readScalar, splitFacts } from "./fields.js";
@@ -9,11 +9,17 @@ import { INSTRUCTIONS_LAST_LINES, PERSON_LAYER_TITLE, TEAM_LAYER_TITLE } from ".
 /** The characters a layer may add; the rest is left out. */
 export const MAX_LAYER = 6000;
 
+/** What a team's file adds. `replaces` is whether it says it takes the place of what ships. */
+interface TeamText {
+  text: string;
+  replaces: boolean;
+}
+
 /** The agent's instructions for one topic, from the three places they can come from. */
 export interface Layers {
   /** What ships with the product. */
   fallback: string;
-  team?: { text: string; replaces: boolean };
+  team?: TeamText;
   person?: string;
 }
 
@@ -27,6 +33,9 @@ function cleaned(text: string): string {
   return characters.length <= MAX_LAYER ? characters.join("") : characters.slice(0, MAX_LAYER).join("").trimEnd();
 }
 
+/** Whether the default gives way to the team's file: when the file says so, and holds anything. */
+export const replacesDefault = (team: TeamText | undefined): boolean => team !== undefined && team.replaces && cleaned(team.text) !== "";
+
 /**
  * The default first, then the team's (which takes the default's place when it says so), then the person's own, and
  * always the two fixed lines from code: the team's instructions win a conflict, and nothing here moves a decision.
@@ -35,18 +44,20 @@ export function composeInstructions(l: Layers): string {
   const team = l.team ? cleaned(l.team.text) : "";
   const person = l.person === undefined ? "" : cleaned(l.person);
   const parts: string[] = [];
-  if (!(l.team?.replaces && team !== "")) parts.push(l.fallback.trim());
+  if (!replacesDefault(l.team)) parts.push(l.fallback.trim());
   if (team !== "") parts.push(`${TEAM_LAYER_TITLE}\n${team}`);
   if (person !== "") parts.push(`${PERSON_LAYER_TITLE}\n${person}`);
   parts.push(INSTRUCTIONS_LAST_LINES);
   return parts.filter((part) => part !== "").join("\n\n");
 }
 
+const personFile = (dir: string, topic: string): string => join(dir, "instructions", `${topic}.md`);
+
 /** The person's own preferences for a topic: `<dir>/instructions/<topic>.md`, or undefined when there is none. */
 export function readPersonLayer(dir: string, topic: string): string | undefined {
   if (!TOPIC.test(topic)) return undefined;
   try {
-    const text = readFileSync(join(dir, "instructions", `${topic}.md`), "utf8");
+    const text = readFileSync(personFile(dir, topic), "utf8");
     return text.trim() === "" ? undefined : text;
   } catch {
     return undefined;
@@ -56,10 +67,9 @@ export function readPersonLayer(dir: string, topic: string): string | undefined 
 /** Keeps the person's own preferences for a topic. False when they could not be written. */
 export function writePersonLayer(dir: string, topic: string, text: string): boolean {
   if (!TOPIC.test(topic)) return false;
-  const folder = join(dir, "instructions");
-  const file = join(folder, `${topic}.md`);
+  const file = personFile(dir, topic);
   try {
-    mkdirSync(folder, { recursive: true });
+    mkdirSync(dirname(file), { recursive: true });
     writeFileSync(`${file}.tmp`, `${text}\n`);
     renameSync(`${file}.tmp`, file);
     return true;
@@ -68,21 +78,44 @@ export function writePersonLayer(dir: string, topic: string, text: string): bool
   }
 }
 
+/** Takes the person's own preferences for a topic away; there being none is fine. False when the file could not be removed. */
+export function removePersonLayer(dir: string, topic: string): boolean {
+  if (!TOPIC.test(topic)) return false;
+  try {
+    rmSync(personFile(dir, topic), { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the facts at the top of a team file say `replaces_default: true`. */
-function replacesDefault(facts: string[]): boolean {
+function saysReplaces(facts: string[]): boolean {
   const keys = keysIn(facts, 0, facts.length);
   const key = keys.ok ? keys.keys.find((candidate) => candidate.key === "replaces_default") : undefined;
   return key !== undefined && readScalar(key.rest)?.toLowerCase() === "true";
 }
 
+/** The team's file for one topic. `text` is what the agent reads, without the facts at the top. */
+export interface TeamLayer extends TeamText {
+  sha: string;
+}
+
+/** The team's file as GitHub sent it. One too large to send whole may come with no text at all, so that is asked first. */
+function readLayerBlob(blob: unknown): TeamLayer | undefined {
+  if (blob === null || blob === undefined) return undefined;
+  if (!isRecord(blob) || typeof blob.oid !== "string") throw badResponse("the instructions");
+  if (blob.isTruncated === true) return undefined;
+  if (typeof blob.text !== "string") throw badResponse("the instructions");
+  const { facts, body } = splitFacts(blob.text);
+  return { text: body, replaces: saysReplaces(facts), sha: blob.oid };
+}
+
 /**
  * The team's file for each topic, `team/instructions/<topic>.md` on the main branch, in one request. A topic with no
- * file, or one too large for GitHub to send whole, has none. `text` is what the agent reads, without the facts.
+ * file, or one too large for GitHub to send whole, has none.
  */
-export async function fetchTeamLayers(
-  src: GitHubSource,
-  topics: readonly string[],
-): Promise<Record<string, { text: string; replaces: boolean; sha: string } | undefined>> {
+export async function fetchTeamLayers(src: GitHubSource, topics: readonly string[]): Promise<Record<string, TeamLayer | undefined>> {
   const bad = topics.find((topic) => !TOPIC.test(topic));
   if (bad !== undefined) throw new Error(`not a topic: ${bad}`);
   if (topics.length === 0) return {};
@@ -96,20 +129,5 @@ export async function fetchTeamLayers(
   });
   const repository = data.repository;
   if (!isRecord(repository)) throw new GitHubError("not-found", "GitHub answered with no repository");
-  const layers: Record<string, { text: string; replaces: boolean; sha: string } | undefined> = {};
-  topics.forEach((topic, index) => {
-    const blob = repository[`t${index}`];
-    if (blob === null || blob === undefined) {
-      layers[topic] = undefined;
-      return;
-    }
-    if (!isRecord(blob) || typeof blob.text !== "string" || typeof blob.oid !== "string") throw badResponse("the instructions");
-    if (blob.isTruncated === true) {
-      layers[topic] = undefined;
-      return;
-    }
-    const { facts, body } = splitFacts(blob.text);
-    layers[topic] = { text: body, replaces: replacesDefault(facts), sha: blob.oid };
-  });
-  return layers;
+  return Object.fromEntries(topics.map((topic, index) => [topic, readLayerBlob(repository[`t${index}`])]));
 }

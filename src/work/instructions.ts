@@ -14,16 +14,21 @@ export const isTopic = (value: string): value is Topic => (TOPICS as readonly st
 
 export const DEFAULTS: Record<Topic, string> = {
   interview:
-    "You are helping someone write down an idea for their team as a work item. Interview them: ask one question at a time and keep the questions few. " +
+    "You are helping someone write down an idea for their team as a work item. Ask one question at a time, and keep the questions few. " +
     "Find out the problem, who it affects, the limits (time, money, rules, what must not change) and what success looks like. " +
-    "When they describe a solution, ask what problem it solves. Don't suggest solutions, don't invent facts and don't ask for what they already said. " +
-    "Stop asking when you could write it down without guessing. Then write it up as the intent instructions say, show it and ask whether it reads right. " +
-    "When they agree, save it with work_item (action save). What happens to it next is the product owners' decision, made in /work.",
+    "Skip whatever they have already told you. When they describe a solution, ask what problem it solves. " +
+    `Don't suggest solutions and don't invent facts. "I don't know" is an answer: put it under Open questions and move on. ` +
+    "Stop asking when you could write it down without guessing. Then write it up as the intent instructions say, show the whole text and ask: does this read right? " +
+    "An answer to one of your questions is not a yes to the text. Only when they say it reads right, save it with work_item (action save). " +
+    "It opens on their screen then, and they choose there what happens next: nobody is asked to look at it before that.",
   intent:
     "Write the intent in plain words and in the person's meaning, under these headings: Problem, Outcome, Who and what it affects, Limits, Left out, Open questions. " +
-    "Say only what the person told you: never invent facts, numbers, names or dates. Put what is not known under Open questions. " +
+    "Say only what the person told you: never invent facts, numbers, names or dates. " +
+    "Put what is not known under Open questions, and take a question out once it has been answered. " +
+    `Name people by their name or GitHub name, never "you" or "I": whoever reads it later must know who is meant. ` +
     "Keep it short enough to read in a minute, and give it a short title that says what it is about. " +
-    "Name domains only from the product areas you were given, if any.",
+    "Name domains only from the product areas you were given, if any. " +
+    "When you change one that exists, change only what was asked for and leave the rest as it is, word for word.",
   briefing:
     "Catch this person up on the work item. Read all of it first: the text, the changes that were requested, what changed since, and the history. " +
     "Then tell them in a few short sentences or bullets: where it stands and what is being asked for; what matters most now; " +
@@ -35,8 +40,12 @@ export const DEFAULTS: Record<Topic, string> = {
   "request-changes":
     "Turn what the person says is wrong into clear changes the author can act on: one thing to change in each, in the person's meaning and not yours. " +
     "If they haven't said what is wrong, ask. Keep their words and tone where you can: don't soften or harden them, and add no changes they didn't ask for. " +
-    "Show the changes, then send them with work_item (action request_changes).",
+    `Name people, never "you" or "I": the author reads this without having seen this chat. Show the list and ask whether it says what they mean. ` +
+    "Only when they say yes, send it with work_item (action request_changes).",
 };
+
+/** Who the person is, so that what the agent writes can name them. */
+export const talkingTo = (login: string): string => `You are talking to ${clean(login)} on GitHub.`;
 
 /** Who the person is to the item: whether they asked for it, and whether they decide on it. */
 function whoTheyAre(item: ItemDetail): string {

@@ -26,9 +26,9 @@ const AWARENESS_CEILING_TOKENS = 600;
 
 /**
  * What the work extension adds to every request, in the same tokens: its section in its tags plus the loading tool as a
- * provider sends it, for the longest of its three texts, with and without a custom system prompt. Measured at 99, 93
- * and 71 when this was written. The full tool is not part of it: it joins the request only once someone starts using
- * work items, and its own definition has a ceiling.
+ * provider sends it, for the longest of its three texts, with and without a custom system prompt. Measured at 99 for a
+ * product owner, 97 for anyone else on a team and 78 with none connected, when this was written. The full tool is not part of it: it joins the request only once someone starts using
+ * work items, and its own definition has a ceiling, which it fills: new text there takes the place of old.
  */
 const WORK_CEILING_TOKENS = 100;
 const WORK_ITEM_CEILING_TOKENS = 450;

@@ -92,6 +92,8 @@ export interface GitHubWorld {
 
 type Answer = { status: number; body: unknown };
 type Tree = Map<string, string>;
+/** What a commit does to files: the new text of each, or null for one that goes. */
+type Changes = Record<string, string | null>;
 interface Commit {
   sha: string;
   /** The first is the line the commit was made on; a merge has the merged one second. */
@@ -180,10 +182,13 @@ class RepoState implements WorldRepo {
     return sha;
   }
   /** One commit on `branch` (made if it does not exist) with `changes` on top of its head. */
-  commit(branch: string, changes: Record<string, string>, message: string, author: string): string {
+  commit(branch: string, changes: Changes, message: string, author: string): string {
     const parent = this.refs.get(branch);
     const tree = new Map(this.treeAt(parent));
-    for (const [path, text] of Object.entries(changes)) tree.set(path, this.storeBlob(text));
+    for (const [path, text] of Object.entries(changes)) {
+      if (text === null) tree.delete(path);
+      else tree.set(path, this.storeBlob(text));
+    }
     const sha = this.storeCommit(this.storeTree(tree), parent === undefined ? [] : [parent], message, author);
     this.refs.set(branch, sha);
     if (this.defaultBranch === undefined) this.defaultBranch = branch;
@@ -194,9 +199,10 @@ class RepoState implements WorldRepo {
   }
   updateBranch(branch: string): void {
     const [head, main] = [this.refs.get(branch)!, this.refs.get(this.defaultBranch!)!];
-    const before = this.treeAt(this.madeFrom.get(branch));
+    const [before, now] = [this.treeAt(this.madeFrom.get(branch)), this.treeAt(head)];
     const tree = new Map(this.treeAt(main));
-    for (const [path, blob] of this.treeAt(head)) if (before.get(path) !== blob) tree.set(path, blob);
+    for (const [path, blob] of now) if (before.get(path) !== blob) tree.set(path, blob);
+    for (const path of before.keys()) if (!now.has(path)) tree.delete(path);
     this.refs.set(branch, this.storeCommit(this.storeTree(tree), [head, main], `Merge ${this.defaultBranch} into ${branch}`, this.owner));
     this.madeFrom.set(branch, main);
   }
@@ -367,12 +373,12 @@ export function createGitHubWorld(): GitHubWorld {
 
   /** The comments themselves, the commits and the review requests are answered only to a query that asks for them, as GitHub does. */
   function pullNode(repo: RepoState, pull: WorldPull, query: string): unknown {
-    const changes = Object.keys(changesOf(repo, pull));
+    const changes = Object.entries(changesOf(repo, pull));
     const before = repo.treeAt(repo.madeFrom.get(pull.head) ?? repo.head(pull.base));
     const deleted = (login: string): boolean => pull.ghost === true && LOGIN_CASE(login) === LOGIN_CASE(pull.author);
     const person = (login: string | undefined): unknown => (login === undefined || deleted(login) ? null : { login });
     const head = repo.head(pull.head) ?? pull.lastHead;
-    const listed = repo.filesNotReady > 0 ? [] : changes.slice(0, 20).map((path) => ({ path, changeType: before.has(path) ? "MODIFIED" : "ADDED" }));
+    const listed = repo.filesNotReady > 0 ? [] : changes.slice(0, 20).map(([path, text]) => ({ path, changeType: text === null ? "DELETED" : before.has(path) ? "MODIFIED" : "ADDED" }));
     return {
       number: pull.number,
       title: pull.title,
@@ -506,6 +512,7 @@ export function createGitHubWorld(): GitHubWorld {
       const content = repo.blobs.get(text[1])!;
       return ok({ type: "file", path, sha: text[1], encoding: "base64", content: Buffer.from(content, "utf8").toString("base64") });
     }
+    if (method === "DELETE") return removeRoute(repo, path, body);
     if (method !== "PUT") return undefined;
     if (!canWrite(repo, world.login)) return notFound();
     const text = Buffer.from(String(body.content), "base64").toString("utf8");
@@ -526,6 +533,16 @@ export function createGitHubWorld(): GitHubWorld {
     }
     const commit = repo.commit(branch, { [path]: text }, message, world.login);
     return ok({ content: { sha: blobSha(text) }, commit: { sha: commit } }, existing === undefined ? 201 : 200);
+  }
+
+  function removeRoute(repo: RepoState, path: string, body: Record<string, unknown>): Answer {
+    const branch = typeof body.branch === "string" ? body.branch : (repo.defaultBranch ?? "");
+    const existing = repo.treeAt(repo.head(branch)).get(path);
+    if (!canWrite(repo, world.login) || existing === undefined) return notFound();
+    if (repo.protectedMain && branch === repo.defaultBranch) return refuse(409, "Changes must be made through a pull request.");
+    if (body.sha === undefined) return refuse(422, "Invalid request. \"sha\" wasn't supplied.");
+    if (body.sha !== existing) return refuse(409, `${path} does not match ${String(body.sha)}`);
+    return ok({ content: null, commit: { sha: repo.commit(branch, { [path]: null }, String(body.message), world.login) } });
   }
 
   function gitRoute(repo: RepoState, method: string, rest: string, body: Record<string, unknown>, author: string): Answer | undefined {
@@ -583,12 +600,13 @@ export function createGitHubWorld(): GitHubWorld {
     return undefined;
   }
 
-  /** The paths a branch changed since it was made, and what it holds there. */
-  function changesOf(repo: RepoState, pull: WorldPull): Record<string, string> {
+  /** The paths a branch changed since it was made, and what it holds there. Of a branch that is gone, nothing is known. */
+  function changesOf(repo: RepoState, pull: WorldPull): Changes {
     const start = repo.madeFrom.get(pull.head) ?? repo.head(pull.base);
-    const before = repo.treeAt(start);
-    const changes: Record<string, string> = {};
-    for (const [path, blob] of repo.treeAt(repo.head(pull.head))) if (before.get(path) !== blob) changes[path] = repo.blobs.get(blob)!;
+    const [before, now] = [repo.treeAt(start), repo.treeAt(repo.head(pull.head))];
+    const changes: Changes = {};
+    for (const [path, blob] of now) if (before.get(path) !== blob) changes[path] = repo.blobs.get(blob)!;
+    if (repo.head(pull.head) !== undefined) for (const path of before.keys()) if (!now.has(path)) changes[path] = null;
     return changes;
   }
 
@@ -648,7 +666,7 @@ export function createGitHubWorld(): GitHubWorld {
     if (method === "GET" && sub === "/files") {
       const page = Number(params.get("page") ?? 1);
       const size = Number(params.get("per_page") ?? 30);
-      const names = Object.keys(changesOf(repo, pull)).map((filename) => ({ filename, status: "added" }));
+      const names = Object.entries(changesOf(repo, pull)).map(([filename, text]) => ({ filename, status: text === null ? "removed" : "added" }));
       return ok(names.slice((page - 1) * size, page * size));
     }
     if (method === "POST" && sub === "/requested_reviewers") {

@@ -1,26 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { WORK_ITEMS_PARAMETERS, awarenessText } from "../../../src/work/awareness.js";
+import { WORK_ITEMS_DESCRIPTION, WORK_ITEMS_PARAMETERS, awarenessText } from "../../../src/work/awareness.js";
 
-describe("the always-on section", () => {
-  const owner = awarenessText({ connected: true, productOwner: true });
-  const member = awarenessText({ connected: true, productOwner: false });
-  const none = awarenessText({ connected: false, productOwner: true });
+describe("the always-on text", () => {
+  const OTHERWISE = "Otherwise: if they mention one, offer once; if it could be an idea or a job to build, ask which first.";
 
-  it("names the role only for a product owner and only when connected", () => {
-    expect(owner).toContain("product owner");
-    expect(member).not.toContain("product owner");
-    expect(none).not.toContain("product owner");
+  it("uses the tools at once for someone who asks, and only then says when to offer and when to ask which", () => {
+    expect(awarenessText({ connected: true, productOwner: true })).toBe(`If this product owner asks to write up a team idea, use work_items at once. ${OTHERWISE}`);
+    expect(awarenessText({ connected: true, productOwner: false })).toBe(`If this person asks to write up a team idea, use work_items at once. ${OTHERWISE}`);
   });
 
-  it("makes the offer once, and only when a team is connected", () => {
-    for (const text of [owner, member]) expect(text.match(/offer once/g)).toHaveLength(1);
-    expect(none).not.toContain("offer");
-    expect(none).toContain("No team is connected");
+  it("offers nothing and names no role when no team is connected", () => {
+    for (const productOwner of [true, false]) {
+      expect(awarenessText({ connected: false, productOwner })).toBe("No team is connected yet. If this person asks to write up a team idea, use work_items at once.");
+    }
   });
 
-  it("asks which when a message could be an idea or a job, and only when a team is connected", () => {
-    for (const text of [owner, member]) expect(text).toMatch(/could be an idea or a job to build, ask which first/);
-    expect(none).not.toContain("ask which");
+  it("says the loading tool is also the way to change how the agent goes about it", () => {
+    expect(WORK_ITEMS_DESCRIPTION).toBe("Load tools to write up, find or open intents, or change how you do it.");
   });
 
   it("keeps the loading tool's parameters exactly empty", () => {

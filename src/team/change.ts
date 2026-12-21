@@ -1,5 +1,5 @@
 import { GitHubError, type GitHubSource } from "../github/client.js";
-import { createBranch, putFile } from "../github/files.js";
+import { createBranch, deleteFile, putFile } from "../github/files.js";
 import { deleteBranch, mergePull, openPull, requestReviews } from "../github/pulls.js";
 import { fetchRepoAccess } from "../github/repos.js";
 import { quoteText } from "../github/text.js";
@@ -8,15 +8,16 @@ import type { Failure, TeamNow } from "./shared.js";
 import { productOwners } from "./team-file.js";
 import { failedTo, mergeRefused, proposeWords, pullBody, MERGE_MOVED, MERGE_WAITING } from "./words.js";
 
-/** One file, as it should read once the change is merged. `sha` is the blob it replaces, absent for a new file. */
-export interface TeamChange {
+/**
+ * What becomes of one file once the change is merged: it reads as `text` (`sha` is the blob it replaces, absent for a new
+ * file), or it goes (`sha` is the blob that is removed). The type takes one or the other, never both.
+ */
+export type TeamChange = {
   path: string;
-  text: string;
-  sha?: string;
   title: string;
   /** One plain sentence on what the change does, for the pull request's description. */
   what: string;
-}
+} & ({ text: string; sha?: string; remove?: never } | { remove: true; sha: string; text?: never });
 
 const RETRIES = 3;
 const RETRY_MS = 1000;
@@ -52,7 +53,10 @@ export async function proposeChange(
   const fail = (why: Parameters<typeof proposeWords>[0]): Failure => ({ ok: false, text: failedTo("open the change", proposeWords(why)) });
   if ((await createBranch(src, branch, now.mainBranch)) === "exists") return fail("branch-taken");
   try {
-    const saved = await putFile(src, { path: change.path, text: change.text, message: change.title, branch, ...(change.sha !== undefined ? { sha: change.sha } : {}) });
+    const file = { path: change.path, message: change.title, branch };
+    const saved = change.remove
+      ? await deleteFile(src, { ...file, sha: change.sha })
+      : await putFile(src, { ...file, text: change.text, ...(change.sha !== undefined ? { sha: change.sha } : {}) });
     if (!saved.ok) {
       await dropBranch(src, branch);
       return fail(saved.why);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GITHUB_API, GitHubError, authed, fetchErrorWords, request, type GitHubSource } from "../../../src/github/client.js";
-import { commitFiles, createBranch, listTree, putFile, readFile } from "../../../src/github/files.js";
+import { commitFiles, createBranch, deleteFile, listTree, putFile, readFile } from "../../../src/github/files.js";
 import { graphql } from "../../../src/github/graphql.js";
 import { commentOnPull, deleteBranch, fetchPull, fetchPullFiles, mergePull, openPull, requestReviews, submitReview, updatePull } from "../../../src/github/pulls.js";
 import { createRepo, fetchLogin, fetchOrgs, fetchReach, fetchRepoAccess, fetchTeamMembership, fetchUser } from "../../../src/github/repos.js";
@@ -16,6 +16,7 @@ const calls: [string, (src: GitHubSource) => Promise<unknown>][] = [
   ["createRepo", (src) => createRepo(src, { owner: "acme", login: "ann", name: "n", description: "d" })],
   ["readFile", (src) => readFile(src, "a.md", "main")],
   ["putFile", (src) => putFile(src, { path: "a.md", text: "t", message: "m" })],
+  ["deleteFile", (src) => deleteFile(src, { path: "a.md", message: "m", branch: "x", sha: SHA })],
   ["createBranch", (src) => createBranch(src, "x", "main")],
   ["commitFiles", (src) => commitFiles(src, { branch: "x", files: [{ path: "a.md", text: "t" }], message: "m" })],
   ["listTree", (src) => listTree(src, "main")],

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { GITHUB_API } from "../../../src/github/client.js";
-import { commitFiles, createBranch, listTree, putFile, readFile } from "../../../src/github/files.js";
+import { commitFiles, createBranch, deleteFile, listTree, putFile, readFile } from "../../../src/github/files.js";
 import { SHA, SHA2, bodyOf, json, kindOf, real, recorder, text, type Call } from "../../support/github-fetch.js";
 
 const OTHER = "1111111111111111111111111111111111111111";
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
 const REPO = `${GITHUB_API}/repos/Acme/registry`;
+/** The file as it is read again after a refusal. */
+const current = (sha: string) => json({ type: "file", encoding: "base64", content: b64("x"), sha });
 
 describe("readFile", () => {
   it("decodes the file and returns its blob sha, encoding the path and the ref", async () => {
@@ -49,7 +51,6 @@ describe("putFile", () => {
     expect(bodyOf(calls[0]!)).toEqual({ message: "Add it", content: b64("héllo") });
   });
 
-  const current = (sha: string) => json({ type: "file", encoding: "base64", content: b64("x"), sha });
   const answers = (refusal: number, now: Response | (() => Response)) => (call: Call) =>
     call.method === "PUT" ? json({ message: "nope" }, refusal) : typeof now === "function" ? now() : now;
 
@@ -77,6 +78,39 @@ describe("putFile", () => {
   it("throws for any other failure", async () => {
     expect(await kindOf(putFile(real(recorder(() => text("", 403)).fetch), file))).toBe("access");
     expect(await kindOf(putFile(real(recorder(() => text("", 500)).fetch), file))).toBe("bad-response");
+  });
+});
+
+describe("deleteFile", () => {
+  const file = { path: "notes/a b.md", message: "Remove it", branch: "feat/x", sha: SHA };
+  const answers = (refusal: number, now: () => Response) => (call: Call) => (call.method === "DELETE" ? json({ message: "nope" }, refusal) : now());
+
+  it("names the blob and the branch, and returns the commit", async () => {
+    const { fetch, calls } = recorder(() => json({ content: null, commit: { sha: SHA2 } }));
+    expect(await deleteFile(real(fetch), file)).toEqual({ ok: true, commit: SHA2 });
+    expect(calls[0]!.method).toBe("DELETE");
+    expect(calls[0]!.url).toBe(`${REPO}/contents/notes/a%20b.md`);
+    expect(bodyOf(calls[0]!)).toEqual({ message: "Remove it", sha: SHA, branch: "feat/x" });
+  });
+
+  it.each([409, 422])("is changed when a %i follows someone else saving a different blob", async (status) => {
+    const { fetch, calls } = recorder(answers(status, () => current(OTHER)));
+    expect(await deleteFile(real(fetch), file)).toEqual({ ok: false, why: "changed", message: "nope" });
+    expect(calls[1]!.url).toBe(`${REPO}/contents/notes/a%20b.md?ref=feat%2Fx`);
+  });
+
+  it("is changed when the file is already gone", async () => {
+    expect(await deleteFile(real(recorder(answers(404, () => text("", 404))).fetch), file)).toMatchObject({ ok: false, why: "changed" });
+  });
+
+  it.each([404, 409, 422])("is refused when a %i leaves the file as it was", async (status) => {
+    expect(await deleteFile(real(recorder(answers(status, () => current(SHA))).fetch), file)).toEqual({ ok: false, why: "refused", message: "nope" });
+  });
+
+  it("throws for any other failure, and for an answer with no commit", async () => {
+    expect(await kindOf(deleteFile(real(recorder(() => text("", 403)).fetch), file))).toBe("access");
+    expect(await kindOf(deleteFile(real(recorder(() => text("", 500)).fetch), file))).toBe("bad-response");
+    expect(await kindOf(deleteFile(real(recorder(() => json({ content: null })).fetch), file))).toBe("bad-response");
   });
 });
 

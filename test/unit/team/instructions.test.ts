@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MAX_LAYER, composeInstructions, fetchTeamLayers, readPersonLayer, writePersonLayer } from "../../../src/team/instructions.js";
+import { MAX_LAYER, composeInstructions, fetchTeamLayers, readPersonLayer, removePersonLayer, writePersonLayer } from "../../../src/team/instructions.js";
 import { INSTRUCTIONS_LAST_LINES } from "../../../src/team/words.js";
 import { setup } from "./harness.js";
 
@@ -61,7 +61,7 @@ describe("the person's layer", () => {
   });
 });
 
-describe("writing the person's layer", () => {
+describe("writing and removing the person's layer", () => {
   let dir: string;
   beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "team-person-"))));
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -73,6 +73,21 @@ describe("writing the person's layer", () => {
     const file = join(dir, "not-a-folder");
     writeFileSync(file, "x");
     expect(writePersonLayer(file, "plan", "x")).toBe(false);
+  });
+
+  it("takes only the topic's own file away, and is fine with none being there", () => {
+    writePersonLayer(dir, "plan", "Short plans.");
+    writePersonLayer(dir, "build", "Small steps.");
+    expect(removePersonLayer(dir, "plan")).toBe(true);
+    expect(readPersonLayer(dir, "plan")).toBeUndefined();
+    expect(readPersonLayer(dir, "build")).toBe("Small steps.\n");
+    expect(removePersonLayer(dir, "plan")).toBe(true);
+  });
+
+  it("says when it could not be removed", () => {
+    expect(removePersonLayer(dir, "../settings")).toBe(false);
+    mkdirSync(join(dir, "instructions", "plan.md"), { recursive: true });
+    expect(removePersonLayer(dir, "plan")).toBe(false);
   });
 });
 
@@ -94,6 +109,15 @@ describe("fetchTeamLayers", () => {
     expect(layers.review).toBeUndefined();
     expect(layers.plan!.sha).toMatch(/^[0-9a-f]{40}$/);
     expect(world.requests.filter((r) => r.operation === "Instructions")).toHaveLength(1);
+  });
+
+  it("has none for a file GitHub cut short, which it sends with no text", async () => {
+    const { world, src } = setup();
+    const repo = world.addRepo("Acme/team", { access: { casey: "write" }, files: { "team/instructions/plan.md": "Plan.\n", "team/instructions/build.md": "Build.\n" } });
+    repo.truncated.add("team/instructions/plan.md");
+    const layers = await fetchTeamLayers(src("Acme/team"), ["plan", "build"]);
+    expect(layers.plan).toBeUndefined();
+    expect(layers.build).toMatchObject({ text: "Build.\n" });
   });
 
   it("makes no request for no topics, and refuses a name that is not a topic", async () => {

@@ -4,7 +4,7 @@ import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { decline } from "../../../src/work/decide.js";
 import { createFinder } from "../../../src/work/find.js";
 import { writeIntent } from "../../../src/work/intent.js";
-import { foundWords } from "../../../src/work/words.js";
+import { foundWords } from "../../../src/work/agent-words.js";
 import { DAY, TEAM, read, seed, setup } from "./harness.js";
 
 const PEOPLE = ["dana-reyes", "sam-ortiz", "erin-ng"];
