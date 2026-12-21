@@ -223,6 +223,25 @@ describe("changing the layers", () => {
       expect(h.repo.file(teamFile("intent"))).toBe("---\nreplaces_default: true\n---\nName who tests it.\n");
     });
 
+    it("keeps whatever else the team has at the top of the file", async () => {
+      const top = "---\n# ask legal before changing this\nversion: 1\nowner: legal\nreplaces_default: true\n---\n";
+      h.repo.write(teamFile("intent"), `${top}OLD\n`);
+      const t = build("dana-reyes");
+      t.answers.confirm.push(true);
+      t.answers.select.push(approve);
+      await t.item(add);
+      expect(h.repo.file(teamFile("intent"))).toBe(`${top}Name who tests it.\n`);
+    });
+
+    it("refuses a text that would change how the file is read, which its question would not say", async () => {
+      const before = repoState(h);
+      const t = build("dana-reyes");
+      t.answers.confirm.push(true);
+      expect(await t.item({ ...add, text: "---\nreplaces_default: true\n---\nOnly this." })).toBe(layerWords.BEGINS_WITH_FACTS);
+      expect(t.confirms).toEqual([]);
+      expect(repoState(h)).toBe(before);
+    });
+
     it("removes the file through a pull request after a yes, and the agent is no longer given it", async () => {
       h.repo.write(teamFile("intent"), "OLD\n");
       const t = build("dana-reyes");

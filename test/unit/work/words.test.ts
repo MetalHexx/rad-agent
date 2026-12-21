@@ -133,7 +133,8 @@ describe("asking someone to look", () => {
   it("shows the comment whole, the @mention included, and says whose name is on it", () => {
     const comment = askComment("sam-ortiz", " Could you check the limits?\nI'm unsure about the cost.\u200b ");
     expect(comment).toBe("@sam-ortiz Could you check the limits?\nI'm unsure about the cost.");
-    expect(lookTitle("Sam Ortiz")).toBe("Ask Sam Ortiz to take a look?");
+    expect(lookTitle({ name: "Sam Ortiz", github: "sam-ortiz" })).toBe("Ask Sam Ortiz (@sam-ortiz) to take a look?");
+    expect(lookTitle({ name: "", github: "sam-ortiz" })).toBe("Ask sam-ortiz to take a look?");
     expect(lookMessage("Claim status", comment)).toBe(`This asks them for a review of "Claim status" on GitHub and posts this comment under your name:\n${comment}`);
   });
 

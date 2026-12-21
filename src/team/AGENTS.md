@@ -11,7 +11,7 @@ that uses it is `/team` in [src/extensions](../extensions/AGENTS.md); the GitHub
 - `settings.ts`: `TEAM`, `teamSettingsSpec` (one key, `repo`), `loadTeamSettings`, and `readSeen`/`writeSeen` for `seen.json`.
 - `shared.ts`: `withGitHub` (a sign-in per call, fixed-word failures), `TeamNow` and the `Team` query (`TEAM_FIELDS`, `fetchTeam`).
 - `connect.ts`: `connectTeam` and `connectRepo` (a repo already chosen), setting up through a `Dialogs` interface with no pi type. `change.ts`: `proposeChange` and `mergeProposed`, one file changed or removed (`TeamChange`) as a pull request (`OpenedChange`, with who can approve it).
-- `instructions.ts`: `composeInstructions` (default, team, person, two fixed lines), `replacesDefault`, `fetchTeamLayers`, `readPersonLayer`/`writePersonLayer`/`removePersonLayer`, `MAX_LAYER`.
+- `instructions.ts`: `composeInstructions` (default, team, person, two fixed lines), `replacesDefault`, `fetchTeamLayers`, `layerPath`, `writeTeamLayer`, `readPersonLayer`/`writePersonLayer`/`removePersonLayer`, `MAX_LAYER`.
 - `guard.ts`: `blocksCommand`, the rule for which shell commands touch the shared repo's decisions. `words.ts`: every sentence a person or the agent sees, but for those about one change to who is on the team (`PersonChange`), which are in `change-words.ts`.
 
 ## Rules
@@ -22,6 +22,8 @@ that uses it is `/team` in [src/extensions](../extensions/AGENTS.md); the GitHub
 - Shared with the registry on purpose, and changed with care because the shared repo sees the result: `yamlScalar` (`../registry/fragment.js`, how `team.yml` writes a value) and, in the guard, `findGitLocation` and `remoteIdentity` (`../registry/location.js`, `../registry/identity.js`).
 - Setup writes nothing to GitHub before the person's yes, and saves nothing locally until the repo holds the team's files in one commit. A protected main branch is reported, not worked around.
 - `blocksCommand` reads the command and the folder's git files (`findGitLocation`, `remoteIdentity`), never runs git and never throws. It is a guard against accidents, not a sandbox: a command it cannot follow (a script file, `--input`, an encoded command) is let through, and the documents say so.
+- The format of an instructions file is read and written in one place. `writeTeamLayer` keeps every entry at its top, and like a team file edit it reads its result again: a text that would change how the file is read is not written.
+- A title or a question about a person names their account when their name is another (`accountWords`): the account gets the role, and the name can be anything.
 - `fetchTeamLayers` takes our own fixed topic words, never typed text; a name that is not a topic throws.
 
 ## Pitfalls

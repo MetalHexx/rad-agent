@@ -10,7 +10,7 @@ describe("a change to one person's place on the team", () => {
     [
       "joining as a team member",
       sam({ after: [] }),
-      "Add Sam Ortiz to the team",
+      "Add Sam Ortiz (@sam-ortiz) to the team",
       "Now: not on the team\nAfter: team member",
       "Sam Ortiz (@sam-ortiz) joins the team as a team member.",
       "Done. Sam Ortiz is on the team.",
@@ -18,7 +18,7 @@ describe("a change to one person's place on the team", () => {
     [
       "joining as a product owner",
       sam({ after: OWNER }),
-      "Add Sam Ortiz to the team as a product owner",
+      "Add Sam Ortiz (@sam-ortiz) to the team as a product owner",
       "Now: not on the team\nAfter: product owner",
       "Sam Ortiz (@sam-ortiz) joins the team as a product owner.",
       "Done. Sam Ortiz is on the team as a product owner.",
@@ -26,7 +26,7 @@ describe("a change to one person's place on the team", () => {
     [
       "becoming a product owner",
       sam({ before: [], after: OWNER }),
-      "Make Sam Ortiz a product owner",
+      "Make Sam Ortiz (@sam-ortiz) a product owner",
       "Now: team member\nAfter: product owner",
       "Sam Ortiz (@sam-ortiz) goes from team member to product owner.",
       "Done. Sam Ortiz is now a product owner.",
@@ -34,7 +34,7 @@ describe("a change to one person's place on the team", () => {
     [
       "no longer being a product owner",
       sam({ before: ["qa", ...OWNER], after: ["qa"] }),
-      "Remove Sam Ortiz as a product owner",
+      "Remove Sam Ortiz (@sam-ortiz) as a product owner",
       "Now: qa, product owner\nAfter: qa",
       "Sam Ortiz (@sam-ortiz) goes from qa, product owner to qa.",
       "Done. Sam Ortiz is no longer a product owner.",
@@ -42,7 +42,7 @@ describe("a change to one person's place on the team", () => {
     [
       "leaving",
       sam({ before: OWNER }),
-      "Remove Sam Ortiz from the team",
+      "Remove Sam Ortiz (@sam-ortiz) from the team",
       "Now: product owner\nAfter: not on the team",
       "Sam Ortiz (@sam-ortiz) leaves the team. Until now: product owner.",
       "Done. Sam Ortiz is no longer on the team.",
@@ -50,7 +50,7 @@ describe("a change to one person's place on the team", () => {
     [
       "other roles",
       sam({ before: [], after: ["qa", "design"] }),
-      "Change Sam Ortiz's roles",
+      "Change the roles of Sam Ortiz (@sam-ortiz)",
       "Now: team member\nAfter: qa, design",
       "Sam Ortiz (@sam-ortiz) goes from team member to qa, design.",
       "Done. Sam Ortiz's roles are now: qa, design.",
@@ -58,7 +58,7 @@ describe("a change to one person's place on the team", () => {
     [
       "the product owner's role and another one at once, so that neither is left out",
       sam({ before: ["qa"], after: OWNER }),
-      "Change Sam Ortiz's roles",
+      "Change the roles of Sam Ortiz (@sam-ortiz)",
       "Now: qa\nAfter: product owner",
       "Sam Ortiz (@sam-ortiz) goes from qa to product owner.",
       "Done. Sam Ortiz's roles are now: product owner.",
@@ -73,13 +73,18 @@ describe("a change to one person's place on the team", () => {
 
   it("asks people who add themselves about \"you\", and names them on GitHub", () => {
     expect(changeQuestion(sam({ after: [] }), "SAM-ortiz")).toBe("Add you to the team?");
-    expect(changeTitle(sam({ after: [] }))).toBe("Add Sam Ortiz to the team");
-    expect(changeQuestion(sam({ before: OWNER }), "sam-ortiz")).toBe("Remove Sam Ortiz from the team?");
+    expect(changeTitle(sam({ after: [] }))).toBe("Add Sam Ortiz (@sam-ortiz) to the team");
+    expect(changeQuestion(sam({ before: OWNER }), "sam-ortiz")).toBe("Remove Sam Ortiz (@sam-ortiz) from the team?");
+  });
+
+  it("says which account it is when the name is another, and only once when it isn't", () => {
+    expect(changeQuestion({ name: "Sam Ortiz", github: "samortiz-evil", before: [], after: OWNER }, "dana-reyes")).toBe("Make Sam Ortiz (@samortiz-evil) a product owner?");
+    expect(changeQuestion({ name: "Sam-Ortiz", github: "sam-ortiz", before: [], after: OWNER }, "dana-reyes")).toBe("Make Sam-Ortiz a product owner?");
   });
 
   it("uses the GitHub name when there is no other, and shows a name from the file as one clean line", () => {
     expect(changeTitle({ name: "", github: "sam-ortiz", after: [] })).toBe("Add sam-ortiz to the team");
-    expect(changeTitle({ name: "Sam\n<b>\u202eOrtiz", github: "sam-ortiz", after: [] })).toBe("Add Sam (b)Ortiz to the team");
+    expect(changeTitle({ name: "Sam\n<b>\u202eOrtiz", github: "sam-ortiz", after: [] })).toBe("Add Sam (b)Ortiz (@sam-ortiz) to the team");
   });
 
   it("says who still needs access, and where that is given", () => {

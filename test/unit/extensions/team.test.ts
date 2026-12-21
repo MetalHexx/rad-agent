@@ -127,10 +127,10 @@ describe("/team, connected", () => {
     expect(view.title).toContain("Claims");
     expect(view.title).toContain("Sam Ortiz (@sam-ortiz): team member");
     expect(view.options).not.toContain(words.OPTION_ADD_ME);
-    expect(s.confirms).toEqual([{ title: "Make Sam Ortiz a product owner?", message: `This sends the change to ${REPO} on GitHub for review.\nNow: team member\nAfter: product owner` }]);
+    expect(s.confirms).toEqual([{ title: "Make Sam Ortiz (@sam-ortiz) a product owner?", message: `This sends the change to ${REPO} on GitHub for review.\nNow: team member\nAfter: product owner` }]);
     expect(s.titles.at(-1)).toEqual({ title: `The change is on GitHub for review: ${PULL}`, options: ["Approve it now", "Leave it for review"] });
     const pull = world.repo(REPO).pulls[0]!;
-    expect(pull).toMatchObject({ merged: true, title: "Make Sam Ortiz a product owner" });
+    expect(pull).toMatchObject({ merged: true, title: "Make Sam Ortiz (@sam-ortiz) a product owner" });
     expect(pull.body.split("\n")[0]).toBe("Sam Ortiz (@sam-ortiz) goes from team member to product owner.");
     expect(sam()).toContain("product-owner");
     expect(s.notes()).toEqual(["Done. Sam Ortiz is now a product owner."]);
@@ -181,7 +181,7 @@ describe("/team, connected", () => {
       await s.run();
       expect(s.titles.map((asked) => asked.title).slice(1, 3)).toEqual([words.ASK_ROLE, words.ASK_ROLE]);
       expect(s.notes()).toEqual([REFUSED, `Done. Pat Lin is on the team.\n${REMINDER}`]);
-      expect(s.confirms.map((asked) => asked.title)).toEqual(["Add Pat Lin to the team?"]);
+      expect(s.confirms.map((asked) => asked.title)).toEqual(["Add Pat Lin (@pat-lin) to the team?"]);
       expect(world.repo(REPO).file("team/team.yml")).toMatch(/- name: Pat Lin\n +github: pat-lin\n +roles: \[\]\n$/);
     });
 

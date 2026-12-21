@@ -4,7 +4,7 @@
  */
 import { sameLogin } from "../github/address.js";
 import { PRODUCT_OWNER } from "./team-file.js";
-import { accessPage, clean, personName, personWords, rolesWords, type Named } from "./words.js";
+import { accessPage, accountWords, clean, personName, personWords, rolesWords, type Named } from "./words.js";
 
 /** One person's place on the team, before and after a change. */
 export interface PersonChange extends Named {
@@ -23,7 +23,7 @@ const KINDS: Record<Kind, { does: (who: string) => string; done: (who: string, r
   leave: { does: (who) => `Remove ${who} from the team`, done: (who) => `${who} is no longer on the team.` },
   "become owner": { does: (who) => `Make ${who} a product owner`, done: (who) => `${who} is now a product owner.` },
   "stop as owner": { does: (who) => `Remove ${who} as a product owner`, done: (who) => `${who} is no longer a product owner.` },
-  "other roles": { does: (who) => `Change ${who}'s roles`, done: (who, roles) => `${who}'s roles are now: ${roles}.` },
+  "other roles": { does: (who) => `Change the roles of ${who}`, done: (who, roles) => `${who}'s roles are now: ${roles}.` },
 };
 
 const besidesOwner = (roles: readonly string[]): string =>
@@ -41,13 +41,13 @@ function kindOf({ before, after }: PersonChange): Kind {
   return owner ? "become owner" : "stop as owner";
 }
 
-/** What the change does: the title of its pull request. */
-export const changeTitle = (c: PersonChange): string => KINDS[kindOf(c)].does(personName(c));
+/** What the change does: the title of its pull request. It names the account, because that is what gets the role, whatever the name beside it. */
+export const changeTitle = (c: PersonChange): string => KINDS[kindOf(c)].does(accountWords(c));
 
 /** The same as a question for `login`, who is "you" when they add themselves. */
 export function changeQuestion(c: PersonChange, login: string): string {
   const self = c.before === undefined && sameLogin(c.github, login);
-  return `${KINDS[kindOf(c)].does(self ? "you" : personName(c))}?`;
+  return `${KINDS[kindOf(c)].does(self ? "you" : accountWords(c))}?`;
 }
 
 const placeWords = (roles: readonly string[] | undefined): string => (roles === undefined ? "not on the team" : rolesWords(roles));

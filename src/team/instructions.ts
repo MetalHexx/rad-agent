@@ -97,7 +97,24 @@ function saysReplaces(facts: string[]): boolean {
 
 /** The team's file for one topic. `text` is what the agent reads, without the facts at the top. */
 export interface TeamLayer extends TeamText {
+  /** The lines of the facts, as they are written. */
+  facts: string[];
   sha: string;
+}
+
+/** Where the team's file for a topic is, on the main branch. */
+export const layerPath = (topic: string): string => `team/instructions/${topic}.md`;
+
+/**
+ * The team's file with `text` in the place of its own, and the facts at its top as they are, known or not. Undefined
+ * when it would not read back as just that: a text that begins with facts would change how the file is read, such as
+ * whether it replaces the default, and nobody would have been told.
+ */
+export function writeTeamLayer(text: string, layer?: Pick<TeamLayer, "facts">): string | undefined {
+  const facts = layer?.facts ?? [];
+  const file = [...(facts.length === 0 ? [] : ["---", ...facts, "---"]), text, ""].join("\n");
+  const read = splitFacts(file);
+  return read.body === `${text}\n` && read.facts.length === facts.length ? file : undefined;
 }
 
 /** The team's file as GitHub sent it. One too large to send whole may come with no text at all, so that is asked first. */
@@ -107,11 +124,11 @@ function readLayerBlob(blob: unknown): TeamLayer | undefined {
   if (blob.isTruncated === true) return undefined;
   if (typeof blob.text !== "string") throw badResponse("the instructions");
   const { facts, body } = splitFacts(blob.text);
-  return { text: body, replaces: saysReplaces(facts), sha: blob.oid };
+  return { text: body, replaces: saysReplaces(facts), facts, sha: blob.oid };
 }
 
 /**
- * The team's file for each topic, `team/instructions/<topic>.md` on the main branch, in one request. A topic with no
+ * The team's file for each topic (`layerPath`), in one request. A topic with no
  * file, or one too large for GitHub to send whole, has none.
  */
 export async function fetchTeamLayers(src: GitHubSource, topics: readonly string[]): Promise<Record<string, TeamLayer | undefined>> {
@@ -119,7 +136,7 @@ export async function fetchTeamLayers(src: GitHubSource, topics: readonly string
   if (bad !== undefined) throw new Error(`not a topic: ${bad}`);
   if (topics.length === 0) return {};
   const fields = topics
-    .map((topic, index) => `t${index}: object(expression: "HEAD:team/instructions/${topic}.md") { ... on Blob { oid text isTruncated } }`)
+    .map((topic, index) => `t${index}: object(expression: "HEAD:${layerPath(topic)}") { ... on Blob { oid text isTruncated } }`)
     .join("\n  ");
   const data = await graphql(src, {
     name: "Instructions",

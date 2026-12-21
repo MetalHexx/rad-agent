@@ -4,11 +4,12 @@ import {
   MAX_LAYER,
   composeInstructions,
   fetchTeamLayers,
+  layerPath,
   readPersonLayer,
   removePersonLayer,
   replacesDefault,
   writePersonLayer,
-  type TeamLayer,
+  writeTeamLayer,
 } from "../../team/instructions.js";
 import { fetchTeam, withGitHub } from "../../team/shared.js";
 import { layersWords } from "../../work/agent-words.js";
@@ -108,16 +109,6 @@ async function changePersonLayer(session: WorkSession, workDir: string, topic: T
   return writePersonLayer(workDir, topic, after) ? layerWords.OWN_SAVED : layerWords.COULDNT_CHANGE_FILE;
 }
 
-/** The change to the team's file, which goes on replacing the default if it did. Undefined when there is nothing to take away. */
-function fileChange(change: layerWords.LayerChange, shown: TeamLayer | undefined): TeamChange | undefined {
-  const file = { path: `team/instructions/${change.topic}.md`, title: layerWords.changeTitle(change), what: layerWords.changeSummary(change) };
-  if (change.after !== undefined) {
-    const facts = shown?.replaces === true ? "---\nreplaces_default: true\n---\n" : "";
-    return { ...file, text: `${facts}${change.after}\n`, ...(shown !== undefined ? { sha: shown.sha } : {}) };
-  }
-  return shown === undefined || change.before === undefined ? undefined : { ...file, remove: true, sha: shown.sha };
-}
-
 /** Opens a pull request that changes or removes the team's text, only when the file is still the one the person was shown. */
 async function proposeTeamLayer(session: WorkSession, topic: Topic, after: string | undefined, ctx: ExtensionContext): Promise<string> {
   const failed = (text: string): string => (after === undefined ? text : stillInChat(text));
@@ -127,8 +118,16 @@ async function proposeTeamLayer(session: WorkSession, topic: Topic, after: strin
   if (!looked.ok) return failed(looked.text);
   const shown = looked.value;
   const change: layerWords.LayerChange = { topic, repo: shared.repo, before: shown === undefined || shown.text.trim() === "" ? undefined : shown.text, after };
-  const file = fileChange(change, shown);
-  if (file === undefined) return layerWords.nothingToRemove(change);
+  const described = { path: layerPath(topic), title: layerWords.changeTitle(change), what: layerWords.changeSummary(change) };
+  let file: TeamChange;
+  if (after === undefined) {
+    if (shown === undefined || change.before === undefined) return layerWords.nothingToRemove(change);
+    file = { ...described, remove: true, sha: shown.sha };
+  } else {
+    const text = writeTeamLayer(after, shown);
+    if (text === undefined) return layerWords.BEGINS_WITH_FACTS;
+    file = { ...described, text, ...(shown !== undefined ? { sha: shown.sha } : {}) };
+  }
   if (!(await confirmed(change, shown?.replaces === true, ctx))) return SAID_NO;
 
   const proposed = await withGitHub(shared, "open the change", async (src) => {

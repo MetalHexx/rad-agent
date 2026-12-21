@@ -3,6 +3,7 @@
  * from GitHub or a file goes through `sanitizeText` on its way in. The words about one change to who is on the team are
  * in `change-words.ts`.
  */
+import { sameLogin } from "../github/address.js";
 import { sanitizeText } from "../github/text.js";
 
 const MAX_NAME = 100;
@@ -183,6 +184,8 @@ export interface Named {
 export const personName = (person: Named): string => clean(person.name) || clean(person.github);
 /** The same with their GitHub name, for where it has to be clear who is meant. */
 export const personWords = (person: Named): string => `${personName(person)} (@${clean(person.github)})`;
+/** The same for a title or a question: one name is enough when it is their GitHub name. */
+export const accountWords = (person: Named): string => (sameLogin(personName(person), person.github) ? personName(person) : personWords(person));
 export const personLine = (member: Named & { roles: readonly string[] }): string => `${personWords(member)}: ${rolesWords(member.roles)}`;
 
 const NEWER_NOTE = "This team file was written by a newer version, so it can't be changed from here. Update to change it.";

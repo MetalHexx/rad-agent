@@ -84,4 +84,5 @@ export const changedSinceShown = (topic: Topic): string => `The team's instructi
 export const unknownTopic = (topics: readonly string[]): string => `That isn't an instructions topic. The topics are: ${topics.join(", ")}.`;
 export const UNKNOWN_LAYER = "The layer is person or team. Nothing was changed.";
 export const layerTooLong = (max: number): string => `Instructions can be ${max} characters at most. Nothing was changed.`;
+export const BEGINS_WITH_FACTS = "The text can't begin with a block between --- lines: that says how the file is read and is no instruction. Leave the block out. Nothing was changed.";
 export const TEXT_OR_REMOVE = "Give the new text or remove what was added, not both. Nothing was changed.";

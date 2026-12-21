@@ -250,7 +250,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     if (matches.length === 0) return words.noOneCalled(person, members.map((member) => member.name.trim() || member.github));
     if (matches.length > 1) return words.manyCalled(person, matches.map((member) => member.github));
     const member = matches[0]!;
-    if (!(await ctx.ui.confirm(words.lookTitle(member.name.trim() || member.github), words.lookMessage(item.title, words.askComment(member.github, note))))) return words.SAID_NO;
+    if (!(await ctx.ui.confirm(words.lookTitle(member), words.lookMessage(item.title, words.askComment(member.github, note))))) return words.SAID_NO;
     const asked = await github("ask them", (src) => askToLook(item, member.github, note, { src, sleep: session.sleep }));
     if (!asked.ok) return asked.text;
     return asked.value.text;

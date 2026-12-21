@@ -8,6 +8,7 @@
 import { sameLogin } from "../github/address.js";
 import { PRODUCT } from "../product.js";
 import type { TeamNow } from "../team/shared.js";
+import { accountWords, type Named } from "../team/words.js";
 import { changesBetween, type ChangedLine } from "./changes.js";
 import type { Did, HistoryEntry } from "./history.js";
 import { ownersOf, type ActionId, type Decision, type HandedOver, type WorkState } from "./state.js";
@@ -412,7 +413,7 @@ export const requestChangesTitle = (author: string): string => `Request changes 
 export const requestChangesMessage = (title: string, changes: readonly string[]): string =>
   `This posts the list on GitHub under your name, for "${titleWords(title)}":\n${numbered(changesToPost(changes))}`;
 
-export const lookTitle = (name: string): string => `Ask ${clean(name)} to take a look?`;
+export const lookTitle = (person: Named): string => `Ask ${accountWords(person)} to take a look?`;
 /** `comment` is what `askComment` made of the note, so that nothing is posted that wasn't shown. */
 export const lookMessage = (title: string, comment: string | undefined): string =>
   `This asks them for a review of "${titleWords(title)}" on GitHub${comment === undefined ? "." : ` and posts this comment under your name:\n${comment}`}`;

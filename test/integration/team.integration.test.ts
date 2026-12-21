@@ -113,7 +113,7 @@ describe("/team", () => {
       "Done. Sam Ortiz is now a product owner.",
     );
     expect(rpc.records.find((r) => r.method === "confirm")).toMatchObject({
-      title: "Make Sam Ortiz a product owner?",
+      title: "Make Sam Ortiz (@sam-ortiz) a product owner?",
       message: `This sends the change to ${REPO} on GitHub for review.\nNow: team member\nAfter: product owner`,
     });
 

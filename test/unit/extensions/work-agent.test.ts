@@ -394,8 +394,8 @@ describe("work_item: request_changes and look", () => {
     expect(await t.item({ action: "look", id: ID, person: "@Dana-Reyes" })).toContain("Asked dana-reyes");
     expect(pull.comments).toHaveLength(1);
     expect(t.confirms).toEqual([
-      { title: "Ask Sam Ortiz to take a look?", message: `This asks them for a review of "Claim status" on GitHub and posts this comment under your name:\n${body}` },
-      { title: "Ask Dana Reyes to take a look?", message: 'This asks them for a review of "Claim status" on GitHub.' },
+      { title: "Ask Sam Ortiz (@sam-ortiz) to take a look?", message: `This asks them for a review of "Claim status" on GitHub and posts this comment under your name:\n${body}` },
+      { title: "Ask Dana Reyes (@dana-reyes) to take a look?", message: 'This asks them for a review of "Claim status" on GitHub.' },
     ]);
   });
 

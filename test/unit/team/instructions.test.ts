@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MAX_LAYER, composeInstructions, fetchTeamLayers, readPersonLayer, removePersonLayer, writePersonLayer } from "../../../src/team/instructions.js";
+import { MAX_LAYER, composeInstructions, fetchTeamLayers, readPersonLayer, removePersonLayer, writePersonLayer, writeTeamLayer } from "../../../src/team/instructions.js";
 import { INSTRUCTIONS_LAST_LINES } from "../../../src/team/words.js";
 import { setup } from "./harness.js";
 
@@ -88,6 +88,22 @@ describe("writing and removing the person's layer", () => {
     expect(removePersonLayer(dir, "../settings")).toBe(false);
     mkdirSync(join(dir, "instructions", "plan.md"), { recursive: true });
     expect(removePersonLayer(dir, "plan")).toBe(false);
+  });
+});
+
+describe("writing the team's layer", () => {
+  it("puts the text under the facts that are there, or on its own", () => {
+    expect(writeTeamLayer("New")).toBe("New\n");
+    expect(writeTeamLayer("New", { facts: [] })).toBe("New\n");
+    expect(writeTeamLayer("One\n\nTwo", { facts: ["# a note", "replaces_default: true"] })).toBe("---\n# a note\nreplaces_default: true\n---\nOne\n\nTwo\n");
+  });
+
+  it("writes only what reads back as that text and those facts", () => {
+    expect(writeTeamLayer("---\nreplaces_default: true\n---\nNew")).toBeUndefined();
+    expect(writeTeamLayer("\ufeff---\na: 1\n---\nNew")).toBeUndefined();
+    // Under facts of its own the file has only those, and a line of dashes is text like any other.
+    expect(writeTeamLayer("---\na: 1\n---\nNew", { facts: ["b: 2"] })).toBe("---\nb: 2\n---\n---\na: 1\n---\nNew\n");
+    expect(writeTeamLayer("--- a line")).toBe("--- a line\n");
   });
 });
 
