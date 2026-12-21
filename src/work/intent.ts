@@ -1,4 +1,5 @@
 import { isLogin } from "../github/address.js";
+import { withoutInvisible } from "../github/text.js";
 import { yamlScalar } from "../registry/fragment.js";
 import { itemsOf, keysIn, readFlowList, readScalar, splitFacts, type Key } from "../team/fields.js";
 import { isDay } from "./id.js";
@@ -17,13 +18,12 @@ const SUPPORTED_VERSION = 1;
 const MAX_TITLE = 200;
 const MAX_DOMAIN = 60;
 const MAX_DOMAINS = 20;
-const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 /** The entries this code writes and reads. Any other is a team's own. */
 export const KNOWN: readonly string[] = ["version", "title", "asked_by", "date", "domains"];
 
-/** One short line: control and invisible characters removed, whitespace collapsed, capped. */
+/** One short line: nothing invisible, whitespace collapsed, capped. */
 function oneLine(text: string, max: number): string {
-  return [...text.replace(/\s+/g, " ").replace(INVISIBLE, "").trim()].slice(0, max).join("").trim();
+  return [...withoutInvisible(text).replace(/\s+/g, " ").trim()].slice(0, max).join("").trim();
 }
 
 /** A title as it is written in the document and on the pull request: one line. */

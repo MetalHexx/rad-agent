@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { sanitizeText } from "../../../src/github/text.js";
 import { agentDocument, cleanBlock, dataBlock, visibleDocument } from "../../../src/work/text.js";
 
 describe("visibleDocument: what Markdown would hide is written out", () => {
@@ -40,6 +41,12 @@ describe("visibleDocument: what Markdown would hide is written out", () => {
 
   it("removes control and invisible characters but keeps line breaks and tabs", () => {
     expect(visibleDocument("a\u200bb\u202ec\u0007d\r\ne\tf\u2028g")).toBe("abcd\ne\tf\ng");
+  });
+
+  it("removes what is drawn as nothing, where a whole message can hide", () => {
+    const hidden = "\ufe01\ufe0f\u{e0101}\u{e01ef}\u{e0041}\u3164\u115f\u034f";
+    for (const read of [visibleDocument, agentDocument, cleanBlock]) expect(read(`a${hidden}b`)).toBe("ab");
+    expect(sanitizeText(`a${hidden}b`, 100)).toBe("ab");
   });
 });
 

@@ -60,17 +60,19 @@ const done = (text: string): Outcome => ({ ok: true, text });
 const refuse = (text: string, changed?: ItemDetail): Outcome => ({ ok: false, text, ...(changed !== undefined ? { changed } : {}) });
 const quoted = (message: string): string => (message === "" ? "" : quoteText(message, 160));
 const refuseChanged = (action: Decision, now: ItemDetail | undefined): Outcome => (now === undefined ? refuse(GONE) : refuse(changedMeanwhile(action), now));
+/** What the person saw is still what there is. A draft's other files are only known once it has a pull request. */
+const sameAs = (read: ItemDetail, now: ItemDetail): boolean => read.blob === now.blob && read.otherFiles.join("\n") === now.otherFiles.join("\n");
 const settled = (item: ItemDetail): boolean => item.state === "accepted" || item.state === "declined";
 
 /**
  * The item again, for an action. It stops with `changed` when the document is another blob than the one the person
- * read, and with words when the action is no longer offered (a lost role, a decision someone else made). A new head
+ * read, or other files come with it than they were shown, and with words when the action is no longer offered (a lost role, a decision someone else made). A new head
  * with the same blob is fine: the new head is the one the action pins.
  */
 async function look(read: ItemDetail, o: DecideEnv, action: Decision): Promise<{ item: ItemDetail } | { stop: Outcome }> {
   const item = await fetchItem(o.src, read.id);
   if (item === undefined) return { stop: refuse(GONE) };
-  if (item.blob !== read.blob) return { stop: refuseChanged(action, item) };
+  if (!sameAs(read, item)) return { stop: refuseChanged(action, item) };
   if (!actionsFor(item).includes(action)) return { stop: refuse(settled(item) ? decidedAlready(item.state, item.decided, item.url) : noLonger(action)) };
   return { item };
 }

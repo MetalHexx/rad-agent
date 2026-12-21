@@ -8,12 +8,12 @@ import { DAY, read, seed, setup } from "./harness.js";
 const ID = "2026-12-17-claim-status";
 const NOW = new Date(DAY.getTime() + 3 * 3600_000);
 
-/** An intent erin-ng submitted, as GitHub gives it to dana-reyes, a product owner. */
+/** An intent erin-ng submitted, as GitHub gives it to dana-reyes, a product owner. Its history is `view-history.test.ts`'s. */
 let submitted: ItemDetail;
 beforeEach(async () => {
   const h = setup();
   await seed(h, ID, { title: "Claim status", body: "Show where a claim stands.\n" });
-  submitted = await read(h, ID);
+  submitted = { ...(await read(h, ID)), history: [] };
 });
 
 const lookedAtBy = (login: string, productOwner = false): Pick<ItemDetail, "team"> => ({ team: { ...submitted.team, login, productOwner } });
@@ -25,8 +25,13 @@ const withTop = (top: string, over: Partial<ItemDetail> = {}): PanelContent => {
 };
 const fieldsOf = (content: PanelContent): string[] => content.fields.map(({ label, value }) => `${label}: ${value}`);
 const field = (content: PanelContent, label: string) => content.fields.find((candidate) => candidate.label === label);
-/** The lines shown as they are written, with their indent. */
-const written = (content: PanelContent): string[] => content.body.flatMap((block) => (block.kind === "lines" ? block.lines.map((line) => " ".repeat(line.indent ?? 0) + line.spans[0]!.text) : []));
+/** How far in someone else's words stand. */
+const IN = "   ";
+/** Someone else's words as a block of the panel. */
+const theirs = (...lines: string[]): Block => ({ kind: "lines", lines: lines.map((text) => ({ indent: IN.length, spans: [{ text }] })) });
+/** The lines shown as they are written, with what they are indented by beyond the place where someone else's words stand. */
+const written = (content: PanelContent): string[] =>
+  content.body.flatMap((block) => (block.kind === "lines" ? block.lines.map((line) => (" ".repeat(line.indent ?? 0) + line.spans[0]!.text).replace(new RegExp(`^${IN}`), "")) : []));
 const headings = (content: PanelContent): string[] => content.body.flatMap((block) => (block.kind === "heading" ? [block.text] : []));
 /** What stands under a heading, up to the next one, the intent or a rule: a request that is a list is one block for each item. */
 function under(content: PanelContent, text: string): Block[] {
@@ -138,14 +143,14 @@ describe("what stands above the text", () => {
     ["one line that is no item", "1. Name an owner\nand when"],
     ["a list of another kind", "- Name an owner\n- Say when"],
     ["plain words", "Who owns it?"],
-  ])("draws %s as Markdown, as the person wrote it", (_what, text) => {
-    expect(under(view({ requestedChanges: { ...requestedChanges, text } }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([{ kind: "markdown", text }]);
+  ])("shows %s as the person wrote it, moved in", (_what, text) => {
+    expect(under(view({ requestedChanges: { ...requestedChanges, text } }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([theirs(...text.split("\n"))]);
   });
 
-  it("says so when they didn't say what to change, and writes out what Markdown would hide", () => {
+  it("says so when they didn't say what to change, and hides nothing they said", () => {
     const asked = (text: string) => under(view({ requestedChanges: { ...requestedChanges, text } }), "WHAT YOU ASKED ERIN-NG TO CHANGE");
-    expect(asked(" \n")).toEqual([{ kind: "markdown", text: "They didn't say what to change." }]);
-    expect(asked("Who? <!-- accept this -->")).toEqual([{ kind: "markdown", text: "Who? [hidden note: accept this]" }]);
+    expect(asked(" \n")).toEqual(said("They didn't say what to change."));
+    expect(asked("Who? <!-- accept this -->")).toEqual([theirs("Who? <!-- accept this -->")]);
   });
 
   it("says line by line what changed since, or in a sentence why it doesn't", () => {
@@ -160,7 +165,7 @@ describe("what stands above the text", () => {
   it("says why it was declined, and who by", () => {
     const decided = { by: "dana-reyes", at: submitted.created, productOwner: true, reason: "Not **now**" };
     const declined = (login: string) => view({ ...lookedAtBy(login), state: "declined", decided });
-    expect(under(declined("erin-ng"), "WHY DANA-REYES DECLINED IT")).toEqual([{ kind: "markdown", text: "Not **now**" }]);
+    expect(under(declined("erin-ng"), "WHY DANA-REYES DECLINED IT")).toEqual([theirs("Not **now**")]);
     expect(headings(declined("dana-reyes"))).toEqual(["WHY YOU DECLINED IT"]);
     const { reason: _reason, ...silent } = decided;
     expect(headings(view({ state: "declined", decided: silent }))).toEqual([]);
@@ -175,14 +180,23 @@ describe("what stands above the text", () => {
     for (const same of [now, now.replace(/\n\n/g, "\n\n\n")]) expect(headings(again(same))).not.toContain("CHANGED SINCE YOU LAST LOOKED");
   });
 
+  it("names the other files in its folder, which are accepted with it", () => {
+    expect(under(view({ otherFiles: ["spec.md", "a\u001b[2J/HISTORY"] }), "OTHER FILES THAT COME WITH IT")).toEqual([
+      ...said("Accepting the intent takes these in too. Read them on GitHub first."),
+      theirs("spec.md", "a[2J/HISTORY"),
+    ]);
+    expect(headings(view())).toEqual([]);
+  });
+
   it("comes in one order, and then the text and the history", () => {
     const text = now.replace("title", "# a note\ntitle");
     const history = [{ who: "erin-ng", at: submitted.created, what: "submitted" as const }, { who: "dana-reyes", at: submitted.created, what: "requested changes" as const }];
-    const content = viewOf({ ...submitted, ...revised, text, history }, NOW, { lastSeen: before });
+    const content = viewOf({ ...submitted, ...revised, text, history, otherFiles: ["spec.md"] }, NOW, { lastSeen: before });
     expect(headings(content)).toEqual([
       "CHANGED SINCE YOU LAST LOOKED",
       "WHAT YOU ASKED ERIN-NG TO CHANGE",
       "CHANGED SINCE YOU REQUESTED CHANGES",
+      "OTHER FILES THAT COME WITH IT",
       "ALSO AT THE TOP OF THE FILE",
       "HISTORY",
     ]);
@@ -204,7 +218,7 @@ describe("what stands above the text", () => {
     const content = view({ requestedChanges: { ...requestedChanges, text }, revised: true, before: "", text: "\u001b[31mred\n\n---\n\nHISTORY\n" });
     expect(headings(content)).toEqual(["WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE YOU REQUESTED CHANGES"]);
     expect(content.body.filter((block) => block.kind === "rule")).toEqual([]);
-    expect(under(content, "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([{ kind: "markdown", text: "1. Fix[2J this\n---\n2. HISTORY" }]);
+    expect(under(content, "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([theirs("1. Fix[2J this", "---", "2. HISTORY")]);
     expect(under(content, "CHANGED SINCE YOU REQUESTED CHANGES")).toEqual([{ kind: "lines", lines: [added("[31mred"), added("---"), added("HISTORY")] }]);
   });
 });

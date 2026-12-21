@@ -13,7 +13,7 @@ import type { WorkState } from "./state.js";
 import { visibleDocument } from "./text.js";
 import { historyBlocks } from "./view-history.js";
 import * as words from "./words.js";
-import { asWritten, numberedLines } from "./written.js";
+import { asWritten, movedIn, numberedLines } from "./written.js";
 
 /** How many of a team's own entries make a field, and how long the name and the value of one can be. The rest is shown as written, where it scrolls. */
 const MAX_OWN = 12;
@@ -69,12 +69,13 @@ function topOf(item: ItemDetail, facts: readonly Fact[]): { fields: Field[]; lin
     if (field !== undefined) fields.push(field);
     else if (entry === undefined || !isInOurFields(item, entry)) left.push(fact);
   }
-  return { fields, lines: asWritten(left.flatMap((fact) => fact.lines)) };
+  return { fields, lines: movedIn(asWritten(left.flatMap((fact) => fact.lines))) };
 }
 
 const heading = (text: string): Block => ({ kind: "heading", text });
 const sentence = (text: string): Block => ({ kind: "lines", lines: [{ spans: [{ text }] }] });
-const markdown = (text: string): Block => ({ kind: "markdown", text: visibleDocument(text) });
+/** What someone wrote along the way: as it is and moved in, never drawn, so it can't pass for a heading or a section. */
+const theirWords = (text: string): Block => ({ kind: "lines", lines: movedIn(asWritten([text])) });
 
 const CHANGE_SIGNS: Record<ChangedLine["change"], { sign: string; tone: Tone }> = { removed: { sign: "-", tone: "warn" }, added: { sign: "+", tone: "good" } };
 /** Wide enough for either word, so that what changed lines up. */
@@ -91,8 +92,9 @@ function changedBlock(changed: ChangedLine[] | string): Block {
 
 /** What someone asked to be changed: a list as its items, with room between them, and anything else as they wrote it. */
 function requestedBlocks(text: string): Block[] {
+  if (text.trim() === "") return [sentence(words.requestedText(text))];
   const items = numberedLines(text);
-  return items === undefined ? [markdown(words.requestedText(text))] : items.map((item) => ({ kind: "lines", lines: [item] }));
+  return items === undefined ? [theirWords(text)] : items.map((item) => ({ kind: "lines", lines: [item] }));
 }
 
 /** What stands above the text: what the person needs to know before they read it. */
@@ -102,11 +104,12 @@ function aheadOfText(item: ItemDetail, lastSeen: string | undefined, topLines: r
   const blocks: Block[] = [];
   const sinceLook = lastSeen === undefined ? words.NOTHING_CHANGED : words.changedSince(lastSeen, item.text);
   if (sinceLook !== words.NOTHING_CHANGED) blocks.push(heading(words.CHANGED_SINCE_LOOK), changedBlock(sinceLook));
-  if (decided?.reason !== undefined) blocks.push(heading(words.whyDeclined(decided.by, login)), markdown(decided.reason));
+  if (decided?.reason !== undefined) blocks.push(heading(words.whyDeclined(decided.by, login)), theirWords(decided.reason));
   if (requestedChanges !== undefined) {
     blocks.push(heading(words.askedToChange(requestedChanges.by, item.author, login)), ...requestedBlocks(requestedChanges.text));
     if (item.revised) blocks.push(heading(words.changedSinceRequest(requestedChanges.by, login)), changedBlock(words.changedSince(item.before, item.text)));
   }
+  if (item.otherFiles.length > 0) blocks.push(heading(words.OTHER_FILES), sentence(words.OTHER_FILES_TOO), { kind: "lines", lines: movedIn(asWritten(item.otherFiles)) });
   if (topLines.length > 0) blocks.push(heading(words.ALSO_AT_THE_TOP), { kind: "lines", lines: topLines });
   return blocks;
 }
@@ -129,6 +132,6 @@ export function viewOf(item: ItemDetail, now: Date, { message, lastSeen }: Showi
   return {
     ...shown,
     fields: [...ours, ...top.fields],
-    body: [...aheadOfText(item, lastSeen, top.lines), markdown(body), ...historyBlocks(item.history, item.team.login, now)],
+    body: [...aheadOfText(item, lastSeen, top.lines), { kind: "markdown", text: visibleDocument(body) }, ...historyBlocks(item.history, item.team.login, now)],
   };
 }

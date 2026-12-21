@@ -8,7 +8,7 @@ Drawing helpers and screens that know nothing of pi: the brand painter, the bann
 - `banner.ts`: the static "Rad Agent" art, `bannerFits` (name and width check) and `renderBanner` (gradient, indented).
 - `header.ts`: `createHeaderComponent`, the startup header, with its structural `HeaderTheme`.
 - `welcome.ts`: `createWelcomeComponent`, the sign-in window, and `WELCOME_OVERLAY_OPTIONS` (where pi places it).
-- `panel/`: `createPanelComponent`, a framed window with a title, fields, perhaps a message, one scrolling body and actions; it knows nothing of intents. `content.ts` is what it shows, as data (fields and blocks with tones, no colour); `index.ts` the layout, the keys and `PANEL_OVERLAY_OPTIONS`; `look.ts` every colour, the Markdown's included; `fields.ts`, `body.ts` (blocks, and the space between them), `lines.ts`, `actions.ts` and `frame.ts` draw the parts; `scroll.ts` keeps the place; `plain.ts` is the same content as text. `text-kit.ts` is the `TextKit` the host supplies (width, cut, wrap, markdown) and the `PLAIN_KIT` fallback.
+- `panel/`: `createPanelComponent`, a framed window with a title, fields, perhaps a message, one scrolling body and actions; it knows nothing of intents. `content.ts` is what it shows, as data (fields and blocks with tones, no colour); `index.ts` the layout, the keys and `PANEL_OVERLAY_OPTIONS`; `look.ts` every colour, the Markdown's included; `fields.ts`, `body.ts` (blocks, and the space between them), `lines.ts`, `markdown.ts`, `actions.ts` and `frame.ts` draw the parts; `scroll.ts` keeps the place; `plain.ts` is the same content as text. `text-kit.ts` is the `TextKit` the host supplies (width, cut, wrap, markdown) and the `PLAIN_KIT` fallback.
 - `title.ts`: `formatTitle`, the terminal title text.
 - `text.ts`: ASCII-only `truncate` and `wrap`, so a string's length is its width in terminal columns.
 
@@ -18,9 +18,10 @@ Drawing helpers and screens that know nothing of pi: the brand painter, the bann
 - Ask the painter for a role (`accent`, `highlight`, ...). Never write a hex value; a colour change is a one-line edit to `brand.json`.
 - `NO_COLOR` (set, not empty) and `TERM=dumb` mean no colour at all. Meaning is never carried by colour alone.
 - The panel draws what it is given: its caller passes text that is already safe, and the panel cleans nothing. Anything from pi's drawing package arrives only through a `TextKit`, as strings.
+- Markdown is drawn only when that says exactly what its source says; otherwise the source is shown (`panel/markdown.ts`). Markdown has too many ways to leave something out to know them all, so don't add a pattern for one: this check is what holds.
 - The panel fills its own background, so every character on it is painted by `look.ts` in the brand's colours, never pi's: a light theme's dark text would vanish there. Wrap plain text first and paint each row after, so no colour reaches the frame.
 - A shorter window costs the panel first its blank lines, then the fields' fixed place, then its frame (`STEPS`), chosen by the rows the body still gets and never by the window's height. The message stays put until the frame goes and then leads what scrolls; the chosen button always shows.
-- Pure and cheap: no I/O beyond reading `brand.json` once, and no state between calls.
+- Pure and cheap: no I/O beyond reading `brand.json` once. The only state is a panel's own: its scroll place, its chosen button and what it drew last.
 - pi-free screens for the built-ins live here; a helper used by one screen stays in that screen's file.
 
 ## Pitfalls

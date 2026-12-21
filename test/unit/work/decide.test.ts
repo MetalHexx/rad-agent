@@ -155,6 +155,30 @@ describe("what is refused", () => {
     expect(h.repo.pulls[0]!.reviews[0]!.commit).toBe(moved.head);
   });
 
+  it("other files come with it than the person was shown", async () => {
+    const h = setup();
+    await submittedByErin(h);
+    h.as("dana-reyes");
+    const alone = await read(h, ID);
+    h.repo.write(`work/2026/${ID}/spec.md`, "The spec\n", branchOf(ID));
+    const refused = await accept(alone, h.env());
+    expect(refused).toMatchObject({ ok: false, changed: { otherFiles: ["spec.md"], strays: false } });
+    expect(merges(h)).toHaveLength(0);
+    expect((await accept(await read(h, ID), h.env())).ok).toBe(true);
+    expect(h.repo.file(`work/2026/${ID}/spec.md`, "main")).toBe("The spec\n");
+    expect((await read(h, ID)).otherFiles).toEqual([]);
+  });
+
+  it("other files come with a draft, which nobody can know before it has a pull request", async () => {
+    const h = setup();
+    await seed(h, ID, { title: "Claim status", author: "dana-reyes", submitted: false });
+    h.repo.write(`work/2026/${ID}/spec.md`, "The spec\n", branchOf(ID));
+    h.as("dana-reyes");
+    expect(await accept(await read(h, ID), h.env())).toMatchObject({ ok: false, changed: { state: "waiting", otherFiles: ["spec.md"] } });
+    expect(merges(h)).toHaveLength(0);
+    expect((await accept(await read(h, ID), h.env())).ok).toBe(true);
+  });
+
   it("deciding after losing the role", async () => {
     const h = setup();
     await submittedByErin(h);

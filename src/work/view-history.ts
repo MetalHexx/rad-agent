@@ -7,13 +7,7 @@ import type { Block, Line } from "../tui-components/panel/index.js";
 import type { Did, HistoryEntry } from "./history.js";
 import { clean } from "./text.js";
 import * as words from "./words.js";
-import { asWritten, numberedLines } from "./written.js";
-
-/**
- * How far what someone wrote stands in from what they did. Together with the blank lines it loses (`asWritten`), this
- * tells it from the next entry, so nobody can write one that never happened.
- */
-const INDENT = 3;
+import { asWritten, movedIn, numberedLines } from "./written.js";
 
 interface Told {
   who: string;
@@ -22,7 +16,6 @@ interface Told {
 }
 
 const line = (text: string): Line => ({ spans: [{ text }] });
-const under = (lines: readonly Line[]): Line[] => lines.map((said) => ({ ...said, indent: INDENT + (said.indent ?? 0) }));
 
 /** A comment is only its own words, in quotes that stand outside them. */
 const inQuotes = (text: string): Line[] =>
@@ -33,8 +26,8 @@ function whatWasDone(entry: HistoryEntry): Line[] {
   if (text === undefined) return [line(words.didLine(entry))];
   if (what === "commented") return inQuotes(text);
   const changes = what === "requested changes" ? numberedLines(text) : undefined;
-  if (changes !== undefined) return [line(words.requestedLine(changes.length)), ...under(changes)];
-  return [line(words.didLine(entry)), ...under(asWritten([text]))];
+  if (changes !== undefined) return [line(words.requestedLine(changes.length)), ...movedIn(changes)];
+  return [line(words.didLine(entry)), ...movedIn(asWritten([text]))];
 }
 
 const isRevisionOf = (entry: HistoryEntry | undefined, again: Did): boolean => entry?.what === "revised" && sameLogin(entry.who, again.who);
@@ -57,10 +50,10 @@ function byline({ who, at }: Told, viewer: string, now: Date): Line {
   return { spans: [{ text: sameLogin(who, viewer) ? words.YOU : clean(who), tone: "info", bold: true }, when] };
 }
 
-/** Nothing for a single entry: that it was submitted, the fields say too. */
+/** Nothing for a draft. Otherwise it is always there and always last, so a history someone wrote into the text never stands alone. */
 export function historyBlocks(history: readonly HistoryEntry[], viewer: string, now: Date): Block[] {
   const told = tell(history);
-  if (told.length < 2) return [];
+  if (told.length === 0) return [];
   const entries = told.reverse().map((entry): Block => ({ kind: "lines", lines: [byline(entry, viewer, now), ...entry.what] }));
   return [{ kind: "rule" }, { kind: "heading", text: words.HISTORY }, ...entries];
 }

@@ -22,10 +22,10 @@ const bylineOf = (who: string, viewer?: string): Line => {
 };
 
 describe("the history on the panel", () => {
-  it("is left out until there is more to say than that it was submitted", () => {
+  it("is there from the day it was submitted, so that one written into the text never stands alone", () => {
     expect(shown([])).toEqual([]);
-    expect(shown([SUBMITTED])).toEqual([]);
-    expect(shown([SUBMITTED, did(DANA, 1, "accepted")]).slice(0, 2)).toEqual([{ kind: "rule" }, { kind: "heading", text: "HISTORY" }]);
+    expect(shown([SUBMITTED]).slice(0, 2)).toEqual([{ kind: "rule" }, { kind: "heading", text: "HISTORY" }]);
+    expect(entries([SUBMITTED])).toEqual([["erin-ng, 3 days ago", "Submitted it"]]);
   });
 
   it("is newest first, each entry with who and when over what they did", () => {

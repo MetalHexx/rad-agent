@@ -18,12 +18,15 @@ interface PiModule {
 
 /** The parts of pi's drawing package the text kit uses. */
 interface PiTuiModule {
-  Markdown: new (text: string, paddingX: number, paddingY: number, theme: MarkdownStyles) => { render(width: number): readonly string[] };
+  Markdown: new (text: string, paddingX: number, paddingY: number, theme: MarkdownStyles, textStyle: undefined, options: typeof AS_WRITTEN) => { render(width: number): readonly string[] };
   visibleWidth(text: string): number;
   truncateToWidth(text: string, max: number, ellipsis?: string, pad?: boolean): string;
   wrapTextWithAnsi(text: string, width: number): string[];
   setCapabilityOverrides(overrides: { hyperlinks?: boolean; images?: null }): void;
 }
+
+/** pi redraws maths as symbols and counts numbered lists anew. The panel shows what someone wrote, so both stay as they are. */
+const AS_WRITTEN = { renderLatex: false, preserveOrderedListMarkers: true } as const;
 
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 const PI_TUI_PACKAGE = "@earendil-works/pi-tui";
@@ -65,7 +68,7 @@ export function toRuntime(mod: PiModule, { bundled }: { bundled: boolean }): PiR
         wrap: (text, columns) => tui.wrapTextWithAnsi(text, Math.max(1, columns)),
         markdown(text, columns, styles) {
           const limit = Math.max(1, columns);
-          return new tui.Markdown(text, 0, 0, styles).render(limit).map((line) => tui.truncateToWidth(line, limit, ""));
+          return new tui.Markdown(text, 0, 0, styles, undefined, AS_WRITTEN).render(limit).map((line) => tui.truncateToWidth(line, limit, ""));
         },
       };
     },

@@ -1,13 +1,13 @@
 // Opens the compiled panel over an empty screen with pi's real terminal package, as pi itself does, and prints what is
-// on that screen as JSON. A process of its own, because the code under test finds pi with `import.meta.resolve`.
+// on that screen as JSON: for each document, its screen in each window. A process of its own, because the code under test finds pi with `import.meta.resolve`.
 //
-//   node panel-screens.mjs <dist folder> '{"markdown": "...", "windows": [[columns, rows], ...], "mode": "truecolor" | "none"}'
+//   node panel-screens.mjs <dist folder> '{"documents": ["...", ...], "windows": [[columns, rows], ...], "mode": "truecolor" | "none"}'
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [dist, input] = process.argv.slice(2);
-const { markdown, windows, mode } = JSON.parse(input);
+const { documents, windows, mode } = JSON.parse(input);
 const load = (...path) => import(pathToFileURL(join(dist, ...path)).href);
 const { loadPi } = await load("host", "pi-runtime.js");
 const { createPainter } = await load("tui-components", "brand.js");
@@ -16,7 +16,7 @@ const { TuiMainScreen } = await import(pathToFileURL(createRequire(join(dist, "c
 
 const kit = await (await loadPi()).textKit();
 const wide = "\u65e5\u672c\u8a9e\u306e\u30c6\u30ad\u30b9\u30c8 ".repeat(8).trim();
-const content = {
+const showing = (markdown) => ({
   kind: "Report",
   title: `A title that is much too long for one row of the panel, whatever its width: ${wide}`,
   fields: [
@@ -31,10 +31,10 @@ const content = {
     { kind: "rule" },
     { kind: "markdown", text: markdown },
   ],
-};
+});
 const actions = ["Accept", "Request changes", "Ask Agent", "Decline", "Open on GitHub", "Close"].map((label) => ({ id: label, label }));
 
-function screen([columns, rows]) {
+function screen(content, [columns, rows]) {
   const terminal = new Proxy({ columns, rows }, { get: (size, name) => size[name] ?? (() => {}) });
   const tui = new TuiMainScreen(terminal);
   const panel = createPanelComponent(content, actions, { paint: createPainter(mode), kit, rows: () => rows, keyOf: () => "right", redraw() {}, chose() {} });
@@ -43,4 +43,4 @@ function screen([columns, rows]) {
   // pi puts its own resets, and an end of any link, around what it lays over a line.
   return tui.compositeOverlays([], columns, rows).map((line) => line.replaceAll("\u001b]8;;\u0007", ""));
 }
-process.stdout.write(JSON.stringify(windows.map(screen)), () => process.exit(0));
+process.stdout.write(JSON.stringify(documents.map((markdown) => windows.map((size) => screen(showing(markdown), size)))), () => process.exit(0));

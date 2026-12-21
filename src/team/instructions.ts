@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { GitHubError, badResponse, isRecord, type GitHubSource } from "../github/client.js";
 import { graphql } from "../github/graphql.js";
+import { withoutInvisible } from "../github/text.js";
 import { keysIn, readScalar, splitFacts } from "./fields.js";
 import { repoVariables } from "./shared.js";
 import { INSTRUCTIONS_LAST_LINES, PERSON_LAYER_TITLE, TEAM_LAYER_TITLE } from "./words.js";
@@ -24,12 +25,10 @@ export interface Layers {
 }
 
 const TOPIC = /^[a-z][a-z0-9-]*$/;
-const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 
-/** One layer's text as the agent may read it: line breaks kept, control and format characters removed, capped. */
+/** One layer's text as the agent may read it: line breaks kept, nothing invisible, capped. */
 function cleaned(text: string): string {
-  const kept = text.replace(/\r\n?/g, "\n").replace(INVISIBLE, (char) => (char === "\n" || char === "\t" ? char : ""));
-  const characters = [...kept.trim()];
+  const characters = [...withoutInvisible(text).trim()];
   return characters.length <= MAX_LAYER ? characters.join("") : characters.slice(0, MAX_LAYER).join("").trimEnd();
 }
 

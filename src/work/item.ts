@@ -46,6 +46,8 @@ export interface ItemDetail extends WorkItem {
   decided?: { by: string; at: string; productOwner: boolean; reason?: string };
   /** Not proven to touch only the item's folder. */
   strays: boolean;
+  /** What else its open pull request changes in the item's folder, by path inside it. Accepting takes these in too. */
+  otherFiles: string[];
   /** GitHub wants an approval it doesn't have yet. */
   needsApproval: boolean;
   mergeMethod: MergeMethod;
@@ -66,6 +68,12 @@ export function straysOf(pull: Pick<PullData, "changedFiles" | "files"> | undefi
   const { files } = pull;
   const proven = files.length >= 1 && files.length === pull.changedFiles && files.every((file) => file.path.startsWith(folder) && SAFE_CHANGES.has(file.changeType));
   return !proven;
+}
+
+/** See `ItemDetail.otherFiles`. */
+function otherFilesOf(pull: Pick<PullData, "files">, id: string): string[] {
+  const folder = folderOf(id);
+  return pull.files.filter((file) => file.path.startsWith(folder) && file.path !== documentPathOf(id)).map((file) => file.path.slice(folder.length));
 }
 
 function mergeMethodOf(methods: { squash: boolean; merge: boolean; rebase: boolean }): MergeMethod {
@@ -172,6 +180,7 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
     history: historyOf(pull, reason, owner),
     ...(decided !== undefined ? { decided } : {}),
     strays: straysOf(pull, id),
+    otherFiles: open === undefined ? [] : otherFilesOf(open, id),
     needsApproval: open !== undefined && (open.reviewDecision === "REVIEW_REQUIRED" || open.reviewDecision === "CHANGES_REQUESTED"),
     mergeMethod: mergeMethodOf(data.methods),
     ...(unreadable ? { unreadable: true as const } : {}),

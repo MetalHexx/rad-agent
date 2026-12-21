@@ -2,16 +2,8 @@ import type { Block } from "./content.js";
 import { rule } from "./frame.js";
 import { drawLine } from "./lines.js";
 import type { Look } from "./look.js";
+import { drawMarkdown } from "./markdown.js";
 import type { TextKit } from "./text-kit.js";
-
-const isBlank = (line: string): boolean => line.trim() === "";
-
-/** The Markdown's lines without the blank ones around them: the space between blocks is `gapBetween`'s to give. */
-function drawMarkdown(look: Look, kit: TextKit, text: string, columns: number): string[] {
-  const lines = kit.markdown(text, columns, look.markdown);
-  const first = lines.findIndex((line) => !isBlank(line));
-  return first === -1 ? [] : lines.slice(first, lines.findLastIndex((line) => !isBlank(line)) + 1).map((line) => look.drawn(line));
-}
 
 function drawBlock(look: Look, kit: TextKit, block: Block, columns: number): string[] {
   switch (block.kind) {

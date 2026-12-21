@@ -187,11 +187,13 @@ console.log(JSON.stringify({
 describe("the panel on pi's own screen", () => {
   type Window = readonly [columns: number, rows: number];
 
-  async function screens(mode: "truecolor" | "none", windows: readonly Window[], document = DOCUMENT): Promise<string[][]> {
-    const input = JSON.stringify({ markdown: visibleDocument(document), windows, mode });
+  /** What is on the screen for each document in each window. */
+  async function allScreens(mode: "truecolor" | "none", windows: readonly Window[], documents: readonly string[]): Promise<string[][][]> {
+    const input = JSON.stringify({ documents: documents.map(visibleDocument), windows, mode });
     const { stdout } = await run(process.execPath, [join(REPO_ROOT, "test", "support", "panel-screens.mjs"), compiledDist(), input], { maxBuffer: 64 * 1024 * 1024 });
-    return JSON.parse(stdout) as string[][];
+    return JSON.parse(stdout) as string[][][];
   }
+  const screens = async (mode: "truecolor" | "none", windows: readonly Window[], document = DOCUMENT): Promise<string[][]> => (await allScreens(mode, windows, [document]))[0]!;
   /** The rows the panel takes up, without their colours and the empty columns beside it. */
   const panelRows = (screen: readonly string[]): string[] => screen.map((line) => line.replace(/\u001b\[[\d;]*m/g, "").trim()).filter((line) => line !== "");
   const FRAMED = /^[\u256d\u2502\u2570].*[\u256e\u2502\u256f]$/;
@@ -223,6 +225,35 @@ describe("the panel on pi's own screen", () => {
         for (const [name, marker] of Object.entries(MARKERS)) expect(panelRows(screen).join("\n"), `${name} (${mode})`).toContain(marker);
       }
     }
+  });
+
+  it("shows every word the agent can read, whatever Markdown makes of it", async () => {
+    const [word, long] = ["SECRETWORD", "a ".repeat(300)];
+    const hiding: Record<string, string> = {
+      "a link's title, plain": `See [a](http://a.test "${word}") now`,
+      "a link's title, brackets in the address": `See [a](http://a.test/(b) "${word}") now`,
+      "a link's title on the next line": `See [a](http://a.test\n"${word}") now`,
+      "a link's title, brackets in the text": `See [a [b] c](http://a.test "${word}") now`,
+      "a link's title over 500 characters": `See [a](http://a.test "${long}${word}") now`,
+      "a definition in a quote": `> [a]: http://a.test "${word}"\n\ntext`,
+      "a definition over two lines": `[a\nb]: http://a.test "${word}"\n\ntext`,
+      "an extra cell in a quote": `> | a | b |\n> |---|---|\n> | 1 | 2 | ${word} |\n\ntext`,
+      "an extra cell in a list": `- | a | b |\n  |---|---|\n  | 1 | 2 | ${word} |\n\ntext`,
+      "a title after what only looks like a fence": `\`\`\`x\`\`\`\n\nSee [a](http://a.test "${word}") now`,
+      "a title after a fence left open in a list": `- item\n  \`\`\`\n  code\n\ntext\n\nSee [a](http://a.test "${word}") now`,
+      "an image's long address": `See ![a](http://a.test/${"x".repeat(2100)}${word}) now`,
+      "an argument in maths": `$$\n\\begin{array}{${word}} a & b \\end{array}\n$$`,
+      "a comment": `text <!-- ${word} -->`,
+    };
+    const shown = await allScreens("none", [[130, 400]], Object.values(hiding));
+    Object.keys(hiding).forEach((name, i) => expect(panelRows(shown[i]![0]!).join("").replace(/[\u2502\s]/g, ""), name).toContain(word));
+  });
+
+  it("draws ordinary Markdown, and leaves numbers and maths as they were written", async () => {
+    const drawn = panelRows((await screens("none", [[130, 400]]))[0]!).join("\n");
+    expect(drawn).not.toMatch(/\]\(|\*\*|^\S*\s*#/m);
+    const counted = panelRows((await screens("none", [[130, 400]], "**Steps**\n\n1. one\n1. two\n\nCosts $$x^2$$."))[0]!).join("\n");
+    expect(counted).toMatch(/ Steps [\s\S]* 1\. one [\s\S]* 1\. two [\s\S]* Costs \$\$x\^2\$\$\. /);
   });
 
   it("is never cut by pi, at any height from 3 to 100 rows", async () => {

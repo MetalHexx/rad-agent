@@ -150,6 +150,8 @@ export const changedSinceRequest = (by: string, viewer: string): string => `CHAN
 export const CHANGED_SINCE_LOOK = "CHANGED SINCE YOU LAST LOOKED";
 export const HISTORY = "HISTORY";
 export const ALSO_AT_THE_TOP = "ALSO AT THE TOP OF THE FILE";
+export const OTHER_FILES = "OTHER FILES THAT COME WITH IT";
+export const OTHER_FILES_TOO = "Accepting the intent takes these in too. Read them on GitHub first.";
 export const unreadableWords = (url: string): string => `This intent can't be shown here: its document is missing or too large for GitHub to send. Open it on GitHub: ${url}`;
 
 const CHANGES_NOT_SAID = "They didn't say what to change.";

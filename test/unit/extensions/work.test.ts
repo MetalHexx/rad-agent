@@ -293,7 +293,7 @@ describe("an item over RPC", () => {
     await opens(t, "Claim status");
     const { title } = t.asked[1]!;
     expect(title).toContain("Status: Waiting for you");
-    expect(title).toContain(`${"x".repeat(4000)}\n...\n\nOpen it on GitHub: https://github.com/`);
+    expect(title).toMatch(/x\.\.\.\n\(5\d\d\d more characters are not shown here\.\)\n\nOpen it on GitHub: https:\/\/github\.com\//);
     expect(title).not.toContain("x".repeat(4001));
   });
 

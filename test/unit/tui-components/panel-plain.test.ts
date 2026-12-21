@@ -19,8 +19,8 @@ const CONTENT: PanelContent = {
 const HEAD = "Let people export their reports\nStatus: Waiting for you\nComments: None";
 
 describe("the panel's content as plain text", () => {
-  it("is the title, the fields and every block, with Markdown as it was written and a rule as dashes", () => {
-    expect(plainText(CONTENT)).toBe(`${HEAD}\n\nWHAT CHANGED\n\n1. One, and more\n   two\n\n# Problem\n\nIt is **slow**.\n\n--------------------\n\nThe end`);
+  it("is the title, the fields and every block, with Markdown as it was written but moved in, and a rule as dashes", () => {
+    expect(plainText(CONTENT)).toBe(`${HEAD}\n\nWHAT CHANGED\n\n1. One, and more\n   two\n\n  # Problem\n\n  It is **slow**.\n\n--------------------\n\nThe end`);
   });
 
   it("has the message under the title, with its mark", () => {
@@ -28,12 +28,18 @@ describe("the panel's content as plain text", () => {
     expect(plainText({ ...CONTENT, message: { tone: "info", text: "Saved." } })).toContain("\n> Saved.\n");
   });
 
-  it("cuts only the body, and says so", () => {
+  it("has no line of someone's Markdown that passes for one of its own", () => {
+    const fake = "Text.\n\n--------------------\n\nHISTORY\n\nYou, just now\n\tApproved it";
+    const own = plainText({ ...CONTENT, body: [{ kind: "markdown", text: fake }, { kind: "rule" }, { kind: "heading", text: "HISTORY" }] }).slice(HEAD.length);
+    expect(own.split("\n").filter((line) => /^\S/.test(line))).toEqual(["--------------------", "HISTORY"]);
+  });
+
+  it("cuts only the body, and says how much of it is left", () => {
     const long: PanelContent = { ...CONTENT, message: { tone: "info", text: "Saved." }, body: [{ kind: "markdown", text: "\ud83d\ude80".repeat(5000) }] };
     const [head, body] = plainText(long, { maxBody: 4000 }).split("\n\n");
     expect(head).toBe(HEAD.replace("\n", "\n> Saved.\n"));
-    expect(body).toBe(`${"\ud83d\ude80".repeat(4000)}\n...`);
-    expect(plainText(long, { maxBody: 5000 })).not.toContain("...");
+    expect(body).toBe(`  ${"\ud83d\ude80".repeat(3998)}...\n(1002 more characters are not shown here.)`);
+    expect(plainText(long, { maxBody: 5002 })).not.toContain("...");
   });
 
   it("is only the head when there is nothing in the body", () => {

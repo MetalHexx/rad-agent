@@ -2,19 +2,12 @@
  * How text from GitHub or a document is made safe to read: for a line, for a block, for the person's screen and for
  * the agent, which gets it wrapped as data. The sentences around it are in `words.ts`.
  */
-import { sanitizeText } from "../github/text.js";
+import { sanitizeText, withoutInvisible } from "../github/text.js";
 
 const MAX_LABEL = 100;
 const MAX_NAME = 100;
 const MAX_TITLE = 120;
 const MAX_BLOCK = 6000;
-
-const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
-
-/** Line breaks made `\n`, control and invisible characters removed except line breaks and tabs. */
-function withoutInvisible(text: string): string {
-  return text.replace(/\r\n?/g, "\n").replace(INVISIBLE, (char) => (char === "\n" || char === "\t" ? char : ""));
-}
 
 /** The whole text as one line, with nothing invisible in it. */
 export const flat = (text: string): string => withoutInvisible(text).replace(/\s+/g, " ").trim();
@@ -81,7 +74,8 @@ function inLine(line: string): string {
  * The document as the person sees it. What the agent can read, the person must be able to see, so what Markdown would
  * hide is written out: a comment becomes `[hidden note: x]`, an image its description and address, a link's title
  * moves into the text after it, a link definition line is escaped so it shows, and the cells of a table row beyond
- * the header's are joined into its last cell, because drawing would drop them. Code blocks are left as written.
+ * the header's are joined into its last cell, because drawing would drop them. Code blocks are left as written. This is
+ * for how the usual ones read; that nothing at all is lost is the panel's to check (`tui-components/panel/markdown.ts`).
  */
 export function visibleDocument(text: string): string {
   const lines = withoutInvisible(text)

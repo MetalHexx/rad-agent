@@ -3,7 +3,7 @@ import { createPainter } from "../../../src/tui-components/brand.js";
 import { drawBody } from "../../../src/tui-components/panel/body.js";
 import type { Block, Line } from "../../../src/tui-components/panel/index.js";
 import { createLook } from "../../../src/tui-components/panel/look.js";
-import { PLAIN_KIT } from "../../../src/tui-components/panel/text-kit.js";
+import { PLAIN_KIT, type TextKit } from "../../../src/tui-components/panel/text-kit.js";
 import { cellsOf } from "../../support/cells.js";
 import { stripAnsi } from "../extensions/fake-pi.js";
 
@@ -69,6 +69,31 @@ describe("a block of lines", () => {
     const drawnTones = drawn.map((line) => cellsOf(line).map((cell) => (cell.char === " " ? " " : tones[cell.fg])).join(""));
     expect(drawnTones).toEqual(["w iiiiiii qqqq", "  qqqq qqqq qq", "  pppp pp ppp"]);
     expect(cellsOf(drawn[0]!).filter((cell) => cell.bold).map((cell) => cell.char).join("").trim()).toBe("erin-ng");
+  });
+});
+
+describe("Markdown that would not say all that was written", () => {
+  /** Draws like the plain kit, after `change` did something to the text. */
+  const kitThat = (change: (text: string) => string): TextKit => ({ ...PLAIN_KIT, markdown: (text, columns, styles) => PLAIN_KIT.markdown(change(text), columns, styles) });
+  const drawn = (text: string, change: (text: string) => string, columns = 40) => drawBody(look, kitThat(change), [markdown(text)], columns);
+  const source = '\n# Terms\n\n  - See [the terms](https://x.test "not agreed yet") first\n\n';
+
+  it.each<[string, (text: string) => string]>([
+    ["leaves words out", (text) => text.replace(/ "[^"]*"/, "")],
+    ["changes their order", (text) => text.replace("not agreed", "agreed not")],
+    ["adds some", (text) => `${text} Approved.`],
+    ["counts anew", (text) => text.replace("yet", "1")],
+  ])("is shown as its source when drawing it %s", (_what, change) => {
+    expect(drawn(source, change)).toEqual(["# Terms", "", '  - See [the terms](https://x.test "not', "  agreed yet\") first"]);
+  });
+
+  it("is drawn when only its marks go", () => {
+    expect(drawn("# Terms\n\n**Not** agreed, see [x.test](x.test)", (text) => text.replace(/[#*]|\(.*?\)/g, "").trim())).toEqual(["Terms", "", "Not agreed, see [x.test]"]);
+  });
+
+  it("is judged by all of it, however narrow the panel is", () => {
+    const late = (text: string): string => text.replace(" at the very end", "");
+    expect(drawn("One line that says something at the very end", late, 12).join(" ")).toBe("One line that says something at the very end");
   });
 });
 

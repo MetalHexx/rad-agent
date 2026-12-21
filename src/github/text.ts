@@ -3,10 +3,18 @@
  * only after sanitizing, and a path only whole or not at all.
  */
 
-/** Control (Cc) and format (Cf: bidi overrides, zero-width and tag characters) characters, which are never shown. */
-const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
-const UNSAFE_PATH = /[\p{Cc}\p{Cf}\u2028\u2029<>"]/u;
+/**
+ * What is never seen on a screen and still read by a model: control (Cc) and format (Cf: bidi overrides, zero-width and
+ * tag characters) characters, and the ones Unicode says to draw as nothing, such as variation selectors and fillers.
+ */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const UNSAFE_PATH = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029<>"]/u;
 const MAX_PATH = 200;
+
+/** A longer text with its line breaks made `\n` and nothing invisible left in it but those and tabs. */
+export function withoutInvisible(text: string): string {
+  return text.replace(/\r\n?/g, "\n").replace(INVISIBLE, (char) => (char === "\n" || char === "\t" ? char : ""));
+}
 
 /**
  * Makes a string one short, inert line: whitespace collapsed to single spaces, control characters removed, `<` and `>`
