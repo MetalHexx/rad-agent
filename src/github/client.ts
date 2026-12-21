@@ -31,6 +31,15 @@ export class GitHubError extends Error {
   }
 }
 
+/** Runs a step whose failure must not undo what came before it: a failure of GitHub's is left alone, any other thrown on. */
+export async function bestEffort(step: () => Promise<unknown>): Promise<void> {
+  try {
+    await step();
+  } catch (error) {
+    if (!(error instanceof GitHubError)) throw error;
+  }
+}
+
 const FETCH_WORDS: Record<GitHubErrorKind, string> = {
   unreachable: "couldn't reach GitHub",
   access: "GitHub didn't accept your sign-in. Run \"gh auth login\" in a terminal, then try again",

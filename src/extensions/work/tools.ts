@@ -4,7 +4,7 @@ import type { GitHubSource } from "../../github/client.js";
 import { membersCalled } from "../../team/team-file.js";
 import { foundWords, itemForAgent, openedForAgent, savedForAgent } from "../../work/agent-words.js";
 import { WORK_ITEM, WORK_ITEMS, WORK_ITEMS_DESCRIPTION, WORK_ITEMS_LABEL, WORK_ITEMS_PARAMETERS, awarenessText } from "../../work/awareness.js";
-import { askToLook, requestChanges } from "../../work/decide.js";
+import { askToLook, requestChanges, sameAs } from "../../work/decide.js";
 import { checkDomains, registryDomains } from "../../work/domains.js";
 import { createFinder, type FindInput } from "../../work/find.js";
 import { parseId } from "../../work/id.js";
@@ -210,7 +210,8 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const result = saved.value;
     if (!result.ok) return result.newer === undefined ? result.text : `${result.text}\n\n${given(result.newer)}`;
     const { item } = result;
-    given(item);
+    // Someone else's text that came right after it is not one the agent knows, and it must not save over that.
+    if (result.overtaken !== true) given(item);
     const opened = await openItem(session, item.id, ctx, { saved: true });
     return savedForAgent({ started: over === undefined, title: item.title, id: item.id, ...(note !== undefined ? { note } : {}) }, opened);
   }
@@ -222,6 +223,11 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const got = await fetched(id);
     if ("stop" in got) return got.stop;
     const { item } = got;
+    const seen = session.onScreen.get(id);
+    if (seen !== undefined && !sameAs(seen, item)) {
+      const opened = await openItem(session, id, ctx, { refused: { text: words.changedMeanwhile("request-changes"), lastSeen: seen } });
+      return `${words.SHOWN_AGAIN} ${openedForAgent(opened)}`;
+    }
     const behind = stale(item, words.changedMeanwhile("request-changes"));
     if (behind !== undefined) return behind;
     if (!actionsFor(item).includes("request-changes")) return words.noLonger("request-changes");

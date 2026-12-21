@@ -157,9 +157,9 @@ describe("what stands above the text", () => {
     const since = (over: Partial<ItemDetail>) => under(view({ ...revised, ...over }), "CHANGED SINCE YOU REQUESTED CHANGES");
     expect(since({})).toEqual([{ kind: "lines", lines: [removed("Title: Claim status"), added("Title: Claims"), removed("Nobody owns it."), added("Dana owns it.")] }]);
     const { before: _before, ...unknown } = { ...submitted, ...revised };
-    expect(since({ before: now })).toEqual(said("It was saved again, but nothing it says changed."));
+    expect(since({ before: now })).toEqual(said("It was saved again, but none of its words changed."));
     expect(under(viewOf(unknown, NOW), "CHANGED SINCE YOU REQUESTED CHANGES")).toEqual(said("It changed, but the earlier text can't be read."));
-    expect(since({ text: "x\ny\n".repeat(300) })).toEqual(said("The text was rewritten."));
+    expect(since({ text: "x\ny\n".repeat(300) })).toEqual(said("There is too much to compare line by line, so read the whole text."));
   });
 
   it("says why it was declined, and who by", () => {
@@ -176,7 +176,7 @@ describe("what stands above the text", () => {
     const content = again(before.replace("Claim status", "Claims"));
     expect(headings(content)).toEqual(["CHANGED SINCE YOU LAST LOOKED", "WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE YOU REQUESTED CHANGES"]);
     expect(content.body[1]).toEqual({ kind: "lines", lines: [removed("Nobody owns it."), added("Dana owns it.")] });
-    expect(under(again("x\ny\n".repeat(300)), "CHANGED SINCE YOU LAST LOOKED")).toEqual(said("The text was rewritten."));
+    expect(under(again("x\ny\n".repeat(300)), "CHANGED SINCE YOU LAST LOOKED")).toEqual(said("There is too much to compare line by line, so read the whole text."));
     for (const same of [now, now.replace(/\n\n/g, "\n\n\n")]) expect(headings(again(same))).not.toContain("CHANGED SINCE YOU LAST LOOKED");
   });
 

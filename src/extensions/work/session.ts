@@ -26,6 +26,8 @@ export interface WorkSession {
   ensureConnected(ui: Dialogs): Promise<ConnectOutcome>;
   /** Item id to the blob of the text the agent was last given: about the agent, not the screen, so opening an item never sets it. */
   read: Map<string, string>;
+  /** Item id to the item as the person last had it on screen. */
+  onScreen: Map<string, ItemDetail>;
   textKit: () => Promise<TextKit | undefined>;
   run?: RunCommand;
   sleep: (ms: number) => Promise<void>;
@@ -85,6 +87,7 @@ export function createWorkSession(o: WorkSessionOptions): WorkSession {
       });
     },
     read: new Map(),
+    onScreen: new Map(),
     textKit: o.textKit,
     ...(o.run ? { run: o.run } : {}),
     sleep: o.sleep,

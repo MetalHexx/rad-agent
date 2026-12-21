@@ -5,6 +5,7 @@ import { PRODUCT } from "../../../src/product.js";
 import { mergeProposed, proposeChange, type TeamChange } from "../../../src/team/change.js";
 import { fetchTeam } from "../../../src/team/shared.js";
 import { PRODUCT_OWNER, editTeamFile } from "../../../src/team/team-file.js";
+import { MERGE_MOVED, MERGE_WAITING } from "../../../src/team/words.js";
 import type { WorldRepo } from "../../support/github-world.js";
 import { TEAM_YML, setup } from "./harness.js";
 
@@ -114,7 +115,7 @@ describe("mergeProposed", () => {
     if (!opened.ok) throw new Error(opened.text);
 
     const alone = await mergeProposed(src, opened, async () => {});
-    expect(alone).toMatchObject({ ok: false, waiting: true });
+    expect(alone).toMatchObject({ ok: false, text: MERGE_WAITING });
     expect(repo.file("team/team.yml")).toBe(twoOwners());
 
     world.login = "dana-reyes";
@@ -135,7 +136,7 @@ describe("mergeProposed", () => {
     if (!opened.ok) throw new Error(opened.text);
     const sleeps: number[] = [];
     const result = await mergeProposed(src, opened, async (ms) => void sleeps.push(ms));
-    expect(result).toMatchObject({ ok: false, waiting: true, text: expect.stringContaining("waiting for a review") });
+    expect(result).toMatchObject({ ok: false, text: MERGE_WAITING });
     expect(sleeps).toEqual([1000, 1000]);
     expect(repo.pulls[0]!.merged).toBe(false);
   });
@@ -156,7 +157,7 @@ describe("mergeProposed", () => {
     if (!opened.ok) throw new Error(opened.text);
     repo.write("team/extra.md", "sneaked in", BRANCH);
     const result = await mergeProposed(src, opened, async () => {});
-    expect(result).toMatchObject({ ok: false, waiting: false, text: expect.stringContaining("moved on") });
+    expect(result).toMatchObject({ ok: false, text: MERGE_MOVED });
     expect(repo.branches()).toContain(BRANCH);
     expect(repo.file("team/extra.md")).toBeUndefined();
   });

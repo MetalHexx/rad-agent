@@ -1,6 +1,6 @@
-import { GitHubError, type GitHubSource } from "../github/client.js";
+import { bestEffort, type GitHubSource } from "../github/client.js";
 import { createBranch, putFile } from "../github/files.js";
-import { deleteBranch, updatePull } from "../github/pulls.js";
+import { dropBranch, updatePull } from "../github/pulls.js";
 import { fetchTeam, type Failure } from "../team/shared.js";
 import { branchOf, dayOf, documentPathOf, idFor } from "./id.js";
 import { cleanDomains, cleanTitle, writeIntent } from "./intent.js";
@@ -28,23 +28,21 @@ export interface DraftText {
   domains?: string[];
 }
 
-/** `newer` is the item as it reads now, when someone else saved it first and so nothing was written. */
-export type Saved = { ok: true; item: ItemDetail } | (Failure & { newer?: ItemDetail });
+/**
+ * `item` is read again after the save. `overtaken`: someone else saved right after it, so it holds another text than the
+ * one that was saved. `newer` is the item as it reads now, when someone else saved it first and so nothing was written.
+ */
+export type Saved = { ok: true; item: ItemDetail; overtaken?: true } | (Failure & { newer?: ItemDetail });
 
 const MAX_NAMES = 50;
 const fail = (text: string): Failure => ({ ok: false, text });
 
-/** Runs a step whose failure must not undo what came before: only a GitHub failure is swallowed. */
-export async function bestEffort(step: () => Promise<unknown>): Promise<void> {
-  try {
-    await step();
-  } catch (error) {
-    if (!(error instanceof GitHubError)) throw error;
-  }
+/** The item after a save that left the document as `blob`. */
+async function savedAs(src: GitHubSource, id: string, blob: string): Promise<Saved> {
+  const item = await fetchItem(src, id);
+  if (item === undefined) return fail(savedAfterAll);
+  return { ok: true, item, ...(item.blob === blob ? {} : { overtaken: true as const }) };
 }
-
-/** Removes a branch this code made or is finished with; a failure is left alone. */
-export const dropBranch = (src: GitHubSource, branch: string): Promise<void> => bestEffort(() => deleteBranch(src, branch));
 
 /**
  * Starts a work item: a name nothing has taken yet (`-2`, `-3` and so on when the day's title is taken, by a branch, a
@@ -64,18 +62,19 @@ export async function startWork(src: GitHubSource, d: DraftText, at: Date): Prom
     const branch = branchOf(id);
     if ((await createBranch(src, branch, team.mainBranch)) === "exists") continue;
     const text = writeIntent({ version: 1, title, askedBy: team.login, date: dayOf(at), domains: cleanDomains(d.domains ?? []), body: d.body });
+    let blob: string;
     try {
       const saved = await putFile(src, { path: documentPathOf(id), text, message: startedCommit(title), branch });
       if (!saved.ok) {
         await dropBranch(src, branch);
         return fail(startRefused(saved.why));
       }
+      blob = saved.blob;
     } catch (error) {
       await dropBranch(src, branch);
       throw error;
     }
-    const item = await fetchItem(src, id);
-    return item === undefined ? fail(savedAfterAll) : { ok: true, item };
+    return savedAs(src, id, blob);
   }
   return fail(NAMES_TAKEN);
 }
@@ -96,6 +95,7 @@ export async function saveWork(src: GitHubSource, read: { id: string; blob: stri
   if (title === "") return fail(NEEDS_TITLE);
 
   const text = writeIntent({ ...item.intent, title, body: d.body, domains: d.domains === undefined ? item.intent.domains : cleanDomains(d.domains) }, item.text);
+  let { blob } = item;
   if (text !== item.text) {
     const saved = await putFile(src, { path: documentPathOf(read.id), text, message: savedCommit(title), branch: branchOf(read.id), sha: item.blob });
     if (!saved.ok) {
@@ -103,8 +103,8 @@ export async function saveWork(src: GitHubSource, read: { id: string; blob: stri
       const newer = await fetchItem(src, read.id);
       return newer === undefined ? fail(GONE) : { ok: false, text: CHANGED_SAVE, newer };
     }
+    blob = saved.blob;
   }
   if (item.pull !== undefined) await bestEffort(() => updatePull(src, item.pull!, { title }));
-  const now = await fetchItem(src, read.id);
-  return now === undefined ? fail(savedAfterAll) : { ok: true, item: now };
+  return savedAs(src, read.id, blob);
 }

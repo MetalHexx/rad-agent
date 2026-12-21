@@ -115,6 +115,25 @@ describe("saveWork", () => {
     expect(saved.item.id).toBe(ID);
   });
 
+  it("says so when someone else's save comes right after it", async () => {
+    const h = setup();
+    h.as("erin-ng");
+    const draft = { title: "Claim status", body: "Mine\n" };
+    /** GitHub, where someone saves another text as soon as ours is in. */
+    const overtaken = { ...h.src, fetch: (async (url, init) => {
+      const reply = await h.world.fetch(url, init);
+      if (init.method === "PUT") h.repo.write(documentPathOf(ID), "# Theirs\n", branchOf(ID));
+      return reply;
+    }) as typeof h.src.fetch };
+    const started = await startWork(overtaken, draft, DAY);
+    expect(started).toMatchObject({ ok: true, overtaken: true, item: { text: "# Theirs\n" } });
+    const { blob } = await read(h, ID);
+    expect(await saveWork(overtaken, { id: ID, blob }, draft)).toMatchObject({ ok: true, overtaken: true, item: { text: "# Theirs\n" } });
+    const saved = await saveWork(h.src, { id: ID, blob }, draft);
+    expect(saved).toMatchObject({ ok: true, item: { intent: { body: "Mine\n" } } });
+    expect(saved).not.toHaveProperty("overtaken");
+  });
+
   it("writes nothing when nothing changed", async () => {
     const h = setup();
     h.as("erin-ng");

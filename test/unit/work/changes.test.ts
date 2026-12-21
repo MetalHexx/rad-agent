@@ -7,7 +7,7 @@ const doc = (body: string, facts = "version: 1\ntitle: Claim status"): string =>
 /** The changes as short lines: `-` or `+`, the part it is in unless it is the text, and the line. */
 function between(before: string, now: string): string[] {
   const changes = changesBetween(before, now);
-  if (changes === "rewritten") throw new Error("rewritten");
+  if (changes === "too much") throw new Error("too much");
   return changes.map((line: ChangedLine) => `${line.change === "removed" ? "-" : "+"} ${line.part === "text" ? "" : `${line.part}: `}${line.text}`);
 }
 
@@ -76,25 +76,25 @@ describe("what changed at the top of the document", () => {
 });
 
 describe("a text that changed too much, or was built to be slow", () => {
-  it("is called rewritten past 400 lines that differ, once what starts and ends alike is set aside", () => {
+  it("is too much past 400 lines, once what starts and ends alike is set aside", () => {
     const [start, end] = [numbered(1000, "Start").join("\n"), numbered(1000, "End").join("\n")];
     const long = (count: number): string => doc([start, ...numbered(count, "Now"), end].join("\n"));
     const before = doc([start, "Before", end].join("\n"));
     expect(between(before, long(400))).toHaveLength(401);
-    expect(changesBetween(before, long(401))).toBe("rewritten");
-    expect(changesBetween(long(401), before)).toBe("rewritten");
+    expect(changesBetween(before, long(401))).toBe("too much");
+    expect(changesBetween(long(401), before)).toBe("too much");
   });
 
-  it("does not call a long text rewritten for a new title and a line at its end", () => {
+  it("is no matter for a long text with a new title and another line at its end", () => {
     const lines = numbered(1000).join("\n");
     expect(between(doc(`${lines}\nOld`, "title: Before"), doc(`${lines}\nNew`, "title: After"))).toEqual(["- title: Before", "+ title: After", "- Old", "+ New"]);
   });
 
   it("answers for text from anyone, however long or odd", () => {
     const [a, b] = ["a\n".repeat(200_000), "b\n".repeat(200_000)];
-    expect(changesBetween(a, b)).toBe("rewritten");
+    expect(changesBetween(a, b)).toBe("too much");
     expect(changesBetween("x".repeat(500_000), "y".repeat(500_000))).toHaveLength(2);
-    expect(changesBetween("---\n".repeat(50_000), `![${"![".repeat(50_000)}`)).toBe("rewritten");
+    expect(changesBetween("---\n".repeat(50_000), `![${"![".repeat(50_000)}`)).toBe("too much");
     // Many lines much alike are the most work: every one of the 400 is compared with every other.
     const alike = (last: string): string => Array.from({ length: 400 }, (_, i) => `${"x".repeat(1000)}${i % 7}${last}`).join("\n");
     expect(changesBetween(alike("a"), alike("b"))).toHaveLength(800);

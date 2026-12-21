@@ -1,4 +1,4 @@
-import { COMMIT, GitHubError, authed, badResponse, encodeSegments, getJson, isCount, isNumber, isRecord, messageOf, parseJson, repoApi, type GitHubSource } from "./client.js";
+import { COMMIT, GitHubError, authed, badResponse, bestEffort, encodeSegments, getJson, isCount, isNumber, isRecord, messageOf, parseJson, repoApi, type GitHubSource } from "./client.js";
 import type { MergeMethod } from "./repos.js";
 
 const MAX_FILE_PAGES = 3;
@@ -63,6 +63,9 @@ export async function deleteBranch(src: GitHubSource, branch: string): Promise<{
   if (reply.status < 300) return { ok: true };
   return { ok: false, status: reply.status, message: messageOf(reply.text) };
 }
+
+/** Removes a branch our own code made or is finished with. One that can't be removed is left behind. */
+export const dropBranch = (src: GitHubSource, branch: string): Promise<void> => bestEffort(() => deleteBranch(src, branch));
 
 /** The paths a pull request touches, renames counting both names. Refuses a list it cannot read whole (300 files or more). */
 export async function fetchPullFiles(src: GitHubSource, number: number): Promise<string[]> {

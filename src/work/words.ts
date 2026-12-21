@@ -198,6 +198,11 @@ export function askComment(login: string, note: string | undefined): string | un
   return text === "" ? undefined : `@${clean(login)} ${text}`;
 }
 
+/** The changes as they are posted, and as the person is shown them first: a line each, without empty ones. */
+export const changesToPost = (changes: readonly string[]): string[] => changes.map((change) => cleanBlock(change, 500).replace(/\s*\n\s*/g, " ")).filter((change) => change !== "");
+/** The reason for a decline, the same way. */
+export const reasonToPost = (reason: string): string => cleanBlock(reason, 1000);
+
 /** The reason out of a `Declined: <reason>` comment, or undefined for any other comment. */
 export const declineReasonOf = (comment: string): string | undefined => (comment.startsWith("Declined:") ? comment.slice("Declined:".length).trim() : undefined);
 
@@ -218,30 +223,31 @@ export const CHANGED_SAVE = "Someone saved a newer version first, so nothing was
 
 // ---- deciding --------------------------------------------------------------------------------------------------------
 
-const ACTION_VERBS: Record<ActionId, string> = {
-  accept: "accept",
-  submit: "submit",
-  "request-changes": "request changes on",
-  ask: "ask about",
-  decline: "decline",
-  revise: "revise",
-  github: "open",
-  close: "close",
-};
+const ACTION_VERBS: Record<Decision, string> = { accept: "accept", submit: "submit", "request-changes": "request changes on", decline: "decline" };
 
 const REFUSED: Record<Decision, string> = { accept: "Not accepted.", submit: "Not submitted.", "request-changes": "Nothing was sent.", decline: "Not declined." };
 /** Why something wasn't done: the text is another one than the person, or the agent, read. Whoever says it shows the new one under it. */
 export const changedMeanwhile = (action: Decision): string => `${REFUSED[action]} This changed since you last looked at it. The new version is below.`;
 
-export const noLonger = (action: ActionId): string => `You can't ${ACTION_VERBS[action]} this intent any more. Look at it again.`;
+/** Why something wasn't done although the text is the one the person read: GitHub got another commit in between. */
+export const savedMeanwhile = (action: Decision): string => `${REFUSED[action]} It was saved again at the same moment. What it says is the same, so try again.`;
+
+export const noLonger = (action: Decision): string => `You can't ${ACTION_VERBS[action]} this intent any more. Look at it again.`;
 
 export function decidedAlready(state: WorkState, decided: Decider | undefined, url: string): string {
   const who = decided === undefined ? "" : ` by ${clean(decided.by)}${decided.productOwner ? "" : ", who is not a product owner"}`;
   return `That intent was already ${state === "declined" ? "declined" : "accepted"}${who}, on GitHub or here. Nothing was done. ${url}`;
 }
 
-export const submittedTo = (owners: readonly string[], url: string): string =>
-  `Submitted to ${joinedNames(owners)}. They'll see it the next time they open ${clean(PRODUCT.name)}, and you'll see their answer in /work. Follow it on GitHub: ${url}`;
+/** `login` is the person who submitted it. They are one of the `owners` when they are a product owner who revised someone else's. */
+export function submittedTo(owners: readonly string[], login: string, url: string): string {
+  const others = owners.filter((owner) => !sameLogin(owner, login));
+  const next =
+    others.length === 0
+      ? "Submitted. It waits for you to decide, in /work."
+      : `Submitted to ${joinedNames(others)}. They'll see it the next time they open ${clean(PRODUCT.name)}. If they request changes, you'll see it in /work.`;
+  return `${next} Follow it on GitHub: ${url}`;
+}
 export const submittedToNobody = (url: string): string => `Submitted, but there is no other product owner, so nobody has been asked to look at it. Follow it on GitHub: ${url}`;
 export const submittedButNotAsked = (url: string): string => `Submitted, but GitHub wouldn't ask the product owners to look at it. Send them this link yourself: ${url}`;
 export const submitAgainRefused = (url: string): string => `GitHub wouldn't ask anyone to look at it again, so nothing was submitted. ${url}`;
@@ -268,7 +274,7 @@ export function acceptWaiting(o: { approved: boolean; asked: readonly string[]; 
 export const NO_CHANGES_GIVEN = "Say at least one change, so the person knows what to do. Nothing was sent.";
 export const changesRequested = (author: string, count: number): string => `Asked ${clean(author)} for ${plural(count, "change", "changes")}.`;
 export const requestChangesRefused = (quoted: string): string => `GitHub wouldn't take it${quoted === "" ? "" : `: ${quoted}`}. No changes were requested.`;
-/** The changes as they are written on GitHub. `numberedLines` (`written.ts`) reads them back. */
+/** A list of changes as it is written on GitHub. `numberedLines` (`written.ts`) reads them back. */
 export const numbered = (changes: readonly string[]): string => changes.map((change, index) => `${index + 1}. ${change}`).join("\n");
 
 export const NO_REASON = "Say why, so the person knows. Nothing was declined.";
@@ -320,7 +326,7 @@ export const ACCEPT_TITLE = "Accept this intent?";
 export const acceptMessage = (title: string): string => `Accept "${titleWords(title)}"? It becomes part of the team's work.`;
 export const DECLINE_REASON_TITLE = "Why are you declining it? The reason is left on GitHub.";
 export const DECLINE_TITLE = "Decline this intent?";
-export const declineMessage = (title: string, reason: string): string => `Decline "${titleWords(title)}" because: ${cleanBlock(reason, 500)}`;
+export const declineMessage = (title: string, reason: string): string => `Decline "${titleWords(title)}" because: ${reasonToPost(reason)}`;
 export const blockedMessage = (title: string): string => `Waiting for you to decide on ${titleWords(title)}`;
 
 /** The last line of an intent shown as plain text. */
@@ -368,12 +374,12 @@ const PART_LABELS: Record<ChangedLine["part"], string> = { title: "Title: ", dom
 /** A line that changed, and what it is of when it is not the text. */
 export const changedLine = (line: ChangedLine): string => `${PART_LABELS[line.part]}${line.text}`;
 
-export const NOTHING_CHANGED = "It was saved again, but nothing it says changed.";
+export const NOTHING_CHANGED = "It was saved again, but none of its words changed.";
 /** How the text now differs from an earlier one, `before`: line by line, or in a sentence. `before` is undefined when GitHub couldn't give it. */
 export function changedSince(before: string | undefined, now: string): ChangedLine[] | string {
   if (before === undefined) return "It changed, but the earlier text can't be read.";
   const changes = changesBetween(before, now);
-  if (changes === "rewritten") return "The text was rewritten.";
+  if (changes === "too much") return "There is too much to compare line by line, so read the whole text.";
   return changes.length === 0 ? NOTHING_CHANGED : changes;
 }
 
@@ -388,6 +394,8 @@ export const NEEDS_TEXT = "An intent needs its text. Nothing was saved.";
 export const NEEDS_ID = "Say which intent, with its id. Nothing was done.";
 export const NEEDS_PERSON = "Say who to ask. Nothing was done.";
 export const NOT_READ = "You haven't read that intent's latest text in this session, so nothing was done. Here is how it reads now.";
+/** For the agent, when it wanted to send changes on another text than the person last had on screen. */
+export const SHOWN_AGAIN = "Nothing was sent: the text changed since the person last had it on screen, so it was put there again.";
 export const COULDNT_DO = "That didn't work, and what it did is not known. Look at the item again before trying anything else.";
 export const SAID_NO = "The person said no. Nothing was done.";
 export const NO_DOMAINS_KEPT = "No registry is connected, so the domains were left out.";
@@ -402,7 +410,7 @@ export function unknownDomains(unknown: ReadonlyArray<{ name: string; close: rea
 
 export const requestChangesTitle = (author: string): string => `Request changes from ${clean(author)}?`;
 export const requestChangesMessage = (title: string, changes: readonly string[]): string =>
-  `This posts the list on GitHub under your name, for "${titleWords(title)}":\n${numbered(changes.map((change) => cleanBlock(change, 500).replace(/\s*\n\s*/g, " ")).filter((change) => change !== ""))}`;
+  `This posts the list on GitHub under your name, for "${titleWords(title)}":\n${numbered(changesToPost(changes))}`;
 
 export const lookTitle = (name: string): string => `Ask ${clean(name)} to take a look?`;
 /** `comment` is what `askComment` made of the note, so that nothing is posted that wasn't shown. */

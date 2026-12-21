@@ -6,6 +6,7 @@ import { accept, askToLook, decline, requestChanges, submit } from "../../../src
 import { documentPathOf, branchOf } from "../../../src/work/id.js";
 import { actionsFor, fetchItem } from "../../../src/work/item.js";
 import { saveWork, startWork } from "../../../src/work/save.js";
+import { declineMessage, requestChangesMessage } from "../../../src/work/words.js";
 import { DAY, SOLO, TEAM, read, seed, setup, type Harness } from "./harness.js";
 
 const ID = "2026-12-17-claim-status";
@@ -153,6 +154,21 @@ describe("what is refused", () => {
     expect(moved.strays).toBe(true);
     expect((await requestChanges(before, ["Be clearer"], h.env())).ok).toBe(true);
     expect(h.repo.pulls[0]!.reviews[0]!.commit).toBe(moved.head);
+  });
+
+  it("a commit that lands in the same moment, though what the intent says is the same", async () => {
+    const h = setup();
+    await submittedByErin(h);
+    h.as("dana-reyes");
+    const read1 = await read(h, ID);
+    // A person's review is refused by GitHub once the head is another one.
+    const src = { ...h.src, fetch: (async (url, init) => {
+      if (String(url).endsWith("/reviews")) h.repo.write(`work/2026/${ID}/intent.md`, read1.text, branchOf(ID));
+      return h.world.fetch(url, init);
+    }) as typeof h.src.fetch };
+    const refused = await requestChanges(read1, ["Name an owner"], { ...h.env(), src });
+    expect(refused).toEqual({ ok: false, text: "Nothing was sent. It was saved again at the same moment. What it says is the same, so try again.", changed: expect.objectContaining({ blob: read1.blob }) });
+    expect(h.repo.pulls[0]!.reviews).toEqual([]);
   });
 
   it("other files come with it than the person was shown", async () => {
@@ -341,6 +357,18 @@ describe("requesting changes, declining and asking", () => {
     expect((await submit(started.item, h.env())).ok).toBe(false);
     const own = await fetchItem(h.src, ID);
     expect(own?.state).toBe("draft");
+  });
+
+  it("posts the changes and the reason as the person is shown them, however long or odd they are", async () => {
+    const h = setup();
+    await submittedByErin(h);
+    h.as("dana-reyes");
+    const [changes, reason] = [[`${"x".repeat(700)}`, "  two\r\n lines\u200b ", "\u200b"], `${"y".repeat(1500)}\u0007`];
+    expect((await requestChanges(await read(h, ID), changes, h.env())).ok).toBe(true);
+    expect((await decline(await read(h, ID), reason, h.env())).ok).toBe(true);
+    const [pull] = h.repo.pulls;
+    expect(requestChangesMessage("Claim status", changes)).toBe(`This posts the list on GitHub under your name, for "Claim status":\n${pull!.reviews[0]!.body}`);
+    expect(`Declined: ${declineMessage("Claim status", reason).split(" because: ")[1]}`).toBe(pull!.comments[0]!.body);
   });
 
   it("decline leaves the reason, closes and removes the branch", async () => {

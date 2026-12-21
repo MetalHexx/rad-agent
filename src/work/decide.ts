@@ -1,13 +1,11 @@
 import { isLogin, sameLogin } from "../github/address.js";
-import { GitHubError, type GitHubSource } from "../github/client.js";
-import { commentOnPull, mergePull, openPull, requestReviews, submitReview, updatePull } from "../github/pulls.js";
+import { GitHubError, bestEffort, type GitHubSource } from "../github/client.js";
+import { commentOnPull, dropBranch, mergePull, openPull, requestReviews, submitReview, updatePull } from "../github/pulls.js";
 import { quoteText } from "../github/text.js";
 import { branchOf, documentUrl, pullUrl } from "./id.js";
 import { cleanTitle } from "./intent.js";
 import { actionsFor, fetchItem, type ItemDetail } from "./item.js";
-import { bestEffort, dropBranch } from "./save.js";
 import { ownersExcept, type Decision } from "./state.js";
-import { cleanBlock } from "./text.js";
 import {
   ASK_DRAFT,
   ASK_NOT_PERSON,
@@ -26,6 +24,7 @@ import {
   askStanding,
   askedWords,
   changedMeanwhile,
+  changesToPost,
   changesRequested,
   declineComment,
   declineNotClosed,
@@ -36,7 +35,9 @@ import {
   noLonger,
   numbered,
   pullDescription,
+  reasonToPost,
   requestChangesRefused,
+  savedMeanwhile,
   submitAgainRefused,
   submittedButNotAsked,
   submittedTo,
@@ -54,14 +55,15 @@ export interface DecideEnv {
 const RETRY_MS = 1000;
 const MERGE_TRIES = 3;
 const STRAY_LOOKS = 3;
-const MAX_CHANGE = 500;
 
 const done = (text: string): Outcome => ({ ok: true, text });
 const refuse = (text: string, changed?: ItemDetail): Outcome => ({ ok: false, text, ...(changed !== undefined ? { changed } : {}) });
 const quoted = (message: string): string => (message === "" ? "" : quoteText(message, 160));
-const refuseChanged = (action: Decision, now: ItemDetail | undefined): Outcome => (now === undefined ? refuse(GONE) : refuse(changedMeanwhile(action), now));
-/** What the person saw is still what there is. A draft's other files are only known once it has a pull request. */
-const sameAs = (read: ItemDetail, now: ItemDetail): boolean => read.blob === now.blob && read.otherFiles.join("\n") === now.otherFiles.join("\n");
+/** Whether what the person saw is still what there is. A draft's other files are only known once it has a pull request. */
+export const sameAs = (read: Pick<ItemDetail, "blob" | "otherFiles">, now: Pick<ItemDetail, "blob" | "otherFiles">): boolean => read.blob === now.blob && read.otherFiles.join("\n") === now.otherFiles.join("\n");
+/** Not done, because the item is not what the person saw any more. It comes along as it is now, also when only the commit is another one. */
+const refuseChanged = (action: Decision, read: ItemDetail, now: ItemDetail | undefined): Outcome =>
+  now === undefined ? refuse(GONE) : refuse(sameAs(read, now) ? savedMeanwhile(action) : changedMeanwhile(action), now);
 const settled = (item: ItemDetail): boolean => item.state === "accepted" || item.state === "declined";
 
 /**
@@ -72,7 +74,7 @@ const settled = (item: ItemDetail): boolean => item.state === "accepted" || item
 async function look(read: ItemDetail, o: DecideEnv, action: Decision): Promise<{ item: ItemDetail } | { stop: Outcome }> {
   const item = await fetchItem(o.src, read.id);
   if (item === undefined) return { stop: refuse(GONE) };
-  if (!sameAs(read, item)) return { stop: refuseChanged(action, item) };
+  if (!sameAs(read, item)) return { stop: refuseChanged(action, read, item) };
   if (!actionsFor(item).includes(action)) return { stop: refuse(settled(item) ? decidedAlready(item.state, item.decided, item.url) : noLonger(action)) };
   return { item };
 }
@@ -80,7 +82,7 @@ async function look(read: ItemDetail, o: DecideEnv, action: Decision): Promise<{
 /** After GitHub refused a write: if the head or the document moved meanwhile, that is the answer; else `text`. */
 async function movedOr(item: ItemDetail, o: DecideEnv, action: Decision, text: string): Promise<Outcome> {
   const now = await fetchItem(o.src, item.id);
-  return now !== undefined && (now.head !== item.head || now.blob !== item.blob) ? refuseChanged(action, now) : refuse(text);
+  return now !== undefined && (now.head !== item.head || !sameAs(item, now)) ? refuseChanged(action, item, now) : refuse(text);
 }
 
 /** The logins GitHub took; a failure to ask is no one asked, because what came before must stand. */
@@ -115,10 +117,10 @@ export async function submit(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
     const url = pullUrl(item.team.repo, number);
     if (owners.length === 0) return done(submittedToNobody(url));
     const asked = await askAll(o.src, number, owners);
-    return done(asked.length === 0 ? submittedButNotAsked(url) : submittedTo(asked, url));
+    return done(asked.length === 0 ? submittedButNotAsked(url) : submittedTo(asked, item.team.login, url));
   }
   const asked = await askAll(o.src, item.pull, ownersExcept(item.team, [item.author]));
-  return asked.length === 0 ? refuse(submitAgainRefused(item.url)) : done(submittedTo(asked, item.url));
+  return asked.length === 0 ? refuse(submitAgainRefused(item.url)) : done(submittedTo(asked, item.team.login, item.url));
 }
 
 /**
@@ -164,7 +166,7 @@ export async function accept(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
     result = await mergePull(o.src, pull, item.mergeMethod, head, words);
   }
   if (!result.ok) {
-    if (result.status === 409) return refuseChanged("accept", await fetchItem(o.src, item.id));
+    if (result.status === 409) return refuseChanged("accept", item, await fetchItem(o.src, item.id));
     if (result.status !== 405) return refuse(acceptRefused(result.status, quoted(result.message), item.url));
     const now = await fetchItem(o.src, item.id);
     if (now === undefined || !now.needsApproval) return refuse(acceptRefused(result.status, quoted(result.message), item.url));
@@ -182,7 +184,7 @@ export async function accept(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
 
 /** Requests changes with a review pinned to the head, the changes as a numbered list. At least one is needed. */
 export async function requestChanges(read: ItemDetail, changes: string[], o: DecideEnv): Promise<Outcome> {
-  const kept = changes.map((change) => cleanBlock(change, MAX_CHANGE).replace(/\s*\n\s*/g, " ")).filter((change) => change !== "");
+  const kept = changesToPost(changes);
   if (kept.length === 0) return refuse(NO_CHANGES_GIVEN);
   const checked = await look(read, o, "request-changes");
   if ("stop" in checked) return checked.stop;
@@ -195,7 +197,7 @@ export async function requestChanges(read: ItemDetail, changes: string[], o: Dec
 
 /** Declines with a reason: a comment `Declined: <reason>`, then closing, then removing the branch (which may fail without harm). */
 export async function decline(read: ItemDetail, reason: string, o: DecideEnv): Promise<Outcome> {
-  const why = cleanBlock(reason, 1000);
+  const why = reasonToPost(reason);
   if (why === "") return refuse(NO_REASON);
   const checked = await look(read, o, "decline");
   if ("stop" in checked) return checked.stop;

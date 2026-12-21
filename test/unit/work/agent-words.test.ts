@@ -53,10 +53,10 @@ describe("what the agent is told changed since changes were requested", () => {
     expect(at("What changed since")).toBeLessThan(at("The history, oldest first"));
   });
 
-  it("is one line for a rewrite, for an earlier text that can't be read and for a save that changed nothing", () => {
-    expect(inside(revised(Array.from({ length: 401 }, (_, i) => `Line ${i}`).join("\n")))).toBe("The text was rewritten.");
+  it("is one line for too much to compare, for an earlier text that can't be read and for a save that changed nothing", () => {
+    expect(inside(revised(Array.from({ length: 401 }, (_, i) => `Line ${i}`).join("\n")))).toBe("There is too much to compare line by line, so read the whole text.");
     expect(inside(revised("Body\n", { before: undefined }))).toBe("It changed, but the earlier text can't be read.");
-    expect(inside(revised(before.replace(/\n\n/g, "\n\n\n")))).toBe("It was saved again, but nothing it says changed.");
+    expect(inside(revised(before.replace(/\n\n/g, "\n\n\n")))).toBe("It was saved again, but none of its words changed.");
   });
 
   it("is left out of one that wasn't revised", () => {

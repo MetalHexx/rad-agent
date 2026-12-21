@@ -32,6 +32,8 @@ const isHandedOver = (action: ActionId): action is HandedOver => HANDED_OVER.has
 export interface OpenOptions {
   /** The agent just saved it: the panel says so, and what is left to do. */
   saved?: boolean;
+  /** Something wasn't done because this is no longer what the person last had on screen: the panel says so, and what changed. */
+  refused?: { text: string; lastSeen: ItemDetail };
 }
 
 /**
@@ -59,6 +61,8 @@ async function decide(session: WorkSession, doing: string, fn: (src: GitHubSourc
   return result.ok ? result.value : { ok: false, text: result.text };
 }
 
+const refusedShowing = ({ text, lastSeen }: NonNullable<OpenOptions["refused"]>): Showing => ({ message: { tone: "warn", text }, lastSeen: lastSeen.text });
+
 async function run(session: WorkSession, id: string, ctx: ExtensionContext, o: OpenOptions): Promise<Opened> {
   const notDone = (text: string, level: "warning" | "error" = "warning"): Opened => {
     say(ctx, text, level);
@@ -71,7 +75,9 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext, o: O
   if (fetched.value === undefined) return notDone(GONE);
 
   let item = fetched.value;
-  let showing: Showing = o.saved === true ? { message: { tone: "info", text: savedMessage(item, nextFor(item)) } } : {};
+  let showing: Showing = {};
+  if (o.saved === true) showing = { message: { tone: "info", text: savedMessage(item, nextFor(item)) } };
+  else if (o.refused !== undefined) showing = refusedShowing(o.refused);
   for (;;) {
     const current = item;
     const shown = await showItem(session, current, ctx, {
@@ -83,6 +89,7 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext, o: O
     });
 
     if (shown.kind === "unseen") return shown;
+    session.onScreen.set(id, current);
     if (shown.kind === "closed" || shown.id === "close") return { kind: "closed" };
     const action = shown.id as ActionId;
 
@@ -116,7 +123,7 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext, o: O
     if (reason !== undefined) keepReason(ctx, reason);
     if (outcome.changed === undefined) return notDone(outcome.text);
     item = outcome.changed;
-    showing = { message: { tone: "warn", text: outcome.text }, lastSeen: current.text };
+    showing = refusedShowing({ text: outcome.text, lastSeen: current });
   }
 }
 

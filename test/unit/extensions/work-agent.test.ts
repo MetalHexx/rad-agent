@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWorkExtension } from "../../../src/extensions/work/index.js";
-import { GITHUB_API } from "../../../src/github/client.js";
+import { GITHUB_API, type FetchLike } from "../../../src/github/client.js";
 import { PRODUCT } from "../../../src/product.js";
 import { TEAM, writeSeen } from "../../../src/team/settings.js";
 import { WORK_ITEM, WORK_ITEMS } from "../../../src/work/awareness.js";
@@ -218,6 +218,20 @@ describe("work_item: save", () => {
     expect(documentOf(ID)).not.toContain("MINE");
   });
 
+  it("doesn't save over a text that someone else saved right after the agent's own", async () => {
+    const theirs = "---\ntitle: Claim status\n---\n\nTHEIRS\n";
+    const overtaken: FetchLike = async (url, init) => {
+      const reply = await h.world.fetch(url, init);
+      if (init.method === "PUT") h.repo.write(`work/2026/${ID}/intent.md`, theirs, `work/${ID}`);
+      return reply;
+    };
+    const t = build("erin-ng", { fetch: overtaken });
+    await t.item({ action: "save", title: "Claim status", text: "MINE" });
+    const answer = await t.item({ action: "save", id: ID, title: "Claim status", text: "MINE, better" });
+    expect(answer).toContain("THEIRS");
+    expect(documentOf(ID)).toBe(theirs);
+  });
+
   it("asks once before saving over someone else's intent, and saves nothing on a no", async () => {
     await seed(h, ID, { title: "Claim status", author: "erin-ng" });
     const t = build("dana-reyes");
@@ -343,6 +357,21 @@ describe("work_item: request_changes and look", () => {
     expect(answer).toContain("REWRITTEN");
     expect(t.confirms).toEqual([]);
     expect((await read(h, ID)).state).toBe("waiting");
+  });
+
+  it("puts it on screen again when that is not the text the person last saw there, though the agent has read it", async () => {
+    await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nORIGINAL\n" });
+    const t = build("dana-reyes");
+    await t.item({ action: "show", id: ID });
+    h.repo.write(`work/2026/${ID}/intent.md`, (await read(h, ID)).text.replace("ORIGINAL", "REWRITTEN"), `work/${ID}`);
+    await t.item({ action: "read", id: ID });
+    t.answers.confirm.push(true);
+    expect(await t.item(request)).toBe(`${words.SHOWN_AGAIN} The person closed the panel. No decision was made.`);
+    expect(t.titles[1]).toMatch(/! Nothing was sent\. This changed since you last looked at it\.[\s\S]*CHANGED SINCE YOU LAST LOOKED[\s\S]*- Removed {2}ORIGINAL\n\+ Added {4}REWRITTEN/);
+    expect(t.confirms).toEqual([]);
+    expect((await read(h, ID)).state).toBe("waiting");
+    // Now they have seen it.
+    expect(await t.item(request)).toBe("Asked erin-ng for 2 changes.");
   });
 
   it("says the changes are still in the chat when GitHub can't be reached", async () => {

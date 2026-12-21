@@ -4,15 +4,15 @@ Everything that talks to GitHub or runs a process for it, free of pi: the REST a
 
 ## Owns
 
-- `client.ts`: `GitHubSource`, `FetchLike`, `GitHubError` (`GitHubErrorKind`) and `fetchErrorWords`, the one set of fixed failure words; `request`, `get`, `authed`, the 10 MB bounded reader, the JSON helpers and `messageOf`; `repoApi`, `encodeSegments`.
+- `client.ts`: `GitHubSource`, `FetchLike`, `GitHubError` (`GitHubErrorKind`) and `fetchErrorWords`, the one set of fixed failure words; `request`, `get`, `authed`, `bestEffort` (a step that must not undo what came before it), the 10 MB bounded reader, the JSON helpers and `messageOf`; `repoApi`, `encodeSegments`.
 - `repos.ts`: the repo and the people: `fetchRepoAccess`, `fetchLogin`, `fetchUser`, `fetchReach`, `fetchOrgs`, `fetchTeamMembership`, `createRepo`.
 - `files.ts`: `readFile`, `putFile`, `deleteFile`, `createBranch`, `commitFiles`, `listTree`.
-- `pulls.ts`: `openPull`, `fetchPull`, `fetchPullFiles`, `updatePull`, `requestReviews`, `submitReview`, `commentOnPull`, `mergePull`, `deleteBranch`.
+- `pulls.ts`: `openPull`, `fetchPull`, `fetchPullFiles`, `updatePull`, `requestReviews`, `submitReview`, `commentOnPull`, `mergePull`, `deleteBranch`, `dropBranch` (the same, for a branch that may stay if it must).
 - `graphql.ts`: `graphql`, one operation, answered with its `data`.
 - `credentials.ts`: `borrowGitHubToken`.
 - `run.ts`: `RunCommand`, the only way this project spawns a process, `neutralCwd`, `gitEnv` and `promptlessGitEnv`.
 - `browser.ts`: `openInBrowser`, for our own `https://github.com/` addresses only.
-- `text.ts`: `sanitizeText`, `quoteText`, `safeDisplayPath`: how untrusted text and paths are shown. `address.ts`: `repoFromAddress`, `isRepoName`, `isLogin` (the one check of what a GitHub login may be), `sameLogin` (the one way to compare two).
+- `text.ts`: `sanitizeText`, `quoteText`, `withoutInvisible`, `safeDisplayPath`: how untrusted text and paths are shown, and the one place that says what is invisible. `address.ts`: `repoFromAddress`, `isRepoName`, `isLogin` (the one check of what a GitHub login may be), `sameLogin` (the one way to compare two).
 
 ## Rules
 

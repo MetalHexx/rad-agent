@@ -87,11 +87,17 @@ describe("the history", () => {
 });
 
 describe("submitting", () => {
+  const rest = `They'll see it the next time they open ${PRODUCT.name}. If they request changes, you'll see it in /work. Follow it on GitHub: ${URL}`;
+
   it("names everyone who was asked, and says what happens next", () => {
-    const rest = `They'll see it the next time they open ${PRODUCT.name}, and you'll see their answer in /work. Follow it on GitHub: ${URL}`;
-    expect(submittedTo(["dana-reyes"], URL)).toBe(`Submitted to dana-reyes. ${rest}`);
-    expect(submittedTo(["dana-reyes", "sam-ortiz"], URL)).toBe(`Submitted to dana-reyes and sam-ortiz. ${rest}`);
-    expect(submittedTo(["dana-reyes", "sam-ortiz", "erin-ng"], URL)).toBe(`Submitted to dana-reyes, sam-ortiz and erin-ng. ${rest}`);
+    expect(submittedTo(["dana-reyes"], "erin-ng", URL)).toBe(`Submitted to dana-reyes. ${rest}`);
+    expect(submittedTo(["dana-reyes", "sam-ortiz"], "erin-ng", URL)).toBe(`Submitted to dana-reyes and sam-ortiz. ${rest}`);
+    expect(submittedTo(["dana-reyes", "sam-ortiz", "priya-nair"], "erin-ng", URL)).toBe(`Submitted to dana-reyes, sam-ortiz and priya-nair. ${rest}`);
+  });
+
+  it("doesn't tell a product owner to wait for themself", () => {
+    expect(submittedTo(["Dana-Reyes", "sam-ortiz"], "dana-reyes", URL)).toBe(`Submitted to sam-ortiz. ${rest}`);
+    expect(submittedTo(["Dana-Reyes"], "dana-reyes", URL)).toBe(`Submitted. It waits for you to decide, in /work. Follow it on GitHub: ${URL}`);
   });
 
   it("says so when nobody was asked, and why", () => {
@@ -111,7 +117,6 @@ describe("what the person is told about an action", () => {
   it("says which one is no longer possible", () => {
     expect(noLonger("submit")).toBe("You can't submit this intent any more. Look at it again.");
     expect(noLonger("request-changes")).toBe("You can't request changes on this intent any more. Look at it again.");
-    expect(noLonger("ask")).toBe("You can't ask about this intent any more. Look at it again.");
   });
 
   it("says what happens next once the agent has it, naming only a button the person has", () => {

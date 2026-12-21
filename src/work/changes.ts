@@ -18,9 +18,10 @@ export interface ChangedLine {
 
 /**
  * The lines that were removed and added, in reading order, a removed one before the one that took its place. None when
- * nothing but spacing (or the version number) differs. "rewritten" when too much does to say it line by line.
+ * nothing but spacing (or the version number) differs. "too much" when the first and the last line that differ are too
+ * far apart to compare all between them.
  */
-export type Changes = ChangedLine[] | "rewritten";
+export type Changes = ChangedLine[] | "too much";
 
 /**
  * This bounds the work on any input: finding what two parts start and end with alike is one pass over them, and what
@@ -53,7 +54,7 @@ function versionOf(document: string): Version {
 /** `lines` without the first `start` and the last `end`. */
 const between = (lines: readonly string[], start: number, end: number): string[] => lines.slice(start, lines.length - end);
 
-/** The lines only one of the two has, so that as many as can be are kept; undefined when more than the limit differ on either side. */
+/** The lines only one of the two has, so that as many as can be are kept; undefined when what lies between the first and the last that differ is more than the limit. */
 function differing(before: readonly string[], now: readonly string[]): Differing[] | undefined {
   const shorter = Math.min(before.length, now.length);
   let start = 0;
@@ -94,7 +95,7 @@ export function changesBetween(before: string, now: string): Changes {
   const changes: ChangedLine[] = [];
   for (const part of PARTS) {
     const lines = differing(was[part], is[part]);
-    if (lines === undefined) return "rewritten";
+    if (lines === undefined) return "too much";
     changes.push(...lines.map(({ change, text }) => ({ change, part, text })));
   }
   return changes;

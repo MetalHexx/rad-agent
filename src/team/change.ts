@@ -1,7 +1,7 @@
 import { sameLogin } from "../github/address.js";
-import { GitHubError, type GitHubSource } from "../github/client.js";
+import { bestEffort, type GitHubSource } from "../github/client.js";
 import { createBranch, deleteFile, putFile } from "../github/files.js";
-import { deleteBranch, mergePull, openPull, requestReviews } from "../github/pulls.js";
+import { dropBranch, mergePull, openPull, requestReviews } from "../github/pulls.js";
 import { fetchRepoAccess } from "../github/repos.js";
 import { quoteText } from "../github/text.js";
 import { PRODUCT } from "../product.js";
@@ -44,14 +44,6 @@ function stampOf(at: Date): string {
   return `${iso.slice(0, 10).replace(/-/g, "")}-${iso.slice(11, 19).replace(/:/g, "")}`;
 }
 
-async function dropBranch(src: GitHubSource, branch: string): Promise<void> {
-  try {
-    await deleteBranch(src, branch);
-  } catch (error) {
-    if (!(error instanceof GitHubError)) throw error;
-  }
-}
-
 /**
  * Puts `change` on a new branch of the shared repo as one commit, opens a pull request into the main branch and asks
  * the other product owners to review it. A GitHub failure throws; a refusal that is part of the answer comes back as
@@ -77,11 +69,7 @@ export async function proposeChange(
     }
     const number = await openPull(src, { title: change.title, body: pullBody(change.what), head: branch, base: now.mainBranch });
     const owners = now.file.kind === "ok" ? productOwners(now.file.team).map((member) => member.github) : [];
-    try {
-      await requestReviews(src, number, owners.filter((login) => !sameLogin(login, now.login)));
-    } catch (error) {
-      if (!(error instanceof GitHubError)) throw error;
-    }
+    await bestEffort(() => requestReviews(src, number, owners.filter((login) => !sameLogin(login, now.login))));
     return { ok: true, number, url: `https://github.com/${now.repo}/pull/${number}`, head: saved.commit, branch, byOwner: now.productOwner, owners };
   } catch (error) {
     await dropBranch(src, branch);
@@ -98,7 +86,7 @@ export async function mergeProposed(
   src: GitHubSource,
   pull: { number: number; head: string; branch: string },
   sleep: (ms: number) => Promise<void>,
-): Promise<{ ok: true } | { ok: false; waiting: boolean; text: string }> {
+): Promise<{ ok: true } | Failure> {
   const method = (await fetchRepoAccess(src)).mergeMethods[0] ?? "merge";
   for (let attempt = 1; ; attempt += 1) {
     const result = await mergePull(src, pull.number, method, pull.head);
@@ -108,10 +96,10 @@ export async function mergeProposed(
         await sleep(RETRY_MS);
         continue;
       }
-      return { ok: false, waiting: true, text: MERGE_WAITING };
+      return { ok: false, text: MERGE_WAITING };
     }
-    if (result.status === 409) return { ok: false, waiting: false, text: MERGE_MOVED };
-    return { ok: false, waiting: false, text: mergeRefused(result.status, result.message === "" ? "" : quoteText(result.message, 160)) };
+    if (result.status === 409) return { ok: false, text: MERGE_MOVED };
+    return { ok: false, text: mergeRefused(result.status, result.message === "" ? "" : quoteText(result.message, 160)) };
   }
   if (OWN_BRANCH.test(pull.branch)) await dropBranch(src, pull.branch);
   return { ok: true };
