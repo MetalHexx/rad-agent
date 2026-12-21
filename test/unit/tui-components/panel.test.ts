@@ -378,13 +378,13 @@ describe("scrolling", () => {
     panel.render(60);
     press("down");
     panel.render(60);
-    // A drawing is two calls: one checks that it leaves nothing out.
-    expect(markdown).toHaveBeenCalledTimes(2);
+    // The first call is the check that nothing is left out, which no width changes.
+    expect(markdown).toHaveBeenCalledTimes(1 + 1);
     panel.render(50);
-    expect(markdown).toHaveBeenCalledTimes(4);
+    expect(markdown).toHaveBeenCalledTimes(1 + 2);
     panel.invalidate();
     panel.render(50);
-    expect(markdown).toHaveBeenCalledTimes(6);
+    expect(markdown).toHaveBeenCalledTimes(1 + 3);
   });
 
   it("draws the body no more than twice where a frame is tried and there is no room for it", () => {
@@ -394,6 +394,6 @@ describe("scrolling", () => {
       press("right");
       panel.render(60);
     }
-    expect(markdown).toHaveBeenCalledTimes(2 * 2);
+    expect(markdown).toHaveBeenCalledTimes(1 + 2);
   });
 });

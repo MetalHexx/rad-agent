@@ -18,7 +18,8 @@ Drawing helpers and screens that know nothing of pi: the brand painter, the bann
 - Ask the painter for a role (`accent`, `highlight`, ...). Never write a hex value; a colour change is a one-line edit to `brand.json`.
 - `NO_COLOR` (set, not empty) and `TERM=dumb` mean no colour at all. Meaning is never carried by colour alone.
 - The panel draws what it is given: its caller passes text that is already safe, and the panel cleans nothing. Anything from pi's drawing package arrives only through a `TextKit`, as strings.
-- Markdown is drawn only when that says exactly what its source says; otherwise the source is shown (`panel/markdown.ts`). Markdown has too many ways to leave something out to know them all, so don't add a pattern for one: this check is what holds.
+- Markdown is drawn only when it says every word and number of its source, in order, and none besides; otherwise the source is shown (`panel/markdown.ts`). Markdown has too many ways to leave something out to know them all, so don't add a pattern for one: this check is what holds. Only its marks may go, those of emphasis included.
+- pi's drawing takes seconds for a few hundred characters nested or marked up to be slow. Such a text is shown as its source without drawing it once (`isSlow`).
 - The panel fills its own background, so every character on it is painted by `look.ts` in the brand's colours, never pi's: a light theme's dark text would vanish there. Wrap plain text first and paint each row after, so no colour reaches the frame.
 - A shorter window costs the panel first its blank lines, then the fields' fixed place, then its frame (`STEPS`), chosen by the rows the body still gets and never by the window's height. The message stays put until the frame goes and then leads what scrolls; the chosen button always shows.
 - Pure and cheap: no I/O beyond reading `brand.json` once. The only state is a panel's own: its scroll place, its chosen button and what it drew last.

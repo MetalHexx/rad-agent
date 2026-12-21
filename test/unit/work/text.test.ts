@@ -19,14 +19,9 @@ describe("visibleDocument: what Markdown would hide is written out", () => {
     expect(visibleDocument("[a](https://x.test 'b') and [c](https://y.test)")).toBe("[a](https://x.test) (title: b) and [c](https://y.test)");
   });
 
-  it("escapes a link definition line so it shows", () => {
-    expect(visibleDocument('[ref]: https://x.test "hidden"\ntext')).toBe('\\[ref]: https://x.test "hidden"\ntext');
-    expect(visibleDocument("not a [ref]: definition")).toBe("not a [ref]: definition");
-  });
-
-  it("joins the cells of a row beyond the header's into its last cell", () => {
-    const table = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 | secret | more |\n\n| x | y | z |\n";
-    expect(visibleDocument(table)).toBe("| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 \\| secret \\| more |\n\n| x | y | z |\n");
+  it("leaves what is rarer to the panel, which shows the source then", () => {
+    const text = '[ref]: https://x.test "hidden"\n\n| a |\n|---|\n| 1 | extra |\n';
+    expect(visibleDocument(text)).toBe(text);
   });
 
   it("leaves code blocks as written", () => {

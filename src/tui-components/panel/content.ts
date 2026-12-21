@@ -24,7 +24,8 @@ export interface Line {
 export type Block =
   | { kind: "heading"; text: string }
   | { kind: "lines"; lines: readonly Line[] }
-  | { kind: "markdown"; text: string }
+  /** Someone's text. `asSource`: shown as it was written, which the panel decides (`markdown.ts`). */
+  | { kind: "markdown"; text: string; asSource?: true }
   | { kind: "rule" };
 
 export interface Field {

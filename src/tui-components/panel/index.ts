@@ -1,11 +1,12 @@
 import type { Painter } from "../brand.js";
 import { createActionBar, type PanelAction } from "./actions.js";
 import { drawBody } from "./body.js";
-import { MESSAGE_MARKS, type Message, type PanelContent } from "./content.js";
+import { MESSAGE_MARKS, type Block, type Message, type PanelContent } from "./content.js";
 import { drawFields } from "./fields.js";
 import { bottomEdge, filledRow, framedRow, innerColumns, oneLine, rule, topEdge } from "./frame.js";
 import { drawLine } from "./lines.js";
 import { createLook } from "./look.js";
+import { checked } from "./markdown.js";
 import { createScroll, type ScrollKey } from "./scroll.js";
 import type { TextKit } from "./text-kit.js";
 
@@ -89,6 +90,8 @@ export function createPanelComponent(content: PanelContent, actions: readonly Pa
   const bar = createActionBar(actions);
   /** By columns, for the last width only: a window too short for a frame is tried with one first, which takes two. */
   const cache = new Map<number, Drawn>();
+  /** What the body says does not depend on its width, so it is checked once. */
+  let body: Block[] | undefined;
   let lastWidth: number | undefined;
   let finished = false;
 
@@ -104,7 +107,7 @@ export function createPanelComponent(content: PanelContent, actions: readonly Pa
       shortTitle: title(oneLine(kit, content.title, columns))[0]!,
       fields: drawFields(look, kit, content.fields, columns),
       message: content.message === undefined ? [] : drawMessage(content.message, columns),
-      body: drawBody(look, kit, content.body, columns),
+      body: drawBody(look, kit, (body ??= checked(look, kit, content.body)), columns),
     };
     cache.set(columns, drawn);
     return drawn;

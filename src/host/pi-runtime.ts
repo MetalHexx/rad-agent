@@ -25,8 +25,8 @@ interface PiTuiModule {
   setCapabilityOverrides(overrides: { hyperlinks?: boolean; images?: null }): void;
 }
 
-/** pi redraws maths as symbols and counts numbered lists anew. The panel shows what someone wrote, so both stay as they are. */
-const AS_WRITTEN = { renderLatex: false, preserveOrderedListMarkers: true } as const;
+/** pi redraws maths as symbols, counts numbered lists anew and drops backslashes. The panel shows what someone wrote, so all three stay as they are. */
+const AS_WRITTEN = { renderLatex: false, preserveOrderedListMarkers: true, preserveBackslashEscapes: true } as const;
 
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 const PI_TUI_PACKAGE = "@earendil-works/pi-tui";

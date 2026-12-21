@@ -26,27 +26,6 @@ export function cleanBlock(text: string, max = MAX_BLOCK, cut = "..."): string {
 /** The document as the agent reads it: its own text, with nothing but control and invisible characters removed. It edits this text, so nothing is made visible in it. */
 export const agentDocument = (text: string): string => withoutInvisible(text);
 
-const DELIMITER = /^:?-+:?$/;
-
-function splitRow(line: string): string[] {
-  let text = line.trim();
-  if (text.startsWith("|")) text = text.slice(1);
-  if (text.endsWith("|") && !text.endsWith("\\|")) text = text.slice(0, -1);
-  const cells: string[] = [];
-  let cell = "";
-  for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === "\\" && text[i + 1] === "|") {
-      cell += "\\|";
-      i += 1;
-    } else if (text[i] === "|") {
-      cells.push(cell.trim());
-      cell = "";
-    } else cell += text[i];
-  }
-  cells.push(cell.trim());
-  return cells;
-}
-
 // Every part is bounded and the blanks around the address cannot be told apart from it, so a hostile line cannot make these slow.
 const TITLE = String.raw`(?:"([^"]{0,500})"|'([^']{0,500})'|\(([^)]{0,500})\))`;
 const TARGET = String.raw`\([ \t]*(<[^>]{0,2000}>|[^)\s]{1,2000})`;
@@ -61,51 +40,26 @@ function inLine(line: string): string {
     const title = titleOf(a, b, c);
     return `[image: ${alt === "" ? "no description" : alt} (${url.replace(/^<|>$/g, "")})${title === undefined ? "" : ` (title: ${title})`}]`;
   });
-  return image
-    .replace(TITLED_LINK, (_all, text: string, url: string, a?: string, b?: string, c?: string) => `[${text}](${url}) (title: ${titleOf(a, b, c) ?? ""})`)
-    .replace(/^( {0,3})\[([^\]\n]+)\]:/, "$1\\[$2]:");
+  return image.replace(TITLED_LINK, (_all, text: string, url: string, a?: string, b?: string, c?: string) => `[${text}](${url}) (title: ${titleOf(a, b, c) ?? ""})`);
 }
 
 /**
- * The document as the person sees it. What the agent can read, the person must be able to see, so what Markdown would
- * hide is written out: a comment becomes `[hidden note: x]`, an image its description and address, a link's title
- * moves into the text after it, a link definition line is escaped so it shows, and the cells of a table row beyond
- * the header's are joined into its last cell, because drawing would drop them. Code blocks are left as written. This is
- * for how the usual ones read; that nothing at all is lost is the panel's to check (`tui-components/panel/markdown.ts`).
+ * The document as the person sees it, with what Markdown would hide in the usual ways written out: a comment becomes
+ * `[hidden note: x]`, an image its description and address, and a link's title moves into the text after it. Code
+ * blocks are left as written. This is only for how those read. That nothing at all is lost is the panel's to check
+ * (`tui-components/panel/markdown.ts`), and it shows the source of a text where something would be.
  */
 export function visibleDocument(text: string): string {
-  const lines = withoutInvisible(text)
+  let fence: string | undefined;
+  return withoutInvisible(text)
     .replace(/\u2028|\u2029/g, "\n")
     .replace(/<!--([\s\S]*?)(?:-->|$)/g, (_all, note: string) => `[hidden note: ${note.trim()}]`)
-    .split("\n");
-  let fence: string | undefined;
-  let columns = 0;
-  return lines
-    .map((line, index) => {
+    .split("\n")
+    .map((line) => {
       const marker = FENCE.exec(line)?.[1];
-      if (marker !== undefined && (fence === undefined || (marker[0] === fence[0] && marker.length >= fence.length))) {
-        fence = fence === undefined ? marker : undefined;
-        columns = 0;
-        return line;
-      }
-      if (fence !== undefined) return line;
-      const shown = inLine(line);
-      if (line.trim() === "") {
-        columns = 0;
-        return shown;
-      }
-      const next = lines[index + 1];
-      const cells = line.includes("|") ? splitRow(line) : [];
-      if (columns === 0 && cells.length > 0 && next !== undefined && next.includes("-")) {
-        const rule = splitRow(next);
-        if (rule.length === cells.length && rule.every((cell) => DELIMITER.test(cell))) columns = cells.length;
-        return shown;
-      }
-      if (columns > 0 && cells.length > columns && !splitRow(line).every((cell) => DELIMITER.test(cell))) {
-        const joined = [...cells.slice(0, columns - 1), cells.slice(columns - 1).join(" \\| ")];
-        return `| ${joined.map((cell) => inLine(cell)).join(" | ")} |`;
-      }
-      return shown;
+      const turns = marker !== undefined && (fence === undefined || (marker[0] === fence[0] && marker.length >= fence.length));
+      if (turns) fence = fence === undefined ? marker : undefined;
+      return turns || fence !== undefined ? line : inLine(line);
     })
     .join("\n");
 }

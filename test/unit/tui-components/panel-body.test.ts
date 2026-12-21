@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createPainter } from "../../../src/tui-components/brand.js";
 import { drawBody } from "../../../src/tui-components/panel/body.js";
 import type { Block, Line } from "../../../src/tui-components/panel/index.js";
 import { createLook } from "../../../src/tui-components/panel/look.js";
+import { checked } from "../../../src/tui-components/panel/markdown.js";
 import { PLAIN_KIT, type TextKit } from "../../../src/tui-components/panel/text-kit.js";
 import { cellsOf } from "../../support/cells.js";
 import { stripAnsi } from "../extensions/fake-pi.js";
@@ -75,7 +76,12 @@ describe("a block of lines", () => {
 describe("Markdown that would not say all that was written", () => {
   /** Draws like the plain kit, after `change` did something to the text. */
   const kitThat = (change: (text: string) => string): TextKit => ({ ...PLAIN_KIT, markdown: (text, columns, styles) => PLAIN_KIT.markdown(change(text), columns, styles) });
-  const drawn = (text: string, change: (text: string) => string, columns = 40) => drawBody(look, kitThat(change), [markdown(text)], columns);
+  const drawn = (text: string, change: (text: string) => string, columns = 40): string[] => {
+    const kit = kitThat(change);
+    return drawBody(look, kit, checked(look, kit, [markdown(text)]), columns);
+  };
+  /** Whether a text is shown as its source, when it would be drawn as `as`. */
+  const isSource = (text: string, as: string): boolean => (checked(look, kitThat(() => as), [markdown(text)])[0] as { asSource?: true }).asSource === true;
   const source = '\n# Terms\n\n  - See [the terms](https://x.test "not agreed yet") first\n\n';
 
   it.each<[string, (text: string) => string]>([
@@ -89,6 +95,28 @@ describe("Markdown that would not say all that was written", () => {
 
   it("is drawn when only its marks go", () => {
     expect(drawn("# Terms\n\n**Not** agreed, see [x.test](x.test)", (text) => text.replace(/[#*]|\(.*?\)/g, "").trim())).toEqual(["Terms", "", "Not agreed, see [x.test]"]);
+  });
+
+  it("is shown as its source when a number would read as another, but not for a mark gone between letters", () => {
+    expect(isSource("At most 1*0*0 a day", "At most 100 a day")).toBe(true);
+    expect(isSource("At most 1.5 or 2-3", "At most 1.5 or 2-3")).toBe(false);
+    expect(isSource("The **intent**s", "The intents")).toBe(false);
+    expect(isSource("C:\\_private", "C:_private")).toBe(true);
+  });
+
+  it("is drawn when all that is added or left out is an address that is there already", () => {
+    expect(isSource("See www.x.test for more", "See www.x.test (http://www.x.test) for more")).toBe(false);
+    expect(isSource("See www.x.test for more", "See www.x.test (http://www.y.test) for more")).toBe(true);
+    expect(isSource("[a@x.test](mailto:a@x.test) and `[b](b)`", "a@x.test and [b](b)")).toBe(false);
+  });
+
+  it("is never drawn when it was made to be slow", () => {
+    const [drawing, same] = [vi.fn(PLAIN_KIT.markdown), (text: string) => checked(look, { ...PLAIN_KIT, markdown: drawing }, [markdown(text)])];
+    const slow = [">".repeat(400) + " a", "> - ".repeat(60) + "a", "1. > ".repeat(20) + "a", "*a ".repeat(1500), `Text\n\n${"__a ".repeat(600)}`, "word ".repeat(12_000)];
+    for (const text of slow) expect(same(text)).toEqual([{ kind: "markdown", text, asSource: true }]);
+    expect(drawing).not.toHaveBeenCalled();
+    const fine = ["> > > a", "-".repeat(80), "- - -", "- **Label**: text\n".repeat(200), "  ".repeat(30) + "- a", `${"*a* ".repeat(400)}\n\n`.repeat(4)];
+    for (const text of fine) expect(same(text)).toEqual([{ kind: "markdown", text }]);
   });
 
   it("is judged by all of it, however narrow the panel is", () => {

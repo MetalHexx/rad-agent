@@ -25,7 +25,6 @@ const MARKERS = {
   list: "MarkList",
   tableHeader: "MarkTableHeader",
   tableCell: "MarkTableCell",
-  tableExtraCell: "MarkTableExtra",
   quote: "MarkQuote",
   inlineCode: "MarkInline",
   codeBlock: "MarkBlock",
@@ -35,7 +34,6 @@ const MARKERS = {
   linkTitle: "MarkLinkTitle",
   imageDescription: "MarkImageAlt",
   imageAddress: "MarkImageAddress",
-  linkDefinition: "MarkDefinition",
   htmlTag: "MarkTag",
   htmlComment: "MarkComment",
   struck: "MarkStruck",
@@ -51,7 +49,7 @@ const DOCUMENT = [
   "",
   `| ${MARKERS.tableHeader} | b |`,
   "|---|---|",
-  `| ${MARKERS.tableCell} | x | ${MARKERS.tableExtraCell} |`,
+  `| ${MARKERS.tableCell} | x |`,
   "",
   `> ${MARKERS.quote}`,
   "",
@@ -66,8 +64,6 @@ const DOCUMENT = [
   `[${MARKERS.linkText}](https://example.com/${MARKERS.linkAddress} "${MARKERS.linkTitle}")`,
   "",
   `![${MARKERS.imageDescription}](https://example.com/${MARKERS.imageAddress})`,
-  "",
-  `[${MARKERS.linkDefinition}]: https://example.com/definition`,
   "",
   `<${MARKERS.htmlTag}>shown</${MARKERS.htmlTag}>`,
   "",
@@ -235,6 +231,8 @@ describe("the panel on pi's own screen", () => {
       "a link's title on the next line": `See [a](http://a.test\n"${word}") now`,
       "a link's title, brackets in the text": `See [a [b] c](http://a.test "${word}") now`,
       "a link's title over 500 characters": `See [a](http://a.test "${long}${word}") now`,
+      "a definition": `[a]: http://a.test "${word}"\n\ntext`,
+      "an extra cell": `| a | b |\n|---|---|\n| 1 | 2 | ${word} |\n\ntext`,
       "a definition in a quote": `> [a]: http://a.test "${word}"\n\ntext`,
       "a definition over two lines": `[a\nb]: http://a.test "${word}"\n\ntext`,
       "an extra cell in a quote": `> | a | b |\n> |---|---|\n> | 1 | 2 | ${word} |\n\ntext`,
@@ -244,16 +242,22 @@ describe("the panel on pi's own screen", () => {
       "an image's long address": `See ![a](http://a.test/${"x".repeat(2100)}${word}) now`,
       "an argument in maths": `$$\n\\begin{array}{${word}} a & b \\end{array}\n$$`,
       "a comment": `text <!-- ${word} -->`,
+      "a backslash and a number made of parts": `C:\\_dir and 1*0*0 ${word}`,
     };
     const shown = await allScreens("none", [[130, 400]], Object.values(hiding));
     Object.keys(hiding).forEach((name, i) => expect(panelRows(shown[i]![0]!).join("").replace(/[\u2502\s]/g, ""), name).toContain(word));
+    expect(panelRows(shown.at(-1)![0]!).join("\n")).toContain("C:\\_dir and 1*0*0");
   });
 
   it("draws ordinary Markdown, and leaves numbers and maths as they were written", async () => {
     const drawn = panelRows((await screens("none", [[130, 400]]))[0]!).join("\n");
     expect(drawn).not.toMatch(/\]\(|\*\*|^\S*\s*#/m);
-    const counted = panelRows((await screens("none", [[130, 400]], "**Steps**\n\n1. one\n1. two\n\nCosts $$x^2$$."))[0]!).join("\n");
-    expect(counted).toMatch(/ Steps [\s\S]* 1\. one [\s\S]* 1\. two [\s\S]* Costs \$\$x\^2\$\$\. /);
+    const counted = panelRows((await screens("none", [[130, 400]], "**Steps**\n\n1. one\n1. two\n\nCosts $$x^2$$, see www.x.test."))[0]!).join("\n");
+    expect(counted).toMatch(/ Steps [\s\S]* 1\. one [\s\S]* 1\. two [\s\S]* Costs \$\$x\^2\$\$, see www\.x\.test /);
+    // A table so wide that its cells wrap on the panel is a table still.
+    const cell = "a cell with quite a few words in it ".repeat(4).trim();
+    const table = panelRows((await screens("none", [[130, 400]], `| One | Two |\n|---|---|\n| ${cell} | ${cell} |`))[0]!).join("\n");
+    expect(table).toMatch(/\u250c\u2500+\u252c\u2500+\u2510/);
   });
 
   it("is never cut by pi, at any height from 3 to 100 rows", async () => {

@@ -12,7 +12,7 @@ function drawBlock(look: Look, kit: TextKit, block: Block, columns: number): str
     case "lines":
       return block.lines.flatMap((line) => drawLine(look, kit, line, columns));
     case "markdown":
-      return drawMarkdown(look, kit, block.text, columns);
+      return drawMarkdown(look, kit, block, columns);
     case "rule":
       return [rule(look, columns)];
   }
