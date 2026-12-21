@@ -5,6 +5,7 @@
 import { sanitizeText } from "../github/text.js";
 
 const MAX_LABEL = 100;
+const MAX_NAME = 100;
 const MAX_TITLE = 120;
 const MAX_BLOCK = 6000;
 
@@ -14,6 +15,9 @@ const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 function withoutInvisible(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(INVISIBLE, (char) => (char === "\n" || char === "\t" ? char : ""));
 }
+
+/** A name, an id or another short value from GitHub, for a sentence: one clean line. */
+export const clean = (text: string): string => sanitizeText(text, MAX_NAME);
 
 /** A title from GitHub or a document, for a list or a line: one short clean line. */
 export const titleWords = (text: string): string => sanitizeText(text, MAX_TITLE);

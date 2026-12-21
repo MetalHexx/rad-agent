@@ -4,14 +4,11 @@
  * request appear only beside a GitHub link. Text that came from GitHub or a document goes through `text.ts` on its way
  * in, and what the agent reads is wrapped as data.
  */
-import { sanitizeText } from "../github/text.js";
 import { PRODUCT } from "../product.js";
+import { changesBetween, type ChangedLine } from "./changes.js";
 import type { Did, HistoryEntry } from "./history.js";
 import { sameLogin, type ActionId, type HandedOver, type WorkState } from "./state.js";
-import { cleanBlock, dataBlock, titleWords, visibleDocument } from "./text.js";
-
-const MAX_NAME = 100;
-const clean = (text: string): string => sanitizeText(text, MAX_NAME);
+import { clean, cleanBlock, dataBlock, titleWords, visibleDocument } from "./text.js";
 
 /** Shown for an author, reviewer or actor GitHub no longer knows. */
 export const SOMEONE = "someone";
@@ -129,7 +126,7 @@ export const unreadableWords = (url: string): string => `This intent can't be sh
 
 const CHANGES_NOT_SAID = "They didn't say what to change.";
 /** What a request for changes says. One made on GitHub can hold only comments on lines, and then has no text of its own. */
-export const requestedText = (text: string): string => (text.trim() === "" ? CHANGES_NOT_SAID : text);
+const requestedText = (text: string): string => (text.trim() === "" ? CHANGES_NOT_SAID : text);
 
 /**
  * What the panel shows. An intent that needs revision opens with who requested changes and everything they asked for,
@@ -293,7 +290,7 @@ export const unseenText = (o: { title: string; facts: string; document: string; 
  * revision; without one nothing is said of it, because they would look for a button that isn't there.
  */
 export function handedOverWords(what: HandedOver, o: { author: string; next?: "submit" | "accept" }): string {
-  if (what === "ask") return "Handed to the agent. Type your question in the chat.";
+  if (what === "ask") return "Asking the agent about this intent. Nothing is posted to GitHub.";
   if (what === "request-changes") return `Tell the agent what needs to change. It will write the changes up and show you before anything is sent to ${clean(o.author)}.`;
   const revising = "The agent will revise this with you.";
   if (o.next === undefined) return revising;
@@ -318,7 +315,7 @@ export const didWords = (entry: HistoryEntry): string => (entry.what === "asked 
 
 // ---- the agent's side ------------------------------------------------------------------------------------------------
 
-/** What the agent reads of one item: the facts as fixed words, and the text, the requested changes and the history as data. */
+/** What the agent reads of one item: the facts as fixed words, and the text, the requested changes, what changed since and the history as data. */
 export interface AgentItem {
   id: string;
   title: string;
@@ -329,8 +326,21 @@ export interface AgentItem {
   url: string;
   unreadable?: true;
   requestedChanges?: { by: string; text: string };
+  revised: boolean;
+  before?: string;
   history: readonly HistoryEntry[];
   decided?: Decider;
+}
+
+const PART_LABELS: Record<ChangedLine["part"], string> = { title: "Title: ", domain: "Domain: ", fact: "", text: "" };
+
+/** How the text now differs from `before`, the text changes were requested on; undefined when GitHub couldn't give it. */
+function changedSince(before: string | undefined, now: string): string {
+  if (before === undefined) return "It changed, but the earlier text can't be read.";
+  const changes = changesBetween(before, now);
+  if (changes === "rewritten") return "The text was rewritten.";
+  if (changes.length === 0) return "It was saved again, but nothing it says changed.";
+  return changes.map((line) => `${line.change === "removed" ? "Removed" : "Added"}: ${PART_LABELS[line.part]}${line.text}`).join("\n");
 }
 
 const oneLineOf = (text: string, max: number): string => cleanBlock(text, max).replace(/\s*\n\s*/g, " / ");
@@ -341,8 +351,10 @@ export function itemForAgent(item: AgentItem): string {
   const state = stateWords(item.state, item.decided);
   const parts = [`Work item ${clean(item.id)}: ${titleWords(item.title)}. Asked by ${clean(item.author)}. State: ${state}. Domains: ${domains}.`, dataBlock("The intent's text", item.text)];
   if (item.requestedChanges !== undefined) {
+    const by = clean(item.requestedChanges.by);
     const since = item.state === "needs-revision" ? "" : ", before it was submitted again";
-    parts.push(dataBlock(`The changes ${clean(item.requestedChanges.by)} asked for${since}`, cleanBlock(requestedText(item.requestedChanges.text))));
+    parts.push(dataBlock(`The changes ${by} asked for${since}`, cleanBlock(requestedText(item.requestedChanges.text))));
+    if (item.revised) parts.push(dataBlock(`What changed since ${by} requested changes`, cleanBlock(changedSince(item.before, item.text))));
   }
   const history = item.history.map((row) => `${clean(row.who)} (${clean(row.at)}) ${didWords(row)}${row.text === undefined ? "" : `: ${oneLineOf(row.text, 600)}`}`);
   parts.push(dataBlock("The history, oldest first", history.length === 0 ? "Nothing yet." : history.join("\n")));

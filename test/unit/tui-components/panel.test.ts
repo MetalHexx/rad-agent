@@ -1,13 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPainter } from "../../../src/tui-components/brand.js";
-import {
-  createPanelComponent,
-  type Briefing,
-  type PanelAction,
-  type PanelContent,
-  type PanelKey,
-  type TextKit,
-} from "../../../src/tui-components/panel/index.js";
+import { createPanelComponent, type PanelAction, type PanelContent, type PanelKey, type TextKit } from "../../../src/tui-components/panel/index.js";
 
 // A small stand-in for pi's drawing package: ASCII only, Markdown shown as its source.
 const ANSI = /\u001b\[[0-9;]*m/g;
@@ -78,8 +71,6 @@ const READER: PanelAction[] = [
 ];
 
 const paragraphs = (count: number): string => Array.from({ length: count }, (_, i) => `Line ${i + 1} of the document.`).join("\n\n");
-const POINTS = ["Is the first point worth the cost it brings with it, as it is written here?", "The second point asks about who is affected and when.", "A third point about the order of the work and what comes first."];
-const FULL: Briefing = { state: "ready", points: POINTS };
 
 function open(
   options: {
@@ -119,24 +110,21 @@ describe("the panel's size", () => {
   const WIDTHS = [30, 40, 60, 88, 120];
   const ROWS = [3, 4, 5, 10, 14, 18, 24, 50];
   for (const [name, document] of [["a short document", paragraphs(1)], ["a long document", paragraphs(120)]] as const) {
-    for (const briefing of [{ state: "none" }, FULL] as Briefing[]) {
-      it(`fits every width and height with ${name}, briefing ${briefing.state}`, () => {
-        for (const rows of ROWS) {
-          for (const width of WIDTHS) {
-            const { panel, press } = open({ document, rows });
-            panel.setBriefing(briefing);
-            for (const keys of [[], ["right"], ["right", "right", "right", "right", "right"], ["bottom"]]) {
-              press(...keys);
-              const lines = panel.render(width);
-              const where = `${width}x${rows} after ${keys.join(",")}`;
-              expect(Math.max(0, ...lines.map((line) => strip(line).length)), where).toBeLessThanOrEqual(width);
-              expect(lines.length, where).toBeLessThanOrEqual(Math.max(1, rows - 2));
-              expect(lines.length, where).toBeGreaterThan(0);
-            }
+    it(`fits every width and height with ${name}`, () => {
+      for (const rows of ROWS) {
+        for (const width of WIDTHS) {
+          const { panel, press } = open({ document, rows });
+          for (const keys of [[], ["right"], ["right", "right", "right", "right", "right"], ["bottom"]]) {
+            press(...keys);
+            const lines = panel.render(width);
+            const where = `${width}x${rows} after ${keys.join(",")}`;
+            expect(Math.max(0, ...lines.map((line) => strip(line).length)), where).toBeLessThanOrEqual(width);
+            expect(lines.length, where).toBeLessThanOrEqual(Math.max(1, rows - 2));
+            expect(lines.length, where).toBeGreaterThan(0);
           }
         }
-      });
-    }
+      }
+    });
   }
 
   it("keeps the actions when under five rows leave no room for everything", () => {
@@ -160,31 +148,26 @@ describe("the panel's size", () => {
     }
   });
 
-  it("gives the document at least three rows when the terminal is short, with the order things give way in", () => {
+  it("gives the document at least three rows when the terminal is short: the hints go first, then the title and the facts are cut", () => {
     const rows = 18;
-    const { panel } = open({ document: Array.from({ length: 60 }, (_, i) => `Row ${i + 1}`).join("\n"), rows });
-    panel.setBriefing(FULL);
-    const lines = panel.render(60);
-    const text = strip(lines.join("\n"));
-    expect(lines).toHaveLength(rows - 2);
-    expect(text).toContain("and 2 more; make the window taller to read them");
-    expect(text).not.toContain("Enter confirm");
-    expect(text.match(/^│ Row \d+/gm)).toHaveLength(3);
-  });
-
-  it("shows three points and the hints when there is room", () => {
-    const { panel } = open({ document: paragraphs(60), rows: 50 });
-    panel.setBriefing(FULL);
-    const text = strip(panel.render(88).join("\n"));
-    expect(text).toContain("A third point");
-    expect(text).not.toContain("make the window taller");
-    expect(text).toContain("Esc close");
-  });
-
-  it("says how many points are left when there are more than three", () => {
-    const { panel } = open({ rows: 50 });
-    panel.setBriefing({ state: "ready", points: [...POINTS, "four", "five"] });
-    expect(strip(panel.render(88).join("\n"))).toContain("and 2 more");
+    const document = Array.from({ length: 60 }, (_, i) => `Row ${i + 1}`).join("\n");
+    // Each action takes a row of its own at this width.
+    const shown = (count: number): { lines: number; text: string; documentRows: number } => {
+      const actions = Array.from({ length: count }, (_, i): PanelAction => ({ id: `a${i}`, label: `An action with a long name ${i}` }));
+      const lines = open({ document, rows, actions, title: "A title that is long enough to take all of three lines in a panel as narrow as this one" }).panel.render(40);
+      const text = strip(lines.join("\n"));
+      return { lines: lines.length, text, documentRows: text.match(/^│ Row \d+/gm)!.length };
+    };
+    const [roomy, short, tight] = [shown(3), shown(4), shown(6)];
+    for (const panel of [roomy, short, tight]) {
+      expect(panel.lines).toBe(rows - 2);
+      expect(panel.documentRows).toBeGreaterThanOrEqual(3);
+    }
+    expect(roomy.text).toContain("Esc close");
+    expect(short.text).not.toContain("Esc close");
+    expect(short.text).toContain("narrow as this one");
+    expect(tight.text).not.toContain("Esc close");
+    expect(tight.text).not.toContain("narrow as this one");
   });
 });
 
@@ -304,31 +287,9 @@ describe("the document", () => {
   });
 });
 
-describe("the briefing", () => {
-  it("draws no briefing area for none, then follows it as it arrives after the document", () => {
-    const { panel, text, redraw } = open();
-    expect(text()).not.toContain("NEEDS YOUR JUDGMENT");
-
-    panel.setBriefing({ state: "writing" });
-    expect(redraw).toHaveBeenCalled();
-    expect(text()).toContain("NEEDS YOUR JUDGMENT");
-    expect(text()).toContain("Writing the briefing");
-
-    panel.setBriefing(FULL);
-    expect(text()).toContain("- Is the first point");
-    expect(text()).not.toContain("Writing the briefing");
-    expect(text()).toContain("Line 1 of the document.");
-
-    panel.setBriefing({ state: "failed" });
-    expect(text()).toContain("The document can be read without it");
-    expect(text()).not.toContain("first point");
-  });
-});
-
 describe("with no colour", () => {
   it("draws no escape codes at all, and the chosen action can still be told apart", () => {
     const { panel, press } = open({ mode: "none", document: paragraphs(3) });
-    panel.setBriefing(FULL);
     press("right");
     const lines = panel.render(70);
     expect(lines.join("\n")).not.toContain("\u001b");

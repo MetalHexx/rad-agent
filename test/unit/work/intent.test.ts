@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readIntent, writeIntent } from "../../../src/work/intent.js";
+import { factsBesides, readIntent, writeIntent } from "../../../src/work/intent.js";
 
 const DOC = `---
 version: 1
@@ -64,6 +64,19 @@ describe("readIntent", () => {
 
   it("makes a title one clean line", () => {
     expect(readIntent('---\ntitle: "a\\u200bb  c\\td"\n---\n')?.title).toBe("ab c d");
+  });
+});
+
+describe("factsBesides", () => {
+  it("is the lines of the other entries as written, comments included", () => {
+    const document = "---\nversion: 1\ntitle: T\n# a note\ndomains:\n  - claims\nreviewer: sam-ortiz\n---\n\nBody\n";
+    expect(factsBesides(document, ["title", "domains"])).toEqual(["version: 1", "# a note", "reviewer: sam-ortiz"]);
+    expect(factsBesides("No facts\n", ["title"])).toEqual([]);
+  });
+
+  it("keeps a second entry of the same name, which nothing reads, and every line of facts it can't read", () => {
+    expect(factsBesides("---\ntitle: T\ntitle: Another\n---\n", ["title"])).toEqual(["title: Another"]);
+    expect(factsBesides("---\nnot a fact\ntitle: T\n---\n", ["title"])).toEqual(["not a fact", "title: T"]);
   });
 });
 

@@ -1,13 +1,11 @@
 import type { Painter } from "../brand.js";
 import { createActionBar, type PanelAction } from "./actions.js";
-import { briefingLines, type Briefing } from "./briefing.js";
 import { createDocumentView } from "./document.js";
 import { headLines } from "./facts.js";
 import { bottomEdge, createLook, framedRow, oneLine, padTo, topEdge } from "./frame.js";
 import type { TextKit } from "./text-kit.js";
 
 export type { PanelAction } from "./actions.js";
-export type { Briefing } from "./briefing.js";
 export { PLAIN_KIT, type TextKit } from "./text-kit.js";
 
 export interface PanelContent {
@@ -38,7 +36,6 @@ export interface Panel {
   render(width: number): string[];
   handleInput(data: string): void;
   invalidate(): void;
-  setBriefing(b: Briefing): void;
 }
 
 /** Where pi puts the panel: centred, at most 88 columns, one column clear of the terminal's edges. */
@@ -55,8 +52,8 @@ const MIN_FRAME_WIDTH = PANEL_OVERLAY_OPTIONS.minWidth;
 const MIN_FRAME_ROWS = 18;
 const ROWS_WHEN_UNKNOWN = 24;
 const MIN_DOCUMENT_ROWS = 3;
-/** The last squeeze: with no briefing there is nothing left to give. */
-const LAST_LEVEL = 5;
+/** The last squeeze: after it there is nothing left to give. */
+const LAST_LEVEL = 2;
 
 const HINTS = [
   "Up/Down/PgUp/PgDn/Home/End scroll   Left/Right/Tab choose   Enter confirm   Esc close",
@@ -65,16 +62,15 @@ const HINTS = [
 ];
 
 /**
- * A window that shows a title, a few facts, a short briefing, a scrolling document and the actions a person can
- * take. It knows nothing of what the document is for. No action is chosen when it opens. With
- * `paint.mode === "none"` it draws no colour or bold at all; the chosen action is marked `[> Accept <]` in text.
+ * A window that shows a title, a few facts, a scrolling document and the actions a person can take. It knows
+ * nothing of what the document is for. No action is chosen when it opens. With `paint.mode === "none"` it draws no
+ * colour or bold at all; the chosen action is marked `[> Accept <]` in text.
  */
 export function createPanelComponent(content: PanelContent, deps: PanelDeps): Panel {
   const { kit } = deps;
   const look = createLook(deps.paint, deps.theme);
   const document = createDocumentView(kit, content.document);
   const bar = createActionBar(content.actions);
-  let briefing: Briefing = { state: "none" };
   let finished = false;
 
   function hintLine(columns: number): string {
@@ -87,31 +83,21 @@ export function createPanelComponent(content: PanelContent, deps: PanelDeps): Pa
     return look.dim(text);
   }
 
-  /** Squeezes level by level (hints, then each point's second line, then all but the first point, then the title, then the briefing) until the document has its rows. */
+  /** Squeezes level by level (the hints go, then the title and the facts are cut to a line each and the blank line goes) until the document has its rows. */
   function framed(boxWidth: number, height: number): string[] {
     const columns = boxWidth - 4;
     const all = document.lines(columns);
     const actions = bar.layout(look, kit, columns).rows;
     for (let level = 0; level <= LAST_LEVEL; level += 1) {
-      const head = headLines(look, kit, content, columns, level >= 4);
-      const brief = level >= LAST_LEVEL ? [] : briefingLines(look, kit, briefing, columns, { twoLines: level < 2, allPoints: level < 3 });
-      const hints = level < 1 ? [hintLine(columns)] : [];
-      const gap = level >= 4 ? 0 : 1;
-      const spare = height - (2 + head.length + gap + (brief.length > 0 ? brief.length + gap : 0) + 1 + actions.length + hints.length);
+      const squeezed = level === LAST_LEVEL;
+      const head = headLines(look, kit, content, columns, squeezed);
+      const blank = squeezed ? [] : [""];
+      const hints = level === 0 ? [hintLine(columns)] : [];
+      const spare = height - (2 + head.length + blank.length + 1 + actions.length + hints.length);
       if (spare < MIN_DOCUMENT_ROWS && level < LAST_LEVEL) continue;
 
       const view = document.show(columns, Math.min(Math.max(spare, MIN_DOCUMENT_ROWS), Math.max(1, all.length)));
-      const blank = gap === 1 ? [""] : [];
-      const body = [
-        ...head,
-        ...blank,
-        ...brief,
-        ...(brief.length > 0 ? blank : []),
-        ...view.lines,
-        moreLine(view.above, view.below),
-        ...actions,
-        ...hints,
-      ];
+      const body = [...head, ...blank, ...view.lines, moreLine(view.above, view.below), ...actions, ...hints];
       return [topEdge(look, kit, content.kind, boxWidth), ...body.map((line) => framedRow(look, kit, line, boxWidth)), bottomEdge(look, boxWidth)];
     }
     return [];
@@ -168,10 +154,6 @@ export function createPanelComponent(content: PanelContent, deps: PanelDeps): Pa
     },
     invalidate() {
       document.invalidate();
-    },
-    setBriefing(next) {
-      briefing = next;
-      deps.redraw();
     },
   };
 }

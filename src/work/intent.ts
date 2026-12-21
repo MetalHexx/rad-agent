@@ -113,6 +113,17 @@ export function readIntent(text: string): Intent | undefined {
   };
 }
 
+/**
+ * The lines of a document's facts that belong to none of the entries `names`: other entries, comments, and every line
+ * when the facts can't be read. Of an entry given twice only the first is left out, because only that one counts.
+ */
+export function factsBesides(document: string, names: readonly string[]): string[] {
+  const { facts } = splitFacts(document);
+  const wanted = new Set(names);
+  const left = factKeys(facts).filter((key) => wanted.delete(key.key));
+  return facts.filter((_line, index) => !left.some((key) => index >= key.line && index < key.end));
+}
+
 const flowItem = (value: string): string => {
   const scalar = yamlScalar(value);
   return scalar === value && /[,[\]{}]/.test(value) ? JSON.stringify(value) : scalar;

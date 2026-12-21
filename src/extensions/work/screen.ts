@@ -7,8 +7,6 @@ import type { WorkSession } from "./session.js";
 
 export interface ScreenOptions {
   actions: PanelAction[];
-  /** Writes the briefing; asked for only where there is a place to show it. Aborted when the panel closes. */
-  briefing?: (signal: AbortSignal) => Promise<string[] | undefined>;
   /** Runs an action that leaves the panel open. */
   stay(id: string): Promise<void>;
 }
@@ -71,9 +69,8 @@ export async function showItem(session: WorkSession, item: ItemDetail, ctx: Exte
   if (mode === "tui") {
     const kit = await buildKit(session);
     const picked = await ctx.ui.custom<string>(
-      (tui, theme, keybindings, done) => {
-        const abort = new AbortController();
-        const panel = createPanelComponent(content, {
+      (tui, theme, keybindings, done) =>
+        createPanelComponent(content, {
           paint: createPainterForTheme(theme),
           theme,
           kit,
@@ -92,32 +89,10 @@ export async function showItem(session: WorkSession, item: ItemDetail, ctx: Exte
             } catch {}
           },
           chose: (id) => {
-            if (o.actions.find((action) => action.id === id)?.stays === true) {
-              o.stay(id).catch(() => {});
-              return;
-            }
-            abort.abort();
-            done(id);
+            if (o.actions.find((action) => action.id === id)?.stays === true) o.stay(id).catch(() => {});
+            else done(id);
           },
-        });
-        if (o.briefing) {
-          panel.setBriefing({ state: "writing" });
-          o.briefing(abort.signal).then(
-            (points) => {
-              if (!abort.signal.aborted) panel.setBriefing(points === undefined ? { state: "failed" } : { state: "ready", points });
-            },
-            () => {
-              if (!abort.signal.aborted) panel.setBriefing({ state: "failed" });
-            },
-          );
-        }
-        return {
-          render: (width) => panel.render(width),
-          handleInput: (data) => panel.handleInput(data),
-          invalidate: () => panel.invalidate(),
-          dispose: () => abort.abort(),
-        };
-      },
+        }),
       { overlay: true, overlayOptions: { ...PANEL_OVERLAY_OPTIONS }, blocked: { kind: "question", message: blockedMessage(item.title) } },
     );
     return picked === undefined || picked === "close" ? { kind: "closed" } : { kind: "chose", id: picked };

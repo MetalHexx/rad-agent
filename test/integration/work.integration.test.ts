@@ -206,33 +206,6 @@ describe.skipIf(!runnable)(`the panel in a real terminal${runnable ? "" : " (ski
     pty.write("typed-after-the-panel");
     await pty.waitForOutput("typed-after-the-panel", WAIT);
   });
-
-  it("shows the briefing in the open panel when the model answers", async () => {
-    await stub.close();
-    stub = await startStubModel({ reply: () => ({ text: "- BRIEFING-LINE who pays for the extra checks?" }) });
-    const h = setup();
-    h.world.addUser("dana-reyes");
-    await seed(h, WAITING, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n" });
-    h.world.login = "dana-reyes";
-    server = await startGitHubWorldServer(h.world);
-    await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
-    const dir = join(sandbox.stateDir, "builtin", "team");
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "settings.json"), JSON.stringify({ repo: REPO }));
-
-    pty = startPty([...radAgentCommand(), ...STUB_ARGS], mergeEnv(sandbox.env, env(server.url)), sandbox.cwd);
-    await pty.waitForOutput("Open /work to see it", WAIT);
-    pty.write("/work");
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    pty.write("\r");
-    await pty.waitForOutput("1 item waits for you", 5_000).catch(async () => {
-      pty!.write("\r");
-      await pty!.waitForOutput("1 item waits for you", WAIT);
-    });
-    pty.write("\r");
-    await pty.waitForOutput("NEEDS YOUR JUDGMENT", WAIT);
-    await pty.waitForOutput("BRIEFING-LINE who pays for the extra checks?", WAIT);
-  });
 });
 
 function env(url: string): NodeJS.ProcessEnv {

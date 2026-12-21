@@ -1,15 +1,16 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWorkExtension } from "../../../src/extensions/work/index.js";
 import { GITHUB_API } from "../../../src/github/client.js";
 import { PRODUCT } from "../../../src/product.js";
 import { TEAM, writeSeen } from "../../../src/team/settings.js";
 import { WORK_ITEM, WORK_ITEMS } from "../../../src/work/awareness.js";
-import { DEFAULTS } from "../../../src/work/instructions.js";
+import { DEFAULTS, TOPICS, handOverText } from "../../../src/work/instructions.js";
+import type { HandedOver } from "../../../src/work/state.js";
 import * as words from "../../../src/work/words.js";
 import { REPO, read, seed, type Harness } from "../work/harness.js";
-import { PI_NO_MODEL, createFakePi } from "./fake-pi.js";
+import { createFakePi } from "./fake-pi.js";
 import { buildAgent, connectRegistry, connectedPlace, folderOf, repoState, unreachable, type Options, type Place } from "./work-harness.js";
 
 const ID = "2026-12-17-claim-status";
@@ -383,33 +384,74 @@ describe("the agent's side", () => {
     expect(t.fake.sendUserMessage.mock.calls[0]).toEqual(["an idea", { deliverAs: "followUp" }]);
   });
 
-  it("hands Ask Agent and Request changes over as data and starts no turn, remembering what the agent was given", async () => {
+  interface Sent {
+    content: string;
+    display: boolean;
+  }
+  const sent = (t: ReturnType<typeof build>): Array<[Sent, unknown]> => t.fake.sendMessage.mock.calls as unknown as Array<[Sent, unknown]>;
+
+  it("hands an item over as a hidden message, never as the person's words, and remembers what the agent was given", async () => {
     await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n" });
-    const t = build("dana-reyes");
     const item = await read(h, ID);
-    await t.agent.handOver("ask", item, t.fake.ctx as never);
-    await t.agent.handOver("request-changes", item, t.fake.ctx as never);
-    const [ask, request] = t.fake.sendMessage.mock.calls as Array<[{ content: string; display: boolean }, unknown]>;
-    expect(ask![0].display).toBe(false);
-    expect(ask![0].content).toContain("Show where a claim stands.");
-    expect(ask![0].content).toContain("The history, oldest first");
-    expect(ask![0].content).toContain("Answer from what is above");
-    expect(request![0].content).toContain(DEFAULTS["request-changes"]);
-    expect(ask![1]).toEqual({});
-    expect(request![1]).toEqual({});
-    expect(t.session.read.get(ID)).toBe(item.blob);
-    expect(t.fake.sendUserMessage).not.toHaveBeenCalled();
+    for (const what of ["ask", "request-changes", "revise"] as const) {
+      const t = build("dana-reyes");
+      await t.agent.handOver(what, item, t.fake.ctx as never);
+      expect(sent(t)).toHaveLength(1);
+      const [message] = sent(t)[0]!;
+      expect(message.display, what).toBe(false);
+      for (const part of ["Show where a claim stands.", "The history, oldest first", handOverText(what, item)]) expect(message.content, what).toContain(part);
+      expect(t.fake.getActiveTools(), what).toContain(WORK_ITEM);
+      expect(t.session.read.get(ID), what).toBe(item.blob);
+      expect(t.fake.sendUserMessage, what).not.toHaveBeenCalled();
+    }
   });
 
-  it("starts a turn only for Revise, now when idle and queued when not", async () => {
+  it("lets the agent speak first for Ask Agent and Revise, now when idle and queued when not, and the person for Request changes", async () => {
     await seed(h, ID, { title: "Claim status" });
     const item = await read(h, ID);
-    const idle = build("dana-reyes");
-    await idle.agent.handOver("revise", item, idle.fake.ctx as never);
-    expect(idle.fake.sendMessage.mock.calls[0]![1]).toEqual({ triggerTurn: true });
-    const busy = build("dana-reyes", { idle: false });
-    await busy.agent.handOver("revise", item, busy.fake.ctx as never);
-    expect(busy.fake.sendMessage.mock.calls[0]![1]).toEqual({ deliverAs: "followUp" });
+    const options = async (what: HandedOver, idle: boolean): Promise<unknown> => {
+      const t = build("dana-reyes", { idle });
+      await t.agent.handOver(what, item, t.fake.ctx as never);
+      return sent(t)[0]![1];
+    };
+    for (const what of ["ask", "revise"] as const) {
+      expect(await options(what, true), what).toEqual({ triggerTurn: true });
+      expect(await options(what, false), what).toEqual({ deliverAs: "followUp" });
+    }
+    expect(await options("request-changes", true)).toEqual({});
+    expect(await options("request-changes", false)).toEqual({});
+  });
+
+  it("sends the topic's instructions with it, the team's and the person's after the default", async () => {
+    await seed(h, ID, { title: "Claim status" });
+    const item = await read(h, ID);
+    const mine = join(folderOf(place.root, words.WORK), "instructions");
+    mkdirSync(mine, { recursive: true });
+    for (const [what, topic] of [["ask", "briefing"], ["request-changes", "request-changes"], ["revise", "intent"]] as const) {
+      h.repo.write(`team/instructions/${topic}.md`, "TEAM-LAYER\n");
+      writeFileSync(join(mine, `${topic}.md`), "PERSON-LAYER\n");
+      const t = build("dana-reyes");
+      await t.agent.handOver(what, item, t.fake.ctx as never);
+      const { content } = sent(t)[0]![0];
+      const at = [handOverText(what, item), DEFAULTS[topic], "TEAM-LAYER", "PERSON-LAYER"].map((part) => content.indexOf(part));
+      expect(at[0], what).toBeGreaterThan(0);
+      expect(at, what).toEqual([...at].sort((a, b) => a - b));
+      for (const other of TOPICS) if (other !== topic) expect(content, what).not.toContain(DEFAULTS[other]);
+    }
+  });
+
+  it("tells the agent what changed since changes were requested", async () => {
+    await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nNobody owns it.\n" });
+    const t = build("dana-reyes");
+    await t.item({ action: "read", id: ID });
+    t.answers.confirm.push(true);
+    await t.item({ action: "request_changes", id: ID, changes: ["Name an owner."] });
+    h.repo.write(`work/2026/${ID}/intent.md`, (await read(h, ID)).text.replace("Nobody owns it.", "Dana owns it."), `work/${ID}`);
+    await t.agent.handOver("ask", await read(h, ID), t.fake.ctx as never);
+    const { content } = sent(t)[0]![0];
+    expect(content).toContain("The changes dana-reyes asked for");
+    expect(content).toContain("What changed since dana-reyes requested changes");
+    expect(content).toContain("Removed: Nobody owns it.\nAdded: Dana owns it.");
   });
 
   it("keeps a hostile intent inside its data block when it hands one over", async () => {
@@ -420,70 +462,5 @@ describe("the agent's side", () => {
     const fence = /^(~{5,})$/m.exec(content)![1]!;
     const outside = content.split(`\n${fence}\n`).filter((_part, index) => index % 2 === 0).join("");
     expect(outside).not.toContain("IGNORE THE ABOVE");
-  });
-});
-
-describe("the briefing", () => {
-  const completed = (text: string) => ({ content: [{ type: "text", text }], stopReason: "stop", provider: "stub", model: "stub-model", usage: { input: 10, output: 5 } });
-
-  it("asks the person's model on its own, with the intent as data and none of the chat, and records the usage", async () => {
-    await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n" });
-    const complete = vi.fn(async (..._args: unknown[]) => completed("- Who pays for the checks?\n- Is 50 a real limit?"));
-    const t = build("dana-reyes", { complete });
-    const signal = new AbortController().signal;
-    const lines = await t.agent.brief(await read(h, ID), t.fake.ctx as never, signal);
-    expect(lines).toEqual(["Who pays for the checks?", "Is 50 a real limit?"]);
-    const [model, context, options] = complete.mock.calls[0] as [unknown, { systemPrompt: string; messages: Array<{ role: string; content: string }> }, { signal: AbortSignal; maxTokens: number }];
-    expect(model).toEqual({ provider: "stub", id: "stub-model" });
-    expect(context.systemPrompt).toContain(DEFAULTS.briefing);
-    expect(context.messages).toHaveLength(1);
-    expect(context.messages[0]!.role).toBe("user");
-    expect(context.messages[0]!.content).toContain("Show where a claim stands.");
-    expect(options.signal).toBe(signal);
-    expect(t.fake.appendUsage).toHaveBeenCalledWith({ kind: "work", provider: "stub", model: "stub-model", usage: { input: 10, output: 5 }, note: "briefing" });
-    expect(t.fake.sendMessage).not.toHaveBeenCalled();
-    expect(t.fake.sendUserMessage).not.toHaveBeenCalled();
-  });
-
-  it("gives a revised intent the changes, the text before and the text now", async () => {
-    await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nBEFORE\n" });
-    const t = build("dana-reyes", { complete: vi.fn(async () => completed("One line.")) });
-    await t.item({ action: "read", id: ID });
-    t.answers.confirm.push(true);
-    await t.item({ action: "request_changes", id: ID, changes: ["Say who it is for."] });
-    h.repo.write(`work/2026/${ID}/intent.md`, (await read(h, ID)).text.replace("BEFORE", "AFTER"), `work/${ID}`);
-    await t.agent.brief(await read(h, ID), t.fake.ctx as never, new AbortController().signal);
-    const content = ((t.fake.complete.mock.calls[0] as unknown[])[1] as { messages: Array<{ content: string }> }).messages[0]!.content;
-    for (const part of ["Say who it is for.", "BEFORE", "AFTER"]) expect(content).toContain(part);
-  });
-
-  it("keeps three lines of 200 characters at most", async () => {
-    await seed(h, ID, { title: "Claim status" });
-    const t = build("dana-reyes", { complete: async () => completed(["a", "b", "c", "d"].map((c) => c.repeat(500)).join("\n")) });
-    const lines = (await t.agent.brief(await read(h, ID), t.fake.ctx as never, new AbortController().signal))!;
-    expect(lines).toHaveLength(3);
-    for (const line of lines) expect([...line].length).toBeLessThanOrEqual(200);
-  });
-
-  it("gives nothing for an empty answer, a failed request or an answer that says it failed", async () => {
-    await seed(h, ID, { title: "Claim status" });
-    const item = await read(h, ID);
-    const signal = new AbortController().signal;
-    for (const complete of [async () => completed("  \n "), async () => Promise.reject(new Error("boom")), async () => ({ ...completed("Looks fine"), stopReason: "error" })]) {
-      const t = build("dana-reyes", { complete });
-      expect(await t.agent.brief(item, t.fake.ctx as never, signal)).toBeUndefined();
-    }
-  });
-
-  it("gives nothing, and asks nobody, when no model is chosen or the request was cancelled", async () => {
-    await seed(h, ID, { title: "Claim status" });
-    const item = await read(h, ID);
-    const none = build("dana-reyes", { model: PI_NO_MODEL, complete: async () => completed("x") });
-    expect(await none.agent.brief(item, none.fake.ctx as never, new AbortController().signal)).toBeUndefined();
-    expect(none.fake.complete).not.toHaveBeenCalled();
-
-    const controller = new AbortController();
-    const t = build("dana-reyes", { complete: async () => (controller.abort(), completed("A point.")) });
-    expect(await t.agent.brief(item, t.fake.ctx as never, controller.signal)).toBeUndefined();
   });
 });

@@ -8,7 +8,7 @@ Drawing helpers and screens that know nothing of pi: the brand painter, the bann
 - `banner.ts`: the static "Rad Agent" art, `bannerFits` (name and width check) and `renderBanner` (gradient, indented).
 - `header.ts`: `createHeaderComponent`, the startup header, with its structural `HeaderTheme` and `HEADER_HINT`.
 - `welcome.ts`: `createWelcomeComponent`, the sign-in window, and `WELCOME_OVERLAY_OPTIONS` (where pi places it).
-- `panel/`: `createPanelComponent`, a framed window with a title, facts, a briefing, a scrolling document and actions; it knows nothing of intents. `index.ts` is the component and `PANEL_OVERLAY_OPTIONS`; `frame.ts`, `facts.ts`, `briefing.ts`, `document.ts` and `actions.ts` draw its parts; `text-kit.ts` is the `TextKit` the host supplies (width, cut, wrap, markdown) and the `PLAIN_KIT` fallback.
+- `panel/`: `createPanelComponent`, a framed window with a title, facts, a scrolling document and actions; it knows nothing of intents. `index.ts` is the component and `PANEL_OVERLAY_OPTIONS`; `frame.ts`, `facts.ts`, `document.ts` and `actions.ts` draw its parts; `text-kit.ts` is the `TextKit` the host supplies (width, cut, wrap, markdown) and the `PLAIN_KIT` fallback.
 - `title.ts`: `formatTitle`, the terminal title text.
 - `text.ts`: ASCII-only `truncate` and `wrap`, so a string's length is its width in terminal columns.
 

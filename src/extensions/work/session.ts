@@ -9,11 +9,10 @@ import type { ItemDetail } from "../../work/item.js";
 import type { HandedOver } from "../../work/state.js";
 import { NOT_CONNECTED } from "../../work/words.js";
 
-/** What the person hands to the agent, and what the agent prepares for the person. */
+/** What the person hands to the agent. */
 export interface AgentSide {
   start(idea: string, ctx: ExtensionContext): Promise<void>;
   handOver(what: HandedOver, item: ItemDetail, ctx: ExtensionContext): Promise<void>;
-  brief(item: ItemDetail, ctx: ExtensionContext, signal: AbortSignal): Promise<string[] | undefined>;
 }
 
 /** What `/work` and the agent's tool share for one session of the extension. */

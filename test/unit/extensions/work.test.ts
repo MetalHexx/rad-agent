@@ -210,7 +210,7 @@ describe("/work", () => {
   });
 
   it("offers New Intent only when the agent can take it, and hands the idea over", async () => {
-    const agent: AgentSide = { start: vi.fn(async () => {}), handOver: vi.fn(async () => {}), brief: vi.fn(async () => undefined) };
+    const agent: AgentSide = { start: vi.fn(async () => {}), handOver: vi.fn(async () => {}) };
     const plain = start("dana-reyes");
     plain.answers.select.push(undefined);
     await plain.run();
@@ -320,7 +320,7 @@ describe("an item over RPC", () => {
 
   it("never offers Accept, Request changes or Decline to someone who isn't a product owner", async () => {
     await seed(h, ID, { title: "Claim status", author: "sam-ortiz" });
-    const agent: AgentSide = { start: vi.fn(), handOver: vi.fn(), brief: vi.fn(async () => undefined) };
+    const agent: AgentSide = { start: vi.fn(), handOver: vi.fn() };
     for (const over of [{}, { agent }]) {
       const t = start("erin-ng", over);
       t.answers.select.push(label("close") as never);
@@ -385,7 +385,7 @@ describe("an item over RPC", () => {
 
   it("hands Ask Agent, Request changes and Revise to the agent without touching what the agent has read", async () => {
     await seed(h, ID, { title: "Claim status" });
-    const agent: AgentSide = { start: vi.fn(), handOver: vi.fn(async () => {}), brief: vi.fn(async () => undefined) };
+    const agent: AgentSide = { start: vi.fn(), handOver: vi.fn(async () => {}) };
     const t = start("dana-reyes", { agent });
     t.answers.select.push(label("request-changes") as never);
     await opens(t, "Claim status");
@@ -400,7 +400,7 @@ describe("an item over RPC", () => {
     ["dana-reyes", "Nothing is accepted until you choose Accept."],
   ])("says which button takes %s's own draft further when they revise it", async (login, until) => {
     await seed(h, ID, { title: "Claim status", author: login, submitted: false });
-    const t = start(login, { agent: { start: vi.fn(), handOver: vi.fn(async () => {}), brief: vi.fn(async () => undefined) } });
+    const t = start(login, { agent: { start: vi.fn(), handOver: vi.fn(async () => {}) } });
     t.answers.select.push(label("revise") as never);
     await opens(t, "Claim status");
     expect(t.notes().at(-1)).toBe(`The agent will revise this with you. ${until}`);
@@ -459,7 +459,6 @@ describe("the panel in the terminal", () => {
     panel.component.handleInput("\r");
   };
 
-  const agentWith = (brief: AgentSide["brief"]): AgentSide => ({ start: vi.fn(), handOver: vi.fn(), brief });
   const until = async (check: () => unknown): Promise<void> => vi.waitFor(() => expect(check()).toBeTruthy());
 
   it("opens an overlay that tells the terminal pi is waiting, and accepts through it", async () => {
@@ -490,68 +489,6 @@ describe("the panel in the terminal", () => {
     panels[0]!.component.handleInput("\u001b");
     await running;
     expect(merges()).toBe(0);
-  });
-
-  it("shows a briefing that arrives late, only for someone who can decide on another's intent", async () => {
-    await seed(h, ID, { title: "Claim status" });
-    let arrive!: (points: string[]) => void;
-    const brief = vi.fn(() => new Promise<string[] | undefined>((resolve) => (arrive = resolve)));
-    const t = start("dana-reyes", { mode: "tui", agent: agentWith(brief) });
-    const panels = terminal(t);
-    t.answers.select.push(row("Claim status") as never);
-    const running = t.run();
-    await until(() => panels.length === 1);
-
-    expect(panels[0]!.text()).toContain("Writing the briefing");
-    arrive(["Is the owner named?"]);
-    await until(() => panels[0]!.text().includes("Is the owner named?"));
-    expect(panels[0]!.tui.requestRender).toHaveBeenCalled();
-    panels[0]!.component.handleInput("\u001b");
-    await running;
-  });
-
-  it("shows that a briefing failed, and cancels it when the panel closes", async () => {
-    await seed(h, ID, { title: "Claim status" });
-    const failing = start("dana-reyes", { mode: "tui", agent: agentWith(async () => undefined) });
-    const first = terminal(failing);
-    failing.answers.select.push(row("Claim status") as never);
-    const running = failing.run();
-    await until(() => first.length === 1 && first[0]!.text().includes("could not be written"));
-    first[0]!.component.handleInput("\u001b");
-    await running;
-
-    let signal!: AbortSignal;
-    const slow = start("dana-reyes", { mode: "tui", agent: agentWith((_item, _ctx, s) => ((signal = s), new Promise(() => {}))) });
-    const second = terminal(slow);
-    slow.answers.select.push(row("Claim status") as never);
-    const closing = slow.run();
-    await until(() => second.length === 1 && signal !== undefined);
-    expect(signal.aborted).toBe(false);
-    second[0]!.component.handleInput("\u001b");
-    await closing;
-    expect(signal.aborted).toBe(true);
-  });
-
-  it("asks for no briefing for a product owner's own intent, for someone who can't decide, or without an agent", async () => {
-    await seed(h, ID, { title: "Claim status", author: "erin-ng" });
-    await seed(h, "2026-12-17-owned", { title: "Owned", author: "dana-reyes" });
-    const brief = vi.fn(async () => ["a point"]);
-    const cases: Array<[string, string, Options]> = [
-      ["dana-reyes", "Owned", { agent: agentWith(brief) }],
-      ["erin-ng", "Claim status", { agent: agentWith(brief) }],
-      ["dana-reyes", "Claim status", {}],
-    ];
-    for (const [login, title, over] of cases) {
-      const t = start(login, { mode: "tui", ...over });
-      const panels = terminal(t);
-      t.answers.select.push(row(title) as never);
-      const running = t.run();
-      await until(() => panels.length === 1);
-      expect(panels[0]!.text()).not.toContain("NEEDS YOUR JUDGMENT");
-      panels[0]!.component.handleInput("\u001b");
-      await running;
-    }
-    expect(brief).not.toHaveBeenCalled();
   });
 
   it("survives a render after the session was replaced", async () => {

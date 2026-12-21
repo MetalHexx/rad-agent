@@ -158,7 +158,7 @@ describe("work, from the idea to the decision", () => {
   );
 
   it(
-    "two people: submitted, two changes requested, revised, submitted again, accepted",
+    "two people: submitted, two changes requested, revised, submitted again, the agent asked, accepted",
     async () => {
       const h = await twoPeople();
       let id = "";
@@ -215,12 +215,22 @@ describe("work, from the idea to the decision", () => {
       await finished(rpc);
       await rpc.close();
 
-      // Dana accepts.
-      script = undefined;
+      // Dana asks the agent: it speaks first, with nothing typed, from what was asked and what changed since. Then Dana accepts.
+      script = () => ({ text: "Sam answered one of your two changes." });
       h.world.login = "dana-reyes";
       rpc = open();
       answer = answerer(rpc);
       await notice(rpc, "1 intent is waiting for you to decide");
+      const asked = stub.requests.length;
+      rpc.send({ type: "prompt", message: "/work" });
+      await answer(select("Claim status"));
+      await answer(select("Ask Agent"));
+      await notice(rpc, "Asking the agent about this intent");
+      await finished(rpc);
+      expect(stub.requests).toHaveLength(asked + 1);
+      const told = JSON.stringify(stub.requests.at(-1)!.messages);
+      for (const part of ["dana-reyes is a product owner, and sam-ortiz asked for it", "Catch this person up", CHANGES[0]!, "Removed: Show where a claim stands.", `Added: ${REVISED.trim().split("\n").at(-1)!}`]) expect(told).toContain(part);
+
       rpc.send({ type: "prompt", message: "/work" });
       await answer(select("Claim status"));
       await answer(select("Accept"));

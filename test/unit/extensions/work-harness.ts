@@ -43,8 +43,6 @@ export interface Options {
   mode?: "tui" | "rpc" | "print";
   fetch?: FetchLike;
   idle?: boolean;
-  model?: unknown;
-  complete?: (...args: unknown[]) => Promise<unknown>;
 }
 
 type Execute = (id: string, params: unknown, signal: AbortSignal | undefined, update: undefined, ctx: unknown) => Promise<{ content: Array<{ text: string }> }>;
@@ -57,9 +55,7 @@ export function buildAgent({ root, h }: Place, login: string, over: Options = {}
   h.world.login = login;
   const fake = createFakePi({
     mode: over.mode ?? "rpc",
-    ...("model" in over ? { model: over.model } : {}),
     ...(over.idle !== undefined ? { idle: over.idle } : {}),
-    ...(over.complete ? { complete: over.complete } : {}),
   });
   const session: WorkSession = createWorkSession({
     teamDir: folderOf(root, TEAM),

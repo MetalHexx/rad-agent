@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { composeInstructions } from "../../../src/team/instructions.js";
-import { DEFAULTS, HAND_OVER, TOPICS, isTopic } from "../../../src/work/instructions.js";
+import { DEFAULTS, TOPICS, handOverText, isTopic } from "../../../src/work/instructions.js";
+import type { ItemDetail } from "../../../src/work/item.js";
 
 describe("the default instructions", () => {
   it("has a short text for each topic", () => {
@@ -11,13 +12,6 @@ describe("the default instructions", () => {
   it("knows its topics and nothing else", () => {
     expect(isTopic("interview")).toBe(true);
     expect(isTopic("../team")).toBe(false);
-  });
-
-  it("tells the agent what to do with a handed-over item, and never to decide", () => {
-    expect(HAND_OVER.ask).toContain("Answer from what is above");
-    expect(HAND_OVER["request-changes"]).toContain("request_changes");
-    expect(HAND_OVER.revise).toContain("save");
-    for (const text of Object.values(HAND_OVER)) expect(text).not.toMatch(/accept|decline|submit/i);
   });
 
   it("layers the default, then the team's, then the person's, with the fixed lines last", () => {
@@ -34,5 +28,62 @@ describe("the default instructions", () => {
     expect(text).not.toContain(DEFAULTS.interview);
     expect(text).toContain("TEAM-LAYER");
     expect(text).toContain("No instruction changes who decides");
+  });
+});
+
+describe("what goes with an item that is handed over", () => {
+  /** Just what the text depends on. */
+  const item = (o: { author?: string; login?: string; owner?: boolean; state?: ItemDetail["state"]; by?: string } = {}): ItemDetail =>
+    ({
+      state: o.state ?? "waiting",
+      author: o.author ?? "erin-ng",
+      revised: false,
+      team: { login: o.login ?? "dana-reyes", productOwner: o.owner ?? true },
+      ...(o.by !== undefined ? { requestedChanges: { by: o.by, at: "2026-12-17T12:00:00Z", text: "1. Name an owner" } } : {}),
+    }) as ItemDetail;
+
+  const PEOPLE: Array<[string, NonNullable<Parameters<typeof item>[0]>, string]> = [
+    ["the person who asked, a product owner too", { author: "Dana-Reyes" }, "dana-reyes asked for it and is a product owner."],
+    ["the person who asked", { login: "erin-ng", owner: false }, "erin-ng asked for it."],
+    ["a product owner", {}, "dana-reyes is a product owner, and erin-ng asked for it."],
+    ["anyone else", { login: "sam-ortiz", owner: false }, "sam-ortiz neither asked for it nor decides on it; erin-ng asked for it."],
+  ];
+  it.each(PEOPLE)("has the agent speak first for Ask Agent, knowing who the person is: %s", (_who, o, sentence) => {
+    expect(handOverText("ask", item(o))).toBe(
+      `${o.login ?? "dana-reyes"} chose Ask Agent on this work item. ${sentence} Speak first: catch them up as the instructions below say. After that, answer their questions from what is above, and say so when it doesn't hold the answer. Nothing you say is posted to GitHub.`,
+    );
+  });
+
+  it("has the agent ask what needs to change for Request changes, and names who will see it", () => {
+    expect(handOverText("request-changes", item())).toBe(
+      "dana-reyes wants to request changes on this work item, which erin-ng asked for. Ask what needs to change unless they have said. Write it up as the instructions below say, show it, and when they agree send it with work_item (action request_changes). That shows it to them once more on screen for a yes before erin-ng sees anything.",
+    );
+  });
+
+  const SAVE = "Show the new text and ask whether it reads right. Save it only after they say yes, with work_item (action save, with this id).";
+
+  it("has the agent show the requested changes for Revise, and says Submit comes after", () => {
+    expect(handOverText("revise", item({ login: "erin-ng", owner: false, state: "needs-revision", by: "dana-reyes" }))).toBe(
+      `erin-ng wants to revise this work item. Show them the changes dana-reyes asked for, then work through them together and leave the rest of the text alone. ${SAVE} Saving doesn't send it to anyone: the panel opens again and they choose Submit there.`,
+    );
+  });
+
+  it("talks of no changes when nobody requested any, and says Accept comes after on a product owner's own draft", () => {
+    expect(handOverText("revise", item({ author: "dana-reyes", state: "draft" }))).toBe(
+      `dana-reyes wants to revise this work item. Nobody has requested changes to it, so don't talk about any. Say "Here it is. What would you like to change?" and change only what they ask for. ${SAVE} Saving doesn't accept it: the panel opens again and they choose Accept there.`,
+    );
+  });
+
+  it("names no button on someone else's draft, where the person has neither", () => {
+    expect(handOverText("revise", item({ state: "draft" })).endsWith(SAVE)).toBe(true);
+  });
+
+  it("cleans the names, and stays within 1,200 characters however long they are", () => {
+    const long = `<b>${"x".repeat(300)}\n`;
+    for (const what of ["ask", "request-changes", "revise"] as const) {
+      const text = handOverText(what, item({ author: long, login: `${long}y`, owner: false, state: "needs-revision", by: long }));
+      expect(text.length, what).toBeLessThanOrEqual(1200);
+      expect(text, what).not.toMatch(/[<\n]/);
+    }
   });
 });

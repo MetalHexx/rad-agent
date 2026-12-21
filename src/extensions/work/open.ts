@@ -6,7 +6,7 @@ import { couldntOpenBrowser } from "../../team/words.js";
 import type { PanelAction } from "../../tui-components/panel/index.js";
 import { accept, decline, submit, type Outcome } from "../../work/decide.js";
 import { actionsFor, fetchItem, nextOnceRevised, type ActionId, type ItemDetail } from "../../work/item.js";
-import { sameLogin, type HandedOver } from "../../work/state.js";
+import type { HandedOver } from "../../work/state.js";
 import { ACCEPT_TITLE, CLOSED, COULDNT_SHOW, DECLINE_REASON_TITLE, DECLINE_TITLE, GONE, LABELS, NOT_CONNECTED, acceptMessage, declineMessage, handedOverWords } from "../../work/words.js";
 import { say } from "../dialogs.js";
 import { showItem } from "./screen.js";
@@ -61,32 +61,13 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
     return { text: GONE };
   }
 
-  const briefed = new Map<string, string[]>();
   for (;;) {
     const current = item;
-    const actions = offered(session, current);
-    const agent = session.agent;
-    const wantsBriefing =
-      agent !== undefined &&
-      ctx.mode === "tui" &&
-      actions.some((action) => action.id === "accept" || action.id === "request-changes") &&
-      !sameLogin(current.author, current.team.login);
     const shown = await showItem(session, current, ctx, {
-      actions,
+      actions: offered(session, current),
       stay: async () => {
         if (!(await openInBrowser(current.url, session.run))) say(ctx, couldntOpenBrowser(current.url));
       },
-      ...(wantsBriefing
-        ? {
-            briefing: async (signal: AbortSignal) => {
-              const known = briefed.get(current.blob);
-              if (known !== undefined) return known;
-              const points = await agent.brief(current, ctx, signal);
-              if (points !== undefined && !signal.aborted) briefed.set(current.blob, points);
-              return points;
-            },
-          }
-        : {}),
     });
 
     if (shown.kind === "unseen") return { text: shown.text };
