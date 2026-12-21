@@ -2,11 +2,11 @@
  * What is different between two versions of an intent: the one comparison, for what the agent is told and for what the
  * person is shown. It returns what changed and no sentence; the words around it are in `words.ts`.
  */
-import { splitFacts } from "../team/fields.js";
-import { factsBesides, readIntent } from "./intent.js";
+import { partsOf } from "./facts.js";
+import { readIntent } from "./intent.js";
 import { visibleDocument } from "./text.js";
 
-/** The parts of a document, in the order they are read. A `fact` is any other line at its top but the version. */
+/** The parts of a document, in the order they are read. A `fact` is any line at its top that says something the title and the domains don't. */
 const PARTS = ["title", "domain", "fact", "text"] as const;
 
 export interface ChangedLine {
@@ -41,11 +41,12 @@ const linesOf = (text: string): string[] =>
 /** The title and the domains count as they are read, so neither quotes nor the order of the domains is a difference. */
 function versionOf(document: string): Version {
   const intent = readIntent(document);
+  const { facts, body } = partsOf(document, intent);
   return {
     title: linesOf(intent?.title ?? ""),
     domain: linesOf((intent?.domains ?? []).join("\n")).sort(),
-    fact: linesOf(factsBesides(document, ["title", "domains"]).join("\n")).filter((line) => !/^version ?:/.test(line)),
-    text: linesOf(splitFacts(document).body),
+    fact: linesOf(facts.flatMap((fact) => fact.lines).join("\n")),
+    text: linesOf(body),
   };
 }
 

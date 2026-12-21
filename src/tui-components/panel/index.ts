@@ -1,27 +1,23 @@
 import type { Painter } from "../brand.js";
 import { createActionBar, type PanelAction } from "./actions.js";
-import { createDocumentView } from "./document.js";
-import { headLines } from "./facts.js";
-import { bottomEdge, createLook, framedRow, oneLine, padTo, topEdge } from "./frame.js";
+import { drawBody } from "./body.js";
+import { MESSAGE_MARKS, type Message, type PanelContent } from "./content.js";
+import { drawFields } from "./fields.js";
+import { bottomEdge, filledRow, framedRow, innerColumns, oneLine, rule, topEdge } from "./frame.js";
+import { drawLine } from "./lines.js";
+import { createLook } from "./look.js";
+import { createScroll, type ScrollKey } from "./scroll.js";
 import type { TextKit } from "./text-kit.js";
 
 export type { PanelAction } from "./actions.js";
+export type { Block, Field, Line, Message, PanelContent, Tone } from "./content.js";
+export { plainText } from "./plain.js";
 export { PLAIN_KIT, type TextKit } from "./text-kit.js";
 
-export interface PanelContent {
-  kind: string;
-  title: string;
-  facts: string;
-  /** Markdown that is already safe to draw: the panel does not clean it. */
-  document: string;
-  actions: PanelAction[];
-}
-
-export type PanelKey = "up" | "down" | "page-up" | "page-down" | "top" | "bottom" | "left" | "right" | "choose" | "close";
+export type PanelKey = ScrollKey | "left" | "right" | "choose" | "close";
 
 export interface PanelDeps {
   paint: Painter;
-  theme: { fg(color: string, text: string): string; bold(text: string): string };
   kit: TextKit;
   /** The terminal's height, when known. */
   rows: () => number | undefined;
@@ -38,91 +34,129 @@ export interface Panel {
   invalidate(): void;
 }
 
-/** Where pi puts the panel: centred, at most 88 columns, one column clear of the terminal's edges. */
+/**
+ * Where pi puts the panel: centred, at most 100 columns, one column and one row clear of the terminal's edges. pi cuts
+ * what is taller than `maxHeight` or the room inside the margins off at the bottom, where the buttons are. The panel
+ * keeps to the margins itself, so `maxHeight` must never be the smaller of the two.
+ */
 export const PANEL_OVERLAY_OPTIONS = {
-  width: 88,
+  width: 100,
   minWidth: 40,
   anchor: "center",
   margin: 1,
-  maxHeight: "95%",
+  maxHeight: "100%",
 } as const;
 
 const MAX_WIDTH = PANEL_OVERLAY_OPTIONS.width;
 const MIN_FRAME_WIDTH = PANEL_OVERLAY_OPTIONS.minWidth;
-const MIN_FRAME_ROWS = 18;
+const MARGIN_ROWS = 2 * PANEL_OVERLAY_OPTIONS.margin;
 const ROWS_WHEN_UNKNOWN = 24;
-const MIN_DOCUMENT_ROWS = 3;
-/** The last squeeze: after it there is nothing left to give. */
-const LAST_LEVEL = 2;
-
-const HINTS = [
-  "Up/Down/PgUp/PgDn/Home/End scroll   Left/Right/Tab choose   Enter confirm   Esc close",
-  "Up/Down scroll   Left/Right choose   Enter confirm   Esc close",
-  "Arrows move   Enter confirm   Esc close",
-];
 
 /**
- * A window that shows a title, a few facts, a scrolling document and the actions a person can take. It knows
- * nothing of what the document is for. No action is chosen when it opens. With `paint.mode === "none"` it draws no
- * colour or bold at all; the chosen action is marked `[> Accept <]` in text.
+ * What a framed panel gives up as its window gets shorter: first the blank lines outside the body, then the fields'
+ * fixed place. A step is used when it leaves the body `wants` rows, or all of a shorter one.
  */
-export function createPanelComponent(content: PanelContent, deps: PanelDeps): Panel {
+const STEPS = [
+  { spaced: true, fieldsScroll: false, wants: 10 },
+  { spaced: false, fieldsScroll: false, wants: 5 },
+  { spaced: false, fieldsScroll: true, wants: 3 },
+] as const;
+
+/** The content drawn for one number of columns. */
+interface Drawn {
+  title: string[];
+  /** The title cut to one line, for a window with no room for more. */
+  shortTitle: string;
+  fields: string[];
+  message: string[];
+  body: string[];
+}
+
+/** The parts that have something in them, with a blank line between them. */
+const stacked = (...parts: ReadonlyArray<readonly string[]>): string[] => parts.filter((part) => part.length > 0).flatMap((part, i) => (i === 0 ? part : ["", ...part]));
+
+const moreWords = (above: boolean, below: boolean): string => (above && below ? "more above and below" : above ? "more above" : below ? "more below" : "");
+
+/**
+ * A window with a title, fields, perhaps a message, a body that scrolls and the actions a person can take. It knows
+ * nothing of what it shows. No action is chosen when it opens. With `paint.mode === "none"` it draws no colour, fill
+ * or bold at all; the chosen action is marked `[> Accept <]` in text.
+ */
+export function createPanelComponent(content: PanelContent, actions: readonly PanelAction[], deps: PanelDeps): Panel {
   const { kit } = deps;
-  const look = createLook(deps.paint, deps.theme);
-  const document = createDocumentView(kit, content.document);
-  const bar = createActionBar(content.actions);
+  const look = createLook(deps.paint);
+  const place = createScroll();
+  const bar = createActionBar(actions);
+  /** By columns, for the last width only: a window too short for a frame is tried with one first, which takes two. */
+  const cache = new Map<number, Drawn>();
+  let lastWidth: number | undefined;
   let finished = false;
 
-  function hintLine(columns: number): string {
-    const hint = HINTS.find((text) => kit.width(text) <= columns) ?? oneLine(kit, HINTS[HINTS.length - 1]!, columns);
-    return look.dim(hint);
+  const drawMessage = ({ tone, text }: Message, columns: number): string[] =>
+    drawLine(look, kit, { marker: { text: `${MESSAGE_MARKS[tone]} `, tone, bold: true }, spans: [{ text, tone }] }, columns);
+
+  function drawnAt(columns: number): Drawn {
+    const cached = cache.get(columns);
+    if (cached !== undefined) return cached;
+    const title = (text: string): string[] => drawLine(look, kit, { spans: [{ text, bold: true }] }, columns);
+    const drawn = {
+      title: title(content.title),
+      shortTitle: title(oneLine(kit, content.title, columns))[0]!,
+      fields: drawFields(look, kit, content.fields, columns),
+      message: content.message === undefined ? [] : drawMessage(content.message, columns),
+      body: drawBody(look, kit, content.body, columns),
+    };
+    cache.set(columns, drawn);
+    return drawn;
   }
 
-  function moreLine(above: boolean, below: boolean): string {
-    const text = above && below ? "(more above) (more below)" : above ? "(more above)" : below ? "(more below)" : "";
-    return look.dim(text);
-  }
+  /** What stands above the body when it scrolls with it. A title that was cut to one line is there whole. */
+  const scrolledHead = (drawn: Drawn): string[] => stacked(drawn.title.length > 1 ? drawn.title : [], drawn.fields);
 
-  /** Squeezes level by level (the hints go, then the title and the facts are cut to a line each and the blank line goes) until the document has its rows. */
-  function framed(boxWidth: number, height: number): string[] {
-    const columns = boxWidth - 4;
-    const all = document.lines(columns);
-    const actions = bar.layout(look, kit, columns).rows;
-    for (let level = 0; level <= LAST_LEVEL; level += 1) {
-      const squeezed = level === LAST_LEVEL;
-      const head = headLines(look, kit, content, columns, squeezed);
-      const blank = squeezed ? [] : [""];
-      const hints = level === 0 ? [hintLine(columns)] : [];
-      const spare = height - (2 + head.length + blank.length + 1 + actions.length + hints.length);
-      if (spare < MIN_DOCUMENT_ROWS && level < LAST_LEVEL) continue;
+  /** The first of `STEPS` that leaves the body its rows; undefined when none does. */
+  function framed(boxWidth: number, height: number): string[] | undefined {
+    const columns = innerColumns(boxWidth);
+    const drawn = drawnAt(columns);
+    const buttons = bar.layout(look, kit, columns).rows;
+    for (const step of STEPS) {
+      const blank = step.spaced ? [""] : [];
+      const lead = step.fieldsScroll ? scrolledHead(drawn) : [];
+      const lines = stacked(lead, drawn.body);
+      const head = step.fieldsScroll ? [drawn.shortTitle] : stacked(drawn.title, drawn.fields);
+      const message = drawn.message.length === 0 ? [] : [...blank, ...drawn.message];
+      const above = [...blank, ...head, ...message, ...blank, rule(look, columns), ...blank];
+      const below = [...blank, ...buttons, ...blank];
+      const room = height - 2 - above.length - blank.length - 1 - below.length;
+      if (room < Math.min(step.wants, lines.length)) continue;
 
-      const view = document.show(columns, Math.min(Math.max(spare, MIN_DOCUMENT_ROWS), Math.max(1, all.length)));
-      const body = [...head, ...blank, ...view.lines, moreLine(view.above, view.below), ...actions, ...hints];
-      return [topEdge(look, kit, content.kind, boxWidth), ...body.map((line) => framedRow(look, kit, line, boxWidth)), bottomEdge(look, boxWidth)];
+      const view = place.show(lines, Math.min(room, lines.length), lines.length - drawn.body.length);
+      const inside = [...above, ...view.lines, ...blank, rule(look, columns, moreWords(view.above, view.below)), ...below];
+      return [topEdge(look, kit, content.kind, boxWidth), ...inside.map((line) => framedRow(look, kit, line, boxWidth)), bottomEdge(look, boxWidth)];
     }
-    return [];
+    return undefined;
   }
 
-  /** Too small for a frame: the title, the document's visible slice and the action row. */
+  /** Too small for a frame: the title, everything else in one scrolling part, and the buttons, the chosen one in view. */
   function bare(boxWidth: number, height: number): string[] {
-    const all = document.lines(boxWidth);
-    const { rows: actionRows, chosenRow } = bar.layout(look, kit, boxWidth);
+    const drawn = drawnAt(boxWidth);
+    const { rows: buttonRows, chosenRow } = bar.layout(look, kit, boxWidth);
     const room = Math.max(1, height - 2);
-    const first = actionRows.length <= room ? 0 : Math.min(actionRows.length - room, Math.max(0, chosenRow - room + 1));
-    const actions = actionRows.slice(first, first + room);
-    const view = document.show(boxWidth, Math.min(Math.max(1, height - 1 - actions.length), Math.max(1, all.length)));
-    // Under five rows not all three fit: the title gives way first, then the document; the actions stay.
-    return [look.title(oneLine(kit, content.title, boxWidth)), ...view.lines, ...actions].slice(-height).map((line) => padTo(kit, line, boxWidth));
+    const first = buttonRows.length <= room ? 0 : Math.min(buttonRows.length - room, Math.max(0, chosenRow - room + 1));
+    const buttons = buttonRows.slice(first, first + room);
+    const lines = stacked(drawn.message, scrolledHead(drawn), drawn.body);
+    const view = place.show(lines, Math.min(Math.max(1, height - 1 - buttons.length), lines.length), lines.length - drawn.body.length);
+    // Under three rows not all fit: the title gives way first, then the scrolling part; the buttons stay.
+    return [drawn.shortTitle, ...view.lines, ...buttons].slice(-height).map((line) => filledRow(look, kit, line, boxWidth));
   }
 
   return {
     render(width) {
       const boxWidth = Math.min(Math.floor(width), MAX_WIDTH);
       if (boxWidth < 1) return [];
-      const rows = deps.rows() ?? ROWS_WHEN_UNKNOWN;
-      const height = Math.max(1, rows - 2);
-      const lines = boxWidth >= MIN_FRAME_WIDTH && rows >= MIN_FRAME_ROWS ? framed(boxWidth, height) : bare(boxWidth, height);
-      return lines.map((line) => kit.cut(line, boxWidth));
+      if (boxWidth !== lastWidth) cache.clear();
+      lastWidth = boxWidth;
+      const height = Math.max(1, (deps.rows() ?? ROWS_WHEN_UNKNOWN) - MARGIN_ROWS);
+      return (boxWidth >= MIN_FRAME_WIDTH ? framed(boxWidth, height) : undefined) ?? bare(boxWidth, height);
     },
     handleInput(data) {
       if (finished) return;
@@ -148,12 +182,12 @@ export function createPanelComponent(content: PanelContent, deps: PanelDeps): Pa
           deps.chose("close");
           return;
         default:
-          document.scroll(key);
+          place.move(key);
           deps.redraw();
       }
     },
     invalidate() {
-      document.invalidate();
+      cache.clear();
     },
   };
 }

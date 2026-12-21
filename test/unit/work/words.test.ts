@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { PRODUCT } from "../../../src/product.js";
-import { visibleDocument } from "../../../src/work/text.js";
 import {
   boardNotice,
   didWords,
-  factsLine,
   handedOverWords,
   itemForAgent,
   listLabel,
   noLonger,
-  panelDocument,
   pullDescription,
   stateWords,
   submitAgainRefused,
@@ -25,45 +22,23 @@ const URL = "https://github.com/Acme/team/pull/1";
 const agentReads = (over: Partial<AgentItem>): string =>
   itemForAgent({ id: "2026-12-17-t", title: "T", author: "erin-ng", state: "waiting", intent: { domains: [] }, text: "Body\n", url: URL, revised: false, history: [], ...over });
 
-describe("the panel", () => {
-  const item = { text: "---\ntitle: T\n---\n\nBody <!-- x -->\n", state: "waiting" as const, url: URL };
-
-  it("is the intent, made visible", () => {
-    expect(panelDocument(item)).toBe(visibleDocument(item.text));
-  });
-
-  it("opens with who requested changes and all of them when it needs revision", () => {
-    const shown = panelDocument({ ...item, state: "needs-revision", requestedChanges: { by: "dana-reyes", text: "1. One\n2. Two <!-- hidden -->" } });
-    expect(shown.startsWith("dana-reyes asked for these changes:\n\n1. One")).toBe(true);
-    expect(shown.indexOf("1. One")).toBeLessThan(shown.indexOf("title: T"));
-    expect(shown).toContain("2. Two [hidden note: hidden]");
-    expect(shown).toContain("Body [hidden note: x]");
-  });
-
+describe("the changes that were asked for, as the agent reads them", () => {
   it("says so when the request for changes has no text", () => {
-    const requestedChanges = { by: "dana-reyes", text: " \n" };
-    expect(panelDocument({ ...item, state: "needs-revision", requestedChanges })).toContain("dana-reyes asked for these changes:\n\nThey didn't say what to change.\n");
-    const forAgent = agentReads({ state: "needs-revision", requestedChanges });
+    const forAgent = agentReads({ state: "needs-revision", requestedChanges: { by: "dana-reyes", text: " \n" } });
     expect(forAgent).toContain("The changes dana-reyes asked for.");
     expect(forAgent).toContain("They didn't say what to change.");
   });
 
-  it("tells the agent what was asked for once it was submitted again, and that it was before", () => {
-    const requestedChanges = { by: "dana-reyes", text: "1. Name an owner" };
-    const forAgent = agentReads({ requestedChanges });
+  it("says once it was submitted again that they were asked for before that", () => {
+    const forAgent = agentReads({ requestedChanges: { by: "dana-reyes", text: "1. Name an owner" } });
     expect(forAgent).toContain("The changes dana-reyes asked for, before it was submitted again.");
     expect(forAgent).toContain("1. Name an owner");
-    expect(panelDocument({ ...item, requestedChanges })).toBe(visibleDocument(item.text));
-  });
-
-  it("links to GitHub for a document it cannot show", () => {
-    expect(panelDocument({ ...item, unreadable: true })).toContain(item.url);
   });
 });
 
-describe("lists, facts and notices", () => {
+describe("lists and notices", () => {
   const now = new Date("2026-12-17T12:00:00Z");
-  const waiting = { title: "Claim <b>status</b>", author: "erin-ng", state: "waiting" as const, created: "2026-12-14T12:00:00Z", updated: "2026-12-17T09:00:00Z", comments: 2, waitingOn: ["dana-reyes"] };
+  const waiting = { title: "Claim <b>status</b>", author: "erin-ng", state: "waiting" as const, updated: "2026-12-17T09:00:00Z", waitingOn: ["dana-reyes"] };
   const [dana, erin, sam] = [{ login: "dana-reyes", productOwner: true }, { login: "Erin-Ng", productOwner: false }, { login: "sam-ortiz", productOwner: false }];
 
   it("labels a row for the person looking: what waits for them, who asked, and who requested changes", () => {
@@ -90,10 +65,8 @@ describe("lists, facts and notices", () => {
     expect(listLabel({ ...waiting, waitingOn }, sam, now)).toContain(`(waiting for ${expected}, asked by`);
   });
 
-  it("cleans what a row and a facts line show", () => {
+  it("cleans what a row shows", () => {
     expect(listLabel({ ...waiting, author: "<b>x</b>", waitingOn: ["a\u200bb"] }, sam, now)).toBe("Claim (b)status(/b) (waiting for ab, asked by (b)x(/b), 3 hours ago)");
-    expect(factsLine(waiting, now)).toBe("Waiting for a product owner to decide. Asked by erin-ng, 3 days ago. 2 comments.");
-    expect(factsLine({ ...waiting, comments: 0 }, now)).toContain("No comments.");
   });
 
   it("names someone who decided on GitHub without being a product owner, and never calls it an owner's decision", () => {

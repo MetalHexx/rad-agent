@@ -26,8 +26,7 @@ export interface WorkSession {
   ensureConnected(ui: Dialogs): Promise<ConnectOutcome>;
   /** Item id to the blob of the text the agent was last given: about the agent, not the screen, so opening an item never sets it. */
   read: Map<string, string>;
-  textKit: (o: { colour: boolean }) => Promise<TextKit | undefined>;
-  env: NodeJS.ProcessEnv;
+  textKit: () => Promise<TextKit | undefined>;
   run?: RunCommand;
   sleep: (ms: number) => Promise<void>;
   now: () => Date;
@@ -87,7 +86,6 @@ export function createWorkSession(o: WorkSessionOptions): WorkSession {
     },
     read: new Map(),
     textKit: o.textKit,
-    env: o.env,
     ...(o.run ? { run: o.run } : {}),
     sleep: o.sleep,
     now: o.now,

@@ -269,8 +269,8 @@ describe("an item over RPC", () => {
 
     const shown = t.asked[1]!;
     expect(shown.title).toContain("Show where a claim stands.");
-    expect(shown.title).toContain("Waiting for a product owner to decide. Asked by erin-ng");
-    expect(shown.title).toContain(`https://github.com/${REPO}/pull/`);
+    expect(shown.title).toMatch(/^Claim status\nStatus: Waiting for you\nStarted: 2026-12-17\nAsked by: erin-ng\n/);
+    expect(shown.title).toMatch(new RegExp(`\n\nOpen it on GitHub: https://github\\.com/${REPO}/pull/\\d+$`));
     expect(shown.options).toEqual(["Accept", "Decline", "Open on GitHub", "Close"]);
     expect(t.confirms).toHaveLength(1);
     expect(t.confirms[0]!.message).toContain("Claim status");
@@ -278,6 +278,17 @@ describe("an item over RPC", () => {
     expect(h.repo.pulls[0]!.merged).toBe(true);
     expect(t.notes().at(-1)).toMatch(/^Accepted: Claim status/);
     expect(h.world.unexpected).toEqual([]);
+  });
+
+  it("cuts a long text short, and still shows the fields and the link", async () => {
+    await seed(h, ID, { title: "Claim status", body: "x".repeat(9000) });
+    const t = start("dana-reyes");
+    t.answers.select.push(label("close") as never);
+    await opens(t, "Claim status");
+    const { title } = t.asked[1]!;
+    expect(title).toContain("Status: Waiting for you");
+    expect(title).toContain(`${"x".repeat(4000)}\n...\n\nOpen it on GitHub: https://github.com/`);
+    expect(title).not.toContain("x".repeat(4001));
   });
 
   it("is declined with a reason after one yes", async () => {
@@ -472,6 +483,7 @@ describe("the panel in the terminal", () => {
 
     expect(panels[0]!.options.overlay).toBe(true);
     expect(panels[0]!.options.blocked).toEqual({ kind: "question", message: "Waiting for you to decide on Claim status" });
+    expect(panels[0]!.text()).toMatch(/Status +Waiting for you/);
     expect(panels[0]!.text()).toContain("Show where a claim stands.");
     choose(panels[0]!, "Accept");
     await running;

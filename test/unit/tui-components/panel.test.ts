@@ -1,52 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { createPainter } from "../../../src/tui-components/brand.js";
-import { createPanelComponent, type PanelAction, type PanelContent, type PanelKey, type TextKit } from "../../../src/tui-components/panel/index.js";
-
-// A small stand-in for pi's drawing package: ASCII only, Markdown shown as its source.
-const ANSI = /\u001b\[[0-9;]*m/g;
-const strip = (text: string): string => text.replace(ANSI, "");
-
-function wrap(text: string, columns: number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    let line = "";
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      if (line !== "" && line.length + 1 + word.length <= columns) line += ` ${word}`;
-      else {
-        if (line !== "") lines.push(line);
-        line = word;
-        while (line.length > columns) {
-          lines.push(line.slice(0, columns));
-          line = line.slice(columns);
-        }
-      }
-    }
-    lines.push(line);
-  }
-  return lines;
-}
-
-function fakeKit(): TextKit & { markdownCalls: number } {
-  const kit = {
-    markdownCalls: 0,
-    width: (text: string) => strip(text).length,
-    cut(text: string, columns: number) {
-      let shown = 0;
-      return text.split(/(\u001b\[[0-9;]*m)/).map((part, i) => {
-        if (i % 2 === 1) return part;
-        const kept = part.slice(0, Math.max(0, columns - shown));
-        shown += kept.length;
-        return kept;
-      }).join("");
-    },
-    wrap,
-    markdown(text: string, columns: number) {
-      kit.markdownCalls += 1;
-      return wrap(text, columns);
-    },
-  };
-  return kit;
-}
+import { BRAND, createPainter, hexToRgb, type BrandRole } from "../../../src/tui-components/brand.js";
+import {
+  PANEL_OVERLAY_OPTIONS,
+  PLAIN_KIT,
+  createPanelComponent,
+  type Message,
+  type PanelAction,
+  type PanelContent,
+  type PanelKey,
+  type TextKit,
+} from "../../../src/tui-components/panel/index.js";
+import { cellsOf, type Cell } from "../../support/cells.js";
+import { stripAnsi } from "../extensions/fake-pi.js";
 
 const KEYS = new Set<string>(["up", "down", "page-up", "page-down", "top", "bottom", "left", "right", "choose", "close"]);
 const keyOf = (data: string): PanelKey | undefined => (KEYS.has(data) ? (data as PanelKey) : undefined);
@@ -54,120 +19,263 @@ const keyOf = (data: string): PanelKey | undefined => (KEYS.has(data) ? (data as
 const OWNER: PanelAction[] = [
   { id: "accept", label: "Accept" },
   { id: "request-changes", label: "Request changes" },
-  { id: "ask", label: "Ask someone", stays: true },
+  { id: "ask", label: "Ask Agent" },
   { id: "decline", label: "Decline" },
   { id: "github", label: "Open on GitHub", stays: true },
   { id: "close", label: "Close" },
 ];
-const ASKER: PanelAction[] = [
-  { id: "revise", label: "Revise" },
-  { id: "submit", label: "Submit" },
-  { id: "github", label: "Open on GitHub", stays: true },
-  { id: "close", label: "Close" },
-];
-const READER: PanelAction[] = [
-  { id: "github", label: "Open on GitHub", stays: true },
-  { id: "close", label: "Close" },
-];
+const READER: PanelAction[] = OWNER.slice(-2);
 
-const paragraphs = (count: number): string => Array.from({ length: count }, (_, i) => `Line ${i + 1} of the document.`).join("\n\n");
+const TITLE = "Let people export their reports";
+const LONG_TITLE = "A title that is long enough to take more than one line in a panel that is as narrow as this one";
+const FIELDS: PanelContent["fields"] = [
+  { label: "Status", value: "Waiting for you", tone: "info" },
+  { label: "Started", value: "2026-12-16" },
+  { label: "Asked by", value: "erin-ng" },
+  { label: "Updated", value: "2 hours ago" },
+];
+const SAVED: Message = { tone: "info", text: "Saved. Dana hasn't been asked to look again." };
 
-function open(
-  options: {
-    document?: string;
-    actions?: PanelAction[];
-    rows?: number;
-    mode?: "truecolor" | "none";
-    title?: string;
-    facts?: string;
-  } = {},
-) {
-  const kit = fakeKit();
+/** A body of `count` lines that say which one they are. */
+const rowsOf = (count: number): PanelContent["body"] => [{ kind: "lines", lines: Array.from({ length: count }, (_, i) => ({ spans: [{ text: `Row ${i + 1}.` }] })) }];
+
+interface Options extends Partial<PanelContent> {
+  actions?: PanelAction[];
+  rows?: number;
+  mode?: "truecolor" | "none";
+  kit?: TextKit;
+}
+
+function open({ actions = OWNER, rows = 40, mode = "truecolor", kit = PLAIN_KIT, ...content }: Options = {}) {
+  const terminal = { rows };
   const chose = vi.fn<(id: string) => void>();
   const redraw = vi.fn();
-  const content: PanelContent = {
-    kind: "INTENT",
-    title: options.title ?? "Let people export their reports",
-    facts: options.facts ?? "Waiting for a product owner to decide. Asked by Sam, 2 days ago. 3 comments.",
-    document: options.document ?? paragraphs(3),
-    actions: options.actions ?? OWNER,
-  };
-  const panel = createPanelComponent(content, {
-    paint: createPainter(options.mode ?? "truecolor"),
-    theme: { fg: (color, text) => `\u001b[2m${text}\u001b[22m`, bold: (text) => `\u001b[1m${text}\u001b[22m` },
+  const panel = createPanelComponent({ kind: "Report", title: TITLE, fields: FIELDS, body: rowsOf(3), ...content }, actions, {
+    paint: createPainter(mode),
     kit,
-    rows: () => options.rows ?? 30,
+    rows: () => terminal.rows,
     keyOf,
     redraw,
     chose,
   });
   const press = (...keys: string[]) => keys.forEach((key) => panel.handleInput(key));
-  const text = (width = 80): string => strip(panel.render(width).join("\n"));
-  return { panel, kit, chose, redraw, press, text };
+  const lines = (width = 100): string[] => panel.render(width).map(stripAnsi);
+  const text = (width = 100): string => lines(width).join("\n");
+  /** The numbers of the body's rows in view. */
+  const inView = (width = 100): number[] => [...text(width).matchAll(/Row (\d+)\./g)].map((match) => Number(match[1]));
+  return { panel, terminal, chose, redraw, press, lines, text, inView };
 }
 
+const isFramed = (lines: readonly string[]): boolean => stripAnsi(lines[0] ?? "").startsWith("\u256d");
+/** The lines without the frame and the padding inside it. */
+const inside = (lines: readonly string[]): string[] => lines.slice(1, -1).map((line) => line.slice(3, -3).trimEnd());
+const rgb = (role: BrandRole): string => `2;${hexToRgb(BRAND.colors[role]).join(";")}`;
+
+describe("the panel's layout", () => {
+  const RULE = "\u2500".repeat(94);
+  const BUTTONS = "[ Accept ]  [ Request changes ]  [ Ask Agent ]  [ Decline ]  [ Open on GitHub ]  [ Close ]";
+
+  it("has the title, the fields, the message, the body and the buttons, in a frame and with room around each", () => {
+    const lines = open({ message: SAVED }).lines();
+    expect(lines[0]).toMatch(/^\u256d\u2500 Report \u2500+\u256e$/);
+    expect(lines.at(-1)).toMatch(/^\u2570\u2500+\u256f$/);
+    expect(inside(lines)).toEqual([
+      "",
+      TITLE,
+      "",
+      expect.stringMatching(/^Status {4}Waiting for you {2,}Started {3}2026-12-16$/),
+      expect.stringMatching(/^Asked by {2}erin-ng {2,}Updated {3}2 hours ago$/),
+      "",
+      "> Saved. Dana hasn't been asked to look again.",
+      "",
+      RULE,
+      "",
+      "Row 1.",
+      "Row 2.",
+      "Row 3.",
+      "",
+      RULE,
+      "",
+      BUTTONS,
+      "",
+    ]);
+  });
+
+  it("leaves nothing in place of a message or fields that aren't there", () => {
+    expect(inside(open({ fields: [] }).lines()).slice(0, 5)).toEqual(["", TITLE, "", RULE, ""]);
+  });
+
+  it("gives up the blank lines around the body in a shorter window, all but the one under the title", () => {
+    const { lines, inView } = open({ body: rowsOf(50), rows: 24, message: SAVED });
+    expect(inside(lines()).slice(0, 7)).toEqual([TITLE, "", expect.stringMatching(/^Status/), expect.stringMatching(/^Asked by/), "> Saved. Dana hasn't been asked to look again.", RULE, "Row 1."]);
+    expect(inside(lines()).slice(-2)).toEqual([expect.stringMatching(/more below/), BUTTONS]);
+    expect(inView()).toHaveLength(12);
+  });
+
+  it("then lets the fields scroll with the body, under a title of one line that is whole at the top of what scrolls", () => {
+    const { lines, press, text } = open({ body: rowsOf(50), rows: 14, title: LONG_TITLE, actions: READER, message: SAVED });
+    const shown = inside(lines(60));
+    expect(shown.slice(0, 7)).toEqual([
+      "A title that is long enough to take more than one l...",
+      "> Saved. Dana hasn't been asked to look again.",
+      "\u2500".repeat(54),
+      "A title that is long enough to take more than one line",
+      "in a panel that is as narrow as this one",
+      "",
+      "Status    Waiting for you",
+    ]);
+    press("page-down", "page-down");
+    expect(text(60)).not.toContain("Status");
+    expect(text(60)).toContain("Saved.");
+  });
+
+  it("chooses by the rows the body gets, not by the window: more fields need a taller one", () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ label: `Field ${i}`, value: "x" }));
+    const spaced = (fields: PanelContent["fields"], rows: number): boolean => inside(open({ fields, rows, body: rowsOf(50) }).lines())[0] === "";
+    expect(spaced(FIELDS, 27)).toBe(true);
+    expect(spaced(FIELDS, 26)).toBe(false);
+    expect(spaced(many, 34)).toBe(false);
+    expect(spaced(many, 35)).toBe(true);
+  });
+
+  it("keeps the blank lines in a short window when all of a short body fits", () => {
+    expect(inside(open({ rows: 20 }).lines())[0]).toBe("");
+  });
+
+  it("frames a window of 12 rows with one row of buttons, and says there is more on the lower rule", () => {
+    const { lines, press } = open({ rows: 12, body: rowsOf(30) });
+    const hint = (): string => inside(lines()).at(-2)!;
+    expect(isFramed(lines())).toBe(true);
+    expect(hint()).toMatch(/^\u2500+ more below \u2500\u2500$/);
+    press("down");
+    expect(hint()).toMatch(/^\u2500+ more above and below \u2500\u2500$/);
+    press("bottom");
+    expect(hint()).toMatch(/^\u2500+ more above \u2500\u2500$/);
+    expect(inside(open().lines()).filter((line) => line === RULE)).toHaveLength(2);
+  });
+
+  it("has no frame when the body would get fewer than three rows, or under 40 columns, and the message is then first in what scrolls", () => {
+    for (const [width, rows] of [[39, 40], [100, 9]] as const) {
+      const lines = open({ rows, body: rowsOf(50), message: SAVED }).lines(width);
+      expect(isFramed(lines)).toBe(false);
+      expect(lines[0]!.trim()).toBe(TITLE);
+      expect(lines[1]!.trim()).toMatch(/^> Saved\. Dana hasn't been/);
+      expect(lines.join("\n")).toContain("[ Accept ]");
+    }
+  });
+});
+
 describe("the panel's size", () => {
-  const WIDTHS = [30, 40, 60, 88, 120];
-  const ROWS = [3, 4, 5, 10, 14, 18, 24, 50];
-  for (const [name, document] of [["a short document", paragraphs(1)], ["a long document", paragraphs(120)]] as const) {
-    it(`fits every width and height with ${name}`, () => {
-      for (const rows of ROWS) {
-        for (const width of WIDTHS) {
-          const { panel, press } = open({ document, rows });
-          for (const keys of [[], ["right"], ["right", "right", "right", "right", "right"], ["bottom"]]) {
-            press(...keys);
-            const lines = panel.render(width);
-            const where = `${width}x${rows} after ${keys.join(",")}`;
-            expect(Math.max(0, ...lines.map((line) => strip(line).length)), where).toBeLessThanOrEqual(width);
-            expect(lines.length, where).toBeLessThanOrEqual(Math.max(1, rows - 2));
-            expect(lines.length, where).toBeGreaterThan(0);
-          }
-        }
+  const EVERY_WIDTH = Array.from({ length: 91 }, (_, i) => 30 + i);
+  // The layout is the same with colour, and painting takes most of the time: every fourth width does, and the ones where something changes.
+  const SOME_WIDTHS = EVERY_WIDTH.filter((width) => width % 4 === 0 || [30, 39, 69, 70, 99, 101].includes(width));
+  /** What a line looks like, worked out once however many sizes it shows up in. */
+  const checked = new Map<string, { width: number; filled: boolean; painted: boolean }>();
+  const look = (line: string) => {
+    let seen = checked.get(line);
+    if (seen === undefined) {
+      const cells = cellsOf(line);
+      seen = { width: cells.length, filled: cells.every((cell) => cell.bg === rgb("panel")), painted: cells.every((cell) => cell.fg !== "" || cell.char === " ") };
+      checked.set(line, seen);
+    }
+    return seen;
+  };
+
+  it.each([
+    ["none", EVERY_WIDTH],
+    ["truecolor", SOME_WIDTHS],
+  ] as const)("fits every window from 3 to 100 rows and 30 to 120 columns whole, with everything in its place (%s)", { timeout: 30_000 }, (mode, widths) => {
+    const wrong: string[] = [];
+    const sizes = { framed: 0, bare: 0 };
+    for (const width of widths) {
+      const { panel, terminal, press } = open({ mode, body: rowsOf(120), message: SAVED, title: LONG_TITLE });
+      const box = Math.min(width, PANEL_OVERLAY_OPTIONS.width);
+      for (let rows = 3; rows <= 100; rows += 1) {
+        terminal.rows = rows;
+        press("right");
+        const lines = panel.render(width);
+        const plain = lines.map(stripAnsi);
+        const text = plain.join("\n");
+        const framed = isFramed(lines);
+        sizes[framed ? "framed" : "bare"] += 1;
+        const check = (what: string, ok: boolean): void => void (ok || wrong.push(`${width}x${rows}: ${what}`));
+        check("too tall", lines.length <= rows - 2 && lines.length > 0);
+        check("not the box's width", plain.every((line) => line.length === box));
+        check("the chosen button is missing", /\[> .+ <\]/.test(text));
+        if (mode === "none") check("codes without colour", lines.every((line) => !line.includes("\u001b")));
+        else check("a gap in the fill, or text in the terminal's own colour", lines.every((line) => look(line).filled && look(line).painted));
+        if (!framed) continue;
+        check("the frame is not whole", /^\u256d.*\u256e$/.test(plain[0]!) && /^\u2570.*\u256f$/.test(plain.at(-1)!) && plain.slice(1, -1).every((line) => /^\u2502.*\u2502$/.test(line)));
+        check("a button is missing", OWNER.every(({ label }) => text.includes(label)));
+        check("the message is missing", text.includes("> Saved."));
+        const isRule = (line: string): boolean => /^\u2502 {2}\u2500/.test(line);
+        check("the body has under three rows", plain.findLastIndex(isRule) - plain.findIndex(isRule) > 3);
       }
-    });
-  }
+    }
+    expect(wrong.slice(0, 10)).toEqual([]);
+    expect(sizes.framed).toBeGreaterThan(widths.length * 75);
+    expect(sizes.bare).toBeGreaterThan(widths.length * 5);
+  });
 
-  it("keeps the actions when under five rows leave no room for everything", () => {
+  it("keeps the chosen button in view when under five rows leave no room for everything", () => {
     for (const rows of [3, 4, 5]) {
-      const { press, text } = open({ rows, document: paragraphs(120) });
+      const { press, text } = open({ rows, body: rowsOf(120) });
       expect(text(60), `${rows} rows`).toContain("[ Accept ]");
-      press("right");
-      expect(text(60), `${rows} rows`).toContain("[> Accept <]");
+      for (const { label } of OWNER) {
+        press("right");
+        expect(text(60), `${rows} rows`).toContain(`[> ${label} <]`);
+      }
     }
   });
 
-  it("draws a frame with the kind in its top edge when there is room, and none under 40 columns or 18 rows", () => {
-    const framed = open({ rows: 24 }).panel.render(60);
-    expect(strip(framed[0]!)).toMatch(/^╭─ INTENT ─+╮$/);
-    expect(strip(framed.at(-1)!)).toMatch(/^╰─+╯$/);
-    for (const [width, rows] of [[39, 24], [60, 17]] as const) {
-      const bare = open({ rows }).text(width);
-      expect(bare).not.toMatch(/[╭╮╰╯│]/);
-      expect(bare).toContain("Let people export");
-      expect(bare).toContain("[ Accept ]");
-    }
+  it("is only as tall as its text needs", () => {
+    expect(open({ rows: 100 }).lines()).toHaveLength(18);
   });
 
-  it("gives the document at least three rows when the terminal is short: the hints go first, then the title and the facts are cut", () => {
-    const rows = 18;
-    const document = Array.from({ length: 60 }, (_, i) => `Row ${i + 1}`).join("\n");
-    // Each action takes a row of its own at this width.
-    const shown = (count: number): { lines: number; text: string; documentRows: number } => {
-      const actions = Array.from({ length: count }, (_, i): PanelAction => ({ id: `a${i}`, label: `An action with a long name ${i}` }));
-      const lines = open({ document, rows, actions, title: "A title that is long enough to take all of three lines in a panel as narrow as this one" }).panel.render(40);
-      const text = strip(lines.join("\n"));
-      return { lines: lines.length, text, documentRows: text.match(/^│ Row \d+/gm)!.length };
-    };
-    const [roomy, short, tight] = [shown(3), shown(4), shown(6)];
-    for (const panel of [roomy, short, tight]) {
-      expect(panel.lines).toBe(rows - 2);
-      expect(panel.documentRows).toBeGreaterThanOrEqual(3);
+  it("never changes its rows as the person moves along the buttons", () => {
+    for (let width = 40; width <= 100; width += 1) {
+      const { press, lines } = open({ rows: 24, body: rowsOf(50) });
+      const buttonRows = (): number => lines(width).filter((line) => line.includes("[")).length;
+      const before = buttonRows();
+      for (let i = 0; i < OWNER.length; i += 1) {
+        press("right");
+        expect(buttonRows(), `${width} columns`).toBe(before);
+      }
     }
-    expect(roomy.text).toContain("Esc close");
-    expect(short.text).not.toContain("Esc close");
-    expect(short.text).toContain("narrow as this one");
-    expect(tight.text).not.toContain("Esc close");
-    expect(tight.text).not.toContain("narrow as this one");
+  });
+});
+
+describe("the panel's colours", () => {
+  const cells = (lines: readonly string[], text: string): Cell[] => {
+    const line = cellsOf(lines.find((candidate) => stripAnsi(candidate).includes(text))!);
+    const at = line.map((cell) => cell.char).join("").indexOf(text);
+    return line.slice(at, at + text.length);
+  };
+
+  it("are the brand's: each piece in its own, bold where it matters", () => {
+    const { panel, press } = open({ message: { tone: "warn", text: "Not accepted." } });
+    press("right");
+    const lines = panel.render(100);
+    const expected: Array<[string, BrandRole, boolean]> = [
+      ["\u256d", "secondary", false],
+      ["Report", "accent", true],
+      [TITLE, "text", true],
+      ["Waiting for you", "highlight", true],
+      ["2026-12-16", "text", false],
+      ["Not accepted.", "accent", false],
+      ["Row 1.", "text", false],
+      ["[> Accept <]", "highlight", true],
+      ["[ Decline ]", "text", false],
+    ];
+    for (const [text, role, bold] of expected) expect(new Set(cells(lines, text).filter((cell) => cell.char !== " ").map((cell) => `${cell.fg} ${cell.bold}`)), text).toEqual(new Set([`${rgb(role)} ${bold}`]));
+  });
+
+  it("are never the only sign: without them the message and the chosen button have their marks", () => {
+    const { text, press } = open({ mode: "none", message: { tone: "warn", text: "Not accepted." } });
+    press("right");
+    expect(text()).toContain("! Not accepted.");
+    expect(text()).toContain("[> Accept <]");
+    expect(text()).toContain("[ Decline ]");
   });
 });
 
@@ -200,13 +308,13 @@ describe("choosing", () => {
 
   it("stays open after an action that stays, and takes no more input once it is done", () => {
     const { press, chose, redraw } = open();
-    press("right", "right", "right", "choose");
-    expect(chose).toHaveBeenLastCalledWith("ask");
+    press("left", "left", "choose");
+    expect(chose).toHaveBeenLastCalledWith("github");
     redraw.mockClear();
     press("choose");
     expect(chose).toHaveBeenCalledTimes(2);
     press("left", "choose");
-    expect(chose).toHaveBeenLastCalledWith("request-changes");
+    expect(chose).toHaveBeenLastCalledWith("decline");
     press("choose", "choose", "close");
     expect(chose).toHaveBeenCalledTimes(3);
   });
@@ -223,83 +331,68 @@ describe("choosing", () => {
     expect(chose).not.toHaveBeenCalled();
     expect(redraw).not.toHaveBeenCalled();
   });
-
-  for (const [who, actions] of [["a product owner", OWNER], ["the person who asked", ASKER], ["someone who can only read", READER]] as const) {
-    it(`shows every action for ${who}, narrow or wide`, () => {
-      for (const width of [30, 40, 88]) {
-        const { text } = open({ actions, rows: 30 });
-        const shown = text(width).replace(/[│\s]+/g, " ");
-        for (const action of actions) expect(shown, `${width}: ${action.label}`).toContain(action.label.split(" ")[0]!);
-      }
-    });
-  }
 });
 
-describe("the document", () => {
-  const document = paragraphs(60);
-
-  it("scrolls to both ends and says which way there is more", () => {
-    const { press, text } = open({ document, rows: 24 });
-    expect(text()).toContain("Line 1 of");
-    expect(text()).toContain("(more below)");
-    expect(text()).not.toContain("(more above)");
-    press("bottom");
-    expect(text()).toContain("Line 60 of");
-    expect(text()).toContain("(more above)");
-    expect(text()).not.toContain("(more below)");
-    press("down");
-    expect(text()).toContain("Line 60 of");
-    press("top");
-    expect(text()).toContain("Line 1 of");
-    press("up");
-    expect(text()).toContain("Line 1 of");
-  });
-
-  it("moves a line with Up and Down and a page with Page Up and Page Down", () => {
-    const { press, text } = open({ document, rows: 24 });
-    const first = (): number => Number(/Line (\d+) of/.exec(text())![1]);
-    text();
-    press("down");
-    const afterDown = first();
-    press("page-down");
-    const afterPage = first();
-    expect(afterPage).toBeGreaterThan(afterDown);
-    press("page-up", "up");
-    expect(first()).toBeLessThan(afterDown);
-  });
-
-  it("draws the document once per width, until it is invalidated", () => {
-    const { panel, kit } = open({ document });
-    panel.render(60);
-    panel.render(60);
-    expect(kit.markdownCalls).toBe(1);
-    panel.render(50);
-    expect(kit.markdownCalls).toBe(2);
-    panel.invalidate();
-    panel.render(50);
-    expect(kit.markdownCalls).toBe(3);
-  });
-
-  it("asks for a redraw after a scroll", () => {
-    const { press, redraw } = open({ document });
+describe("scrolling", () => {
+  it("moves a line, a page and to both ends, and asks for a redraw", () => {
+    const { press, inView, redraw } = open({ body: rowsOf(60), rows: 24 });
+    const page = inView().length;
+    expect(inView()[0]).toBe(1);
     press("down");
     expect(redraw).toHaveBeenCalled();
+    expect(inView()[0]).toBe(2);
+    press("page-down");
+    expect(inView()[0]).toBe(1 + page);
+    press("page-up", "up");
+    expect(inView()[0]).toBe(1);
+    press("bottom");
+    expect(inView().at(-1)).toBe(60);
+    press("down");
+    expect(inView().at(-1)).toBe(60);
+    press("up");
+    expect(inView().at(-1)).toBe(59);
+    press("top");
+    expect(inView()[0]).toBe(1);
   });
-});
 
-describe("with no colour", () => {
-  it("draws no escape codes at all, and the chosen action can still be told apart", () => {
-    const { panel, press } = open({ mode: "none", document: paragraphs(3) });
-    press("right");
-    const lines = panel.render(70);
-    expect(lines.join("\n")).not.toContain("\u001b");
-    expect(lines.join("\n")).toContain("[> Accept <]");
-    expect(lines.join("\n")).toContain("[ Request changes ]");
+  it("goes to the end when that is asked for before the first draw", () => {
+    const { press, inView } = open({ body: rowsOf(60), rows: 24 });
+    press("bottom");
+    expect(inView().at(-1)).toBe(60);
   });
 
-  it("uses colour and bold when there is colour", () => {
-    const { panel, press } = open();
-    press("right");
-    expect(panel.render(70).join("\n")).toContain("\u001b[");
+  it("keeps its place when the window gets so short that the fields join what scrolls, and back", () => {
+    const { press, inView, terminal } = open({ body: rowsOf(60), rows: 24 });
+    inView();
+    press("page-down", "page-down");
+    const [first] = inView();
+    terminal.rows = 12;
+    expect(inView()[0]).toBe(first);
+    terminal.rows = 24;
+    expect(inView()[0]).toBe(first);
+  });
+
+  it("draws the body once per width, until it is invalidated", () => {
+    const markdown = vi.fn(PLAIN_KIT.markdown);
+    const { panel, press } = open({ body: [{ kind: "markdown", text: "Some text." }], kit: { ...PLAIN_KIT, markdown } });
+    panel.render(60);
+    press("down");
+    panel.render(60);
+    expect(markdown).toHaveBeenCalledTimes(1);
+    panel.render(50);
+    expect(markdown).toHaveBeenCalledTimes(2);
+    panel.invalidate();
+    panel.render(50);
+    expect(markdown).toHaveBeenCalledTimes(3);
+  });
+
+  it("draws the body no more than twice where a frame is tried and there is no room for it", () => {
+    const markdown = vi.fn(PLAIN_KIT.markdown);
+    const { panel, press } = open({ rows: 8, body: [{ kind: "markdown", text: "Some text." }], kit: { ...PLAIN_KIT, markdown } });
+    for (let i = 0; i < 5; i += 1) {
+      press("right");
+      panel.render(60);
+    }
+    expect(markdown).toHaveBeenCalledTimes(2);
   });
 });

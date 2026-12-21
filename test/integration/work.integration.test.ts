@@ -200,7 +200,7 @@ describe.skipIf(!runnable)(`the panel in a real terminal${runnable ? "" : " (ski
     pty.write("\r");
     await pty.waitForOutput("Line number 1 of the intent.", WAIT);
     for (let i = 0; i < 40; i += 1) pty.write("\u001b[B");
-    await pty.waitForOutput("(more above)", WAIT);
+    await pty.waitForOutput("more above and below", WAIT);
     pty.write("\u001b");
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     pty.write("typed-after-the-panel");

@@ -16,6 +16,12 @@ function withoutInvisible(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(INVISIBLE, (char) => (char === "\n" || char === "\t" ? char : ""));
 }
 
+/** The whole text as one line, with nothing invisible in it. */
+export const flat = (text: string): string => withoutInvisible(text).replace(/\s+/g, " ").trim();
+
+/** Lines from a document to be shown as they are written, not drawn as Markdown: nothing invisible, no tabs, and one row for each. */
+export const writtenLines = (lines: readonly string[]): string[] => lines.flatMap((line) => withoutInvisible(line).replace(/\t/g, "    ").split(/[\n\u2028\u2029]/));
+
 /** A name, an id or another short value from GitHub, for a sentence: one clean line. */
 export const clean = (text: string): string => sanitizeText(text, MAX_NAME);
 

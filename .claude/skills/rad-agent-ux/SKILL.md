@@ -15,8 +15,10 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
    factories → `ctx.ui.custom` (overlays). Never build a second renderer. For generic UI (measuring width, wrapping,
    Markdown) pi-tui is the tool, reached only through the text kit: see "Where things live".
 3. **Brand by role, never by hex.** Ask the painter for `accent`, `highlight` and so on. Colours live in
-   `brand.json`; names live in `product.json`. Use brand colours for identity moments (banner, welcome frame) and
-   pi's theme for everything else, so the user's own theme still rules their screen.
+   `brand.json`; names live in `product.json`. Use brand colours for identity moments (the banner) and for a window
+   that fills its own background (the welcome, the intent panel), and pi's theme for everything else, so the user's own
+   theme still rules their screen. On such a window use no pi colour at all, not even for Markdown: pi's are chosen for
+   the terminal's background, which the fill covers. Its grey is the painter's `quiet`.
 4. **Never meaning by colour alone.** It must read with `NO_COLOR=1`, `TERM=dumb`, a high-contrast theme and a
    screen reader. Bold survives monochrome; colour does not. With no colour support, draw none: pi's own theme
    colours ignore `NO_COLOR`, so code that uses them checks the painter's mode first (the header does).

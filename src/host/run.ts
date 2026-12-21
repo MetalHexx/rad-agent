@@ -104,7 +104,7 @@ export async function run(argv: string[]): Promise<void> {
         stateDir,
         env: process.env,
         githubApi: githubApiBaseUrl(process.env),
-        textKit: (o) => pi.textKit(o),
+        textKit: () => pi.textKit(),
       }),
     },
     {

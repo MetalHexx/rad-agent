@@ -8,7 +8,7 @@ import { PRODUCT } from "../product.js";
 import { changesBetween, type ChangedLine } from "./changes.js";
 import type { Did, HistoryEntry } from "./history.js";
 import { sameLogin, type ActionId, type HandedOver, type WorkState } from "./state.js";
-import { clean, cleanBlock, dataBlock, titleWords, visibleDocument } from "./text.js";
+import { clean, cleanBlock, dataBlock, titleWords } from "./text.js";
 
 /** Shown for an author, reviewer or actor GitHub no longer knows. */
 export const SOMEONE = "someone";
@@ -72,36 +72,32 @@ export interface Listed {
   author: string;
   state: WorkState;
   updated: string;
-  comments: number;
   waitingOn: readonly string[];
   requestedBy?: string;
 }
 
-/** The most names a list row spells out. */
-const ROW_NAMES = 2;
+/** The most names that are spelled out of those an item waits for. */
+const WAITING_NAMES = 2;
 
 /** Who a waiting item waits for, to the person looking: any product owner can decide, so for them it is "you". */
 const waitingWords = (waitingOn: readonly string[], productOwner: boolean): string => {
   if (productOwner) return "waiting for you";
-  return waitingOn.length === 0 ? "waiting for a product owner" : `waiting for ${joinedNames(waitingOn, ROW_NAMES)}`;
+  return waitingOn.length === 0 ? "waiting for a product owner" : `waiting for ${joinedNames(waitingOn, WAITING_NAMES)}`;
 };
+
+/** Where an item stands, to the person looking. */
+const standsWords = (item: Pick<Listed, "state" | "waitingOn">, productOwner: boolean): string =>
+  item.state === "waiting" ? waitingWords(item.waitingOn, productOwner) : STATE_SHORT[item.state];
 
 /**
  * One row of a list, for the person looking: the title, then where it stands, who asked for it and when it last
  * changed. On their own there is no need to say who asked, but there is to say who requested changes.
  */
 export function listLabel(item: Listed, viewer: { login: string; productOwner: boolean }, now: Date): string {
-  const facts = [item.state === "waiting" ? waitingWords(item.waitingOn, viewer.productOwner) : STATE_SHORT[item.state]];
+  const facts = [standsWords(item, viewer.productOwner)];
   if (!sameLogin(item.author, viewer.login)) facts.push(`asked by ${clean(item.author)}`);
   else if (item.requestedBy !== undefined) facts.push(`requested by ${clean(item.requestedBy)}`);
   return `${titleWords(item.title)} (${[...facts, agoWords(item.updated, now)].join(", ")})`;
-}
-
-/** The panel's facts line: the state in words, who asked, how long ago and how many comments. */
-export function factsLine(item: Listed & { created: string; decided?: Decider }, now: Date): string {
-  const state = stateWords(item.state, item.decided);
-  const comments = item.comments === 0 ? "no comments" : plural(item.comments, "comment", "comments");
-  return `${state.charAt(0).toUpperCase()}${state.slice(1)}. Asked by ${clean(item.author)}, ${agoWords(item.created, now)}. ${comments[0]!.toUpperCase()}${comments.slice(1)}.`;
 }
 
 /** What to say at startup about a board; nothing to say gives nothing. */
@@ -114,31 +110,42 @@ export function boardNotice(board: { waitingForMe: ReadonlyArray<{ state: WorkSt
   return parts.length === 0 ? undefined : `${parts.join(" ")} Open /work to see ${waiting + toRevise === 1 ? "it" : "them"}.`;
 }
 
-export interface Panel {
-  text: string;
-  state: WorkState;
-  url: string;
-  unreadable?: boolean;
-  requestedChanges?: { by: string; text: string };
+// ---- what the panel shows of an intent -------------------------------------------------------------------------------
+
+export const FIELDS = {
+  status: "Status",
+  started: "Started",
+  askedBy: "Asked by",
+  updated: "Updated",
+  domain: "Domain",
+  domains: "Domains",
+  requestedBy: "Requested by",
+  acceptedBy: "Accepted by",
+  declinedBy: "Declined by",
+  comments: "Comments",
+} as const;
+export const NO_COMMENTS = "None";
+
+const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+export const statusWords = (item: Pick<Listed, "state" | "waitingOn">, productOwner: boolean): string => capital(standsWords(item, productOwner));
+
+/** A person in a field: their own name says so, and so does a decision made by someone who is not a product owner. */
+export function personWords(login: string, viewer: string, productOwner = true): string {
+  const notes = [...(sameLogin(login, viewer) ? ["you"] : []), ...(productOwner ? [] : ["not a product owner"])];
+  return `${clean(login)}${notes.length === 0 ? "" : ` (${notes.join(", ")})`}`;
 }
 
+/** The label of an entry a team keeps at the top of its intents: `tested_by` is "Tested by". */
+export const entryLabel = (name: string): string => capital(name.replace(/[_-]+/g, " ").trim());
+
+export const askedForChanges = (by: string): string => `${clean(by)} asked for these changes`;
+export const ALSO_AT_THE_TOP = "ALSO AT THE TOP OF THE FILE";
 export const unreadableWords = (url: string): string => `This intent can't be shown here: its document is missing or too large for GitHub to send. Open it on GitHub: ${url}`;
 
 const CHANGES_NOT_SAID = "They didn't say what to change.";
 /** What a request for changes says. One made on GitHub can hold only comments on lines, and then has no text of its own. */
-const requestedText = (text: string): string => (text.trim() === "" ? CHANGES_NOT_SAID : text);
-
-/**
- * What the panel shows. An intent that needs revision opens with who requested changes and everything they asked for,
- * then a rule, then the intent, so whoever opens it sees the changes first. Otherwise it is the intent.
- */
-export function panelDocument(item: Panel): string {
-  if (item.unreadable === true) return unreadableWords(item.url);
-  const document = visibleDocument(item.text);
-  if (item.state !== "needs-revision" || item.requestedChanges === undefined) return document;
-  const { by, text } = item.requestedChanges;
-  return `${clean(by)} asked for these changes:\n\n${visibleDocument(requestedText(text))}\n\n----------\n\n${document}`;
-}
+export const requestedText = (text: string): string => (text.trim() === "" ? CHANGES_NOT_SAID : text);
 
 // ---- GitHub's own text -----------------------------------------------------------------------------------------------
 
@@ -274,16 +281,8 @@ export const DECLINE_TITLE = "Decline this intent?";
 export const declineMessage = (title: string, reason: string): string => `Decline "${titleWords(title)}" because: ${cleanBlock(reason, 500)}`;
 export const blockedMessage = (title: string): string => `Waiting for you to decide on ${titleWords(title)}`;
 
-/** The title of the plain-dialog version of the panel: the facts, the document cut short, and the link. */
-export function dialogTitle(o: { title: string; facts: string; document: string; url: string }): string {
-  const characters = [...o.document];
-  const document = characters.length <= 4000 ? o.document : `${characters.slice(0, 4000).join("")}\n...`;
-  return `${titleWords(o.title)}\n${o.facts}\n\n${document}\n\n${o.url}`;
-}
-
-/** What a session with no screen gets back: the document and the link, nothing decided. */
-export const unseenText = (o: { title: string; facts: string; document: string; url: string }): string =>
-  `${titleWords(o.title)}\n${o.facts}\n\n${o.document}\n\nOpen it on GitHub: ${o.url}`;
+/** The last line of an intent shown as plain text. */
+export const linkLine = (url: string): string => `Open it on GitHub: ${url}`;
 
 /**
  * What the person is told once the agent has the item. `next` is the button they take it further with after a

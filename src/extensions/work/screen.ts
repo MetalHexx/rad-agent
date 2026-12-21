@@ -1,9 +1,13 @@
 import type { ExtensionContext, KeybindingsManager } from "@earendil-works/pi-coding-agent";
-import { createPainterForTheme, detectColorMode } from "../../tui-components/brand.js";
-import { PANEL_OVERLAY_OPTIONS, PLAIN_KIT, createPanelComponent, type PanelAction, type PanelContent, type PanelKey } from "../../tui-components/panel/index.js";
+import { createPainterForTheme } from "../../tui-components/brand.js";
+import { PANEL_OVERLAY_OPTIONS, PLAIN_KIT, createPanelComponent, plainText, type PanelAction, type PanelKey, type TextKit } from "../../tui-components/panel/index.js";
 import type { ItemDetail } from "../../work/item.js";
-import { PANEL_KIND, blockedMessage, dialogTitle, factsLine, panelDocument, unseenText } from "../../work/words.js";
+import { viewOf } from "../../work/view.js";
+import { blockedMessage, linkLine } from "../../work/words.js";
 import type { WorkSession } from "./session.js";
+
+/** The most characters of an intent's body that a dialog over RPC carries. */
+const MAX_DIALOG_BODY = 4000;
 
 export interface ScreenOptions {
   actions: PanelAction[];
@@ -13,22 +17,6 @@ export interface ScreenOptions {
 
 /** What the person did: an action's id, or closed it (Escape included). `unseen`: there is no screen, so nothing was decided. */
 export type Shown = { kind: "chose"; id: string } | { kind: "closed" } | { kind: "unseen"; text: string };
-
-export function panelContent(item: ItemDetail, actions: PanelAction[], now: Date): PanelContent {
-  return {
-    kind: PANEL_KIND,
-    title: item.title,
-    facts: factsLine({ ...item, ...(item.decided ? { decided: item.decided } : {}) }, now),
-    document: panelDocument({
-      text: item.text,
-      state: item.state,
-      url: item.url,
-      ...(item.unreadable ? { unreadable: true } : {}),
-      ...(item.requestedChanges ? { requestedChanges: item.requestedChanges } : {}),
-    }),
-    actions,
-  };
-}
 
 type Binding = Parameters<KeybindingsManager["matches"]>[1];
 
@@ -50,29 +38,28 @@ function keyOf(keybindings: Pick<KeybindingsManager, "matches">, data: string): 
   return KEYS.find(([, ids]) => ids.some((id) => keybindings.matches(data, id)))?.[0];
 }
 
-async function buildKit(session: WorkSession) {
+async function buildKit(session: WorkSession): Promise<TextKit> {
   try {
-    return (await session.textKit({ colour: detectColorMode(session.env) !== "none" })) ?? PLAIN_KIT;
+    return (await session.textKit()) ?? PLAIN_KIT;
   } catch {
     return PLAIN_KIT;
   }
 }
 
 /**
- * Puts the item on screen: in the terminal a panel in an overlay, over RPC a select whose title carries the facts,
- * the document and the link. With no UI at all nothing is decided and the content comes back as `unseen`.
+ * Puts the item on screen: in the terminal a panel in an overlay, over RPC a select whose title is the same content as
+ * text. With no UI at all nothing is decided and that text comes back as `unseen`. Both texts end with the link.
  */
 export async function showItem(session: WorkSession, item: ItemDetail, ctx: ExtensionContext, o: ScreenOptions): Promise<Shown> {
-  const content = panelContent(item, o.actions, session.now());
+  const content = viewOf(item, session.now());
   const mode = ctx.mode;
 
   if (mode === "tui") {
     const kit = await buildKit(session);
     const picked = await ctx.ui.custom<string>(
       (tui, theme, keybindings, done) =>
-        createPanelComponent(content, {
+        createPanelComponent(content, o.actions, {
           paint: createPainterForTheme(theme),
-          theme,
           kit,
           // A render can come after the session was replaced, when the terminal can no longer be read.
           rows: () => {
@@ -99,7 +86,7 @@ export async function showItem(session: WorkSession, item: ItemDetail, ctx: Exte
   }
 
   if (mode === "rpc") {
-    const title = dialogTitle({ title: content.title, facts: content.facts, document: content.document, url: item.url });
+    const title = `${plainText(content, { maxBody: MAX_DIALOG_BODY })}\n\n${linkLine(item.url)}`;
     for (;;) {
       const picked = await ctx.ui.select(
         title,
@@ -112,5 +99,5 @@ export async function showItem(session: WorkSession, item: ItemDetail, ctx: Exte
     }
   }
 
-  return { kind: "unseen", text: unseenText({ title: content.title, facts: content.facts, document: content.document, url: item.url }) };
+  return { kind: "unseen", text: `${plainText(content)}\n\n${linkLine(item.url)}` };
 }

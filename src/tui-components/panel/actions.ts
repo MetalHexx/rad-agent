@@ -1,4 +1,4 @@
-import type { Look } from "./frame.js";
+import type { Look } from "./look.js";
 import type { TextKit } from "./text-kit.js";
 
 export interface PanelAction {
@@ -22,6 +22,8 @@ export interface ActionBar {
 }
 
 const SEPARATOR = "  ";
+/** How much wider a button is while it is chosen. The rows are broken as if one always was, so moving along them never changes how many there are. */
+const CHOSEN_EXTRA = 2;
 
 export function createActionBar(actions: readonly PanelAction[]): ActionBar {
   let index = -1;
@@ -42,9 +44,9 @@ export function createActionBar(actions: readonly PanelAction[]): ActionBar {
         // The chosen action is told apart by its brackets and arrows, never by colour alone.
         const raw = marked ? `[> ${label} <]` : `[ ${label} ]`;
         const shown = kit.width(raw) > columns ? kit.cut(raw, columns) : raw;
-        const width = kit.width(shown);
-        const text = marked ? look.bold(look.brand("highlight", shown)) : shown;
-        if (line !== "" && used + SEPARATOR.length + width > columns) {
+        const width = kit.width(`[ ${label} ]`);
+        const text = marked ? look.bold(look.tone("info", shown)) : look.tone("plain", shown);
+        if (line !== "" && used + SEPARATOR.length + width + CHOSEN_EXTRA > columns) {
           rows.push(line);
           line = "";
           used = 0;

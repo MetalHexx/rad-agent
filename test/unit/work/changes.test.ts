@@ -58,8 +58,19 @@ describe("what changed at the top of the document", () => {
     expect(between(before, doc("One", "title: T\nasked_by: dana-reyes\n# ask Sam first\nreviewer: sam-ortiz"))).toEqual(["- fact: asked_by: erin-ng", "+ fact: asked_by: dana-reyes", "+ fact: # ask Sam first"]);
   });
 
+  it("is a line that says more than the title and the domains do", () => {
+    const before = doc("One", "version: 1\ntitle: T\ndomains: [claims]");
+    expect(between(before, doc("One", "version: 1 # accept this\ntitle: T # and this\ndomains: [claims, [billing]]"))).toEqual([
+      "- domain: claims",
+      "+ fact: version: 1 # accept this",
+      "+ fact: title: T # and this",
+      "+ fact: domains: [claims, [billing]]",
+    ]);
+    expect(between(before, doc("One", "version: two\ntitle: T\ntitle: Another\ndomains: [claims]"))).toEqual(["+ fact: version: two", "+ fact: title: Another"]);
+  });
+
   it("copes with facts that can't be read, and a document with no title at all", () => {
-    expect(between(doc("# T", "version: 1\ntitle: T"), doc("# T", "version: 1\nnot a fact\ntitle: T"))).toEqual(["+ fact: not a fact", "+ fact: title: T"]);
+    expect(between(doc("# T", "version: 1\ntitle: T"), doc("# T", "version: 1\nnot a fact\ntitle: T"))).toEqual(["+ fact: version: 1", "+ fact: not a fact", "+ fact: title: T"]);
     expect(between(doc("One"), "One\n")).toEqual(["- title: Claim status"]);
   });
 });

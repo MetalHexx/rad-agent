@@ -4,11 +4,12 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 
 ## Owns
 
-- `id.ts`: the id `<yyyy-mm-dd>-<short-title>` and everything that follows from it: folder `work/<yyyy>/<id>/`, document `intent.md`, branch `work/<id>`. `intent.ts`: the document (facts between `---` lines, read with `src/team/fields.ts`).
+- `id.ts`: the id `<yyyy-mm-dd>-<short-title>` and everything that follows from it: folder `work/<yyyy>/<id>/`, document `intent.md`, branch `work/<id>`. `intent.ts`: the document (facts between `---` lines, read with `src/team/fields.ts`). `facts.ts`: `partsOf`, what the top of a document holds that the title and the domains don't say.
 - `state.ts`: `stateOf`, the one place that says where an item stands, who it is with (`peopleOf`), who counts as a product owner (`ownersOf`) and which pull request counts (`itemOf`, `pickPull`). `queries.ts`: the GraphQL (`Board`, `Item`, `Closed`, `Texts`) and the readers of its answers.
 - `board.ts`, `item.ts`: what is waiting, and one item whole (`fetchItem`, `actionsFor`, `nextOnceRevised`). `history.ts`: what happened to it (`historyOf`, `findDeclineComment`): GitHub's commits, review requests and reviews folded into what people did, one small function per rule. `changes.ts`: `changesBetween`, the one comparison of two versions of a document. `save.ts`: `startWork`, `saveWork`. `decide.ts`: `submit`, `accept`, `requestChanges`, `decline`, `askToLook`. `find.ts`: `createFinder`.
 - `awareness.ts`: the always-on tool and prompt text. `instructions.ts`: the four default instructions (`interview`, `intent`, `briefing`, `request-changes`) and what the agent is told when an item is handed over (`handOverText`), 1,200 characters at most each. `domains.ts`: product areas from the registry's local copy (read, never fetched) and the check of a save's domains.
-- `words.ts`: every sentence, one for each kind of history entry included (`didWords`), and what is put together from them for the screen (`panelDocument`) and the agent (`itemForAgent`, `foundWords`, `layersWords`). `text.ts`: the cleaners of text from GitHub: `clean` (a name or an id), `titleWords`, `cleanBlock`, `visibleDocument` for the screen, `agentDocument` and `dataBlock` for the agent.
+- `view.ts`: `viewOf`, what the panel shows of an item to the person looking, as content for `src/tui-components/panel` (a type-only import).
+- `words.ts`: every sentence and label, one for each kind of history entry included (`didWords`), and what is put together from them for the agent (`itemForAgent`, `foundWords`, `layersWords`). `text.ts`: the cleaners of text from GitHub: `clean` (a name or an id), `titleWords`, `flat`, `cleanBlock`, `visibleDocument` (drawn as Markdown) and `writtenLines` (shown as they are) for the screen, `agentDocument` and `dataBlock` for the agent.
 
 ## Rules
 
@@ -18,6 +19,7 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 - An id from GitHub is used only when `parseId` accepts it; a pull request counts only when `itemOf` says it is a work item's (same repo, a `work/<id>` branch, into the main branch).
 - A GitHub failure throws `GitHubError` (the caller wraps it in `withGitHub`); a refusal that is part of the answer comes back as words. Steps that must not undo what came before (`bestEffort`: deleting a branch, repointing a link, a title) swallow only `GitHubError`.
 - The agent gets `agentDocument`/`dataBlock` (the document's own text, nothing but control and invisible characters removed), never `visibleDocument`, because it edits that text and saves it back. Only the lines of what changed since (`changesBetween`) are the visible ones, and they are there to read. A merge done on GitHub by someone who is not a product owner is worded with their name.
+- Nothing the agent can read may be hidden from the person. A line at the top of a document counts as shown only when a field shows its whole value; `viewOf` shows any other as it is written, above the text. An entry of the team's own never gets the label of one of our fields.
 - `accept` merges only a pull request proven to touch just the item's folder (`straysOf`) on the head it pins.
 
 ## Pitfalls

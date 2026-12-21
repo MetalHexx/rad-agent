@@ -1,3 +1,24 @@
+type Style = (text: string) => string;
+
+/** How each part of drawn Markdown is painted. The names are the ones pi's Markdown component asks for. */
+export type MarkdownStyles = Record<
+  | "heading"
+  | "link"
+  | "linkUrl"
+  | "code"
+  | "codeBlock"
+  | "codeBlockBorder"
+  | "quote"
+  | "quoteBorder"
+  | "hr"
+  | "listBullet"
+  | "bold"
+  | "italic"
+  | "strikethrough"
+  | "underline",
+  Style
+>;
+
 /**
  * The four things the panel needs from a terminal-drawing library, as strings only. The host supplies the real one
  * (pi's); `PLAIN_KIT` is the fallback that needs nothing.
@@ -8,13 +29,14 @@ export interface TextKit {
   /** The text cut to at most `columns`, colour codes kept whole. */
   cut(text: string, columns: number): string;
   wrap(text: string, columns: number): string[];
-  /** The Markdown drawn as lines, every one at most `columns` wide. */
-  markdown(text: string, columns: number): readonly string[];
+  /** The Markdown drawn as lines, every one at most `columns` wide, in the caller's `styles`. */
+  markdown(text: string, columns: number, styles: MarkdownStyles): readonly string[];
 }
 
 const ESCAPE = /\u001b(?:\[[0-9;:?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/y;
 
 function escapeLength(text: string, at: number): number {
+  if (text.charCodeAt(at) !== 0x1b) return 0;
   ESCAPE.lastIndex = at;
   return ESCAPE.exec(text)?.[0].length ?? 0;
 }

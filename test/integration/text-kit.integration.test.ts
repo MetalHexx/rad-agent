@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { piBundledCli, REPO_ROOT } from "../support/rad-agent-process.js";
+import { BRAND, hexToRgb } from "../../src/tui-components/brand.js";
+import { visibleDocument } from "../../src/work/text.js";
+import { cellsOf } from "../support/cells.js";
+import { REPO_ROOT } from "../support/rad-agent-process.js";
 import { createSandbox, type Sandbox } from "../support/sandbox.js";
 
 const run = promisify(execFile);
@@ -14,9 +17,6 @@ function compiledDist(): string {
   const buildDir = process.env.RAD_AGENT_BUILD_DIR;
   return buildDir ? join(buildDir, "app", "dist") : join(REPO_ROOT, "dist");
 }
-
-/** pi's bundled entry. Loading it by this path gives the same module `loadPi()` loaded, so pi's theme can be set up as pi does at start. */
-const piBundle = (): string => join(piBundledCli(), "..", "index.js");
 
 const WIDTH = 60;
 
@@ -39,6 +39,8 @@ const MARKERS = {
   htmlTag: "MarkTag",
   htmlComment: "MarkComment",
   struck: "MarkStruck",
+  wrappedBold: "MarkWrapped",
+  wrappedCell: "MarkCellEnd",
 };
 
 const DOCUMENT = [
@@ -72,6 +74,18 @@ const DOCUMENT = [
   `<!-- ${MARKERS.htmlComment} -->`,
   "",
   "Wide: \u65e5\u672c\u8a9e\u306e\u30c6\u30ad\u30b9\u30c8 \ud55c\uae00 \ud83d\ude80 end",
+  "",
+  `**Bold *and italic* text that goes on for longer than a row is wide, so that both are still on where it wraps, ${MARKERS.wrappedBold}**.`,
+  "",
+  `> A quote with **bold** and \`code\` that also goes on for longer than a row is wide, whatever the window it is in.`,
+  "",
+  "| Name | What it says |",
+  "|---|---|",
+  `| **one** | A cell that is too long for its column and wraps in it, with \`code\` and **bold words that wrap as well** ${MARKERS.wrappedCell} |`,
+  "",
+  "```",
+  "a line of code that is too long for the panel and cannot be broken anywhere sensible ".repeat(2).trim().replaceAll(" ", "_"),
+  "```",
 ].join("\n");
 
 interface Report {
@@ -98,34 +112,33 @@ describe("the text kit against real pi", () => {
   async function probe(): Promise<Report> {
     const dist = compiledDist();
     const file = join(sandbox.root, "text-kit-probe.mjs");
+    const from = (...path: string[]): string => JSON.stringify(pathToFileURL(join(dist, ...path)).href);
     await writeFile(
       file,
       `import { registerHooks } from "node:module";
 const urls = [];
 registerHooks({ resolve(specifier, context, next) { const result = next(specifier, context); urls.push(result.url); return result; } });
 const loadedTui = () => urls.some((url) => url.includes("/@earendil-works/pi-tui/"));
-const { loadPi } = await import(${JSON.stringify(pathToFileURL(join(dist, "host", "pi-runtime.js")).href)});
-const { visibleDocument } = await import(${JSON.stringify(pathToFileURL(join(dist, "work", "text.js")).href)});
+const { loadPi } = await import(${from("host", "pi-runtime.js")});
+const { visibleDocument } = await import(${from("work", "text.js")});
+const { createPainter } = await import(${from("tui-components", "brand.js")});
+const { createLook } = await import(${from("tui-components", "panel", "look.js")});
 const pi = await loadPi();
-const { initTheme } = await import(${JSON.stringify(pathToFileURL(piBundle()).href)});
-initTheme();
 const tuiLoadedBeforeKit = loadedTui();
-const plainKit = await pi.textKit({ colour: false });
+const kit = await pi.textKit();
 const tuiLoadedAfterKit = loadedTui();
-const colourKit = await pi.textKit({ colour: true });
 const text = visibleDocument(${JSON.stringify(DOCUMENT)});
-const plain = [...plainKit.markdown(text, ${WIDTH})];
-const colour = [...colourKit.markdown(text, ${WIDTH})];
-const tooWide = [...plain, ...colour].filter((line) => plainKit.width(line) > ${WIDTH}).length;
+const drawn = (mode) => [...kit.markdown(text, ${WIDTH}, createLook(createPainter(mode)).markdown)];
+const [plain, colour] = [drawn("none"), drawn("truecolor")];
 console.log(JSON.stringify({
   tuiLoadedBeforeKit,
   tuiLoadedAfterKit,
-  kitAgain: (await pi.textKit({ colour: false })) !== undefined,
-  width: { wide: plainKit.width("\\u65e5\\u672c"), coloured: plainKit.width("\\u001b[31mred\\u001b[39m") },
-  cut: plainKit.cut("\\u001b[31mabcdef\\u001b[39m", 3),
+  kitAgain: (await pi.textKit()) !== undefined,
+  width: { wide: kit.width("\\u65e5\\u672c"), coloured: kit.width("\\u001b[31mred\\u001b[39m") },
+  cut: kit.cut("\\u001b[31mabcdef\\u001b[39m", 3),
   plain,
   colour,
-  tooWide,
+  tooWide: [...plain, ...colour].filter((line) => kit.width(line) > ${WIDTH}).length,
 }));
 `,
     );
@@ -151,7 +164,8 @@ console.log(JSON.stringify({
     expect(text).toMatch(new RegExp(`^- ${MARKERS.list}`, "m"));
     expect(text).toContain("\u65e5\u672c\u8a9e\u306e\u30c6\u30ad\u30b9\u30c8");
     expect(text).toContain(`${MARKERS.linkText} (https://example.com/${MARKERS.linkAddress})`);
-    expect(text).not.toContain("\u001b");
+    // pi ends a wrapped cell of a table with a reset, colour or not. The panel takes it out (below).
+    expect(text.replaceAll("\u001b[22;23;24;25;27;28;29;39m", "")).not.toContain("\u001b");
   });
 
   it("keeps struck-out text marked as such when there is no colour", async () => {
@@ -166,6 +180,64 @@ console.log(JSON.stringify({
     for (const [name, marker] of Object.entries(MARKERS)) {
       expect(strip(plain), `${name} (plain)`).toContain(marker);
       expect(strip(colour), `${name} (colour)`).toContain(marker);
+    }
+  });
+});
+
+describe("the panel on pi's own screen", () => {
+  type Window = readonly [columns: number, rows: number];
+
+  async function screens(mode: "truecolor" | "none", windows: readonly Window[], document = DOCUMENT): Promise<string[][]> {
+    const input = JSON.stringify({ markdown: visibleDocument(document), windows, mode });
+    const { stdout } = await run(process.execPath, [join(REPO_ROOT, "test", "support", "panel-screens.mjs"), compiledDist(), input], { maxBuffer: 64 * 1024 * 1024 });
+    return JSON.parse(stdout) as string[][];
+  }
+  /** The rows the panel takes up, without their colours and the empty columns beside it. */
+  const panelRows = (screen: readonly string[]): string[] => screen.map((line) => line.replace(/\u001b\[[\d;]*m/g, "").trim()).filter((line) => line !== "");
+  const FRAMED = /^[\u256d\u2502\u2570].*[\u256e\u2502\u256f]$/;
+
+  it("is filled from edge to edge whatever it draws, and hides nothing that was written", async () => {
+    // All of it at three widths, then windows where the title is cut, the body scrolls or there is no room for a frame.
+    const windows: Window[] = [[130, 400], [64, 400], [44, 400], [130, 24], [64, 16], [44, 16], [36, 40]];
+    const [fill, frame] = [BRAND.colors.panel, BRAND.colors.secondary].map((hex) => `2;${hexToRgb(hex).join(";")}`);
+    const drawn = await screens("truecolor", windows);
+    for (const [i, screen] of drawn.entries()) {
+      const where = windows[i]!.join("x");
+      const [columns] = windows[i]!;
+      const rows = screen.map(cellsOf).filter((cells) => cells.some((cell) => cell.bg !== ""));
+      expect(rows.length, where).toBeGreaterThan(5);
+      for (const cells of rows) {
+        const [first, last] = [cells.findIndex((cell) => cell.bg !== ""), cells.findLastIndex((cell) => cell.bg !== "")];
+        const row = cells.slice(first, last + 1);
+        const text = row.map((cell) => cell.char).join("");
+        expect(row.every((cell) => cell.bg === fill && (cell.fg !== "" || cell.char === " ")), `${where}: ${text}`).toBe(true);
+        // One clear column on each side, so nothing that was drawn is outside the fill either.
+        expect([first, cells.length - 1 - last], `${where}: ${text}`).toEqual(columns > 102 ? [15, 15] : [1, 1]);
+        if (columns <= 42) continue;
+        expect(text, where).toMatch(FRAMED);
+        expect([row[0]!, row.at(-1)!].map((cell) => [cell.fg, cell.bold]), `${where}: ${text}`).toEqual([[frame, false], [frame, false]]);
+      }
+    }
+    for (const mode of ["truecolor", "none"] as const) {
+      for (const screen of await screens(mode, [[130, 400], [64, 400]])) {
+        for (const [name, marker] of Object.entries(MARKERS)) expect(panelRows(screen).join("\n"), `${name} (${mode})`).toContain(marker);
+      }
+    }
+  });
+
+  it("is never cut by pi, at any height from 3 to 100 rows", async () => {
+    const heights = Array.from({ length: 98 }, (_, i) => 3 + i);
+    const long = Array.from({ length: 200 }, (_, i) => `Paragraph ${i}.`).join("\n\n");
+    const drawn = await screens("none", heights.map((rows) => [120, rows] as const), long);
+    for (const [i, screen] of drawn.entries()) {
+      const rows = panelRows(screen);
+      const where = `${heights[i]} rows`;
+      expect(rows.join("\n"), where).toContain("[> Accept <]");
+      expect(rows.join("\n"), where).not.toContain("\u001b");
+      if (heights[i]! < 13) continue;
+      expect(rows[0], where).toMatch(/^\u256d\u2500 Report \u2500+\u256e$/);
+      expect(rows.at(-1), where).toMatch(/^\u2570\u2500+\u256f$/);
+      expect(rows.length, where).toBe(heights[i]! - 2);
     }
   });
 });

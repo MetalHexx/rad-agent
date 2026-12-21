@@ -25,7 +25,7 @@ export interface WorkExtensionOptions {
   /** `githubApiBaseUrl(process.env)`. */
   githubApi: string;
   /** pi's drawing, built when a panel opens; undefined when it can't be loaded. */
-  textKit: (o: { colour: boolean }) => Promise<TextKit | undefined>;
+  textKit: () => Promise<TextKit | undefined>;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   fetch?: FetchLike;

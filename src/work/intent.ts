@@ -18,7 +18,8 @@ const MAX_TITLE = 200;
 const MAX_DOMAIN = 60;
 const MAX_DOMAINS = 20;
 const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
-const KNOWN = ["version", "title", "asked_by", "date", "domains"];
+/** The entries this code writes and reads. Any other is a team's own. */
+export const KNOWN: readonly string[] = ["version", "title", "asked_by", "date", "domains"];
 
 /** One short line: control and invisible characters removed, whitespace collapsed, capped. */
 function oneLine(text: string, max: number): string {
@@ -111,17 +112,6 @@ export function readIntent(text: string): Intent | undefined {
     domains: readDomains(facts, find("domains")),
     body: rest,
   };
-}
-
-/**
- * The lines of a document's facts that belong to none of the entries `names`: other entries, comments, and every line
- * when the facts can't be read. Of an entry given twice only the first is left out, because only that one counts.
- */
-export function factsBesides(document: string, names: readonly string[]): string[] {
-  const { facts } = splitFacts(document);
-  const wanted = new Set(names);
-  const left = factKeys(facts).filter((key) => wanted.delete(key.key));
-  return facts.filter((_line, index) => !left.some((key) => index >= key.line && index < key.end));
 }
 
 const flowItem = (value: string): string => {

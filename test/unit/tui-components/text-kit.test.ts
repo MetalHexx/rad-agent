@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createPainter } from "../../../src/tui-components/brand.js";
+import { createLook } from "../../../src/tui-components/panel/look.js";
 import { PLAIN_KIT } from "../../../src/tui-components/panel/text-kit.js";
 
 const RED = "\u001b[31m";
@@ -62,15 +64,17 @@ describe("PLAIN_KIT", () => {
   });
 
   describe("markdown", () => {
+    const styles = createLook(createPainter("none")).markdown;
+
     it("shows the source as written, every line within the columns", () => {
-      const lines = PLAIN_KIT.markdown("# Heading\n\n- a list item that is rather long indeed\n\n[link](https://example.com/x)", 40);
+      const lines = PLAIN_KIT.markdown("# Heading\n\n- a list item that is rather long indeed\n\n[link](https://example.com/x)", 40, styles);
       expect(lines[0]).toBe("# Heading");
       expect(lines.every((line) => PLAIN_KIT.width(line) <= 40)).toBe(true);
       expect(lines.join("\n")).toContain("https://example.com/x");
     });
 
     it("keeps the indentation of a line that fits", () => {
-      expect(PLAIN_KIT.markdown("    code", 20)).toEqual(["    code"]);
+      expect(PLAIN_KIT.markdown("    code", 20, styles)).toEqual(["    code"]);
     });
   });
 });
