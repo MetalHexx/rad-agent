@@ -5,9 +5,10 @@
  * in, and what the agent reads is wrapped as data.
  */
 import { PRODUCT } from "../product.js";
+import type { TeamNow } from "../team/shared.js";
 import { changesBetween, type ChangedLine } from "./changes.js";
 import type { Did, HistoryEntry } from "./history.js";
-import { sameLogin, type ActionId, type HandedOver, type WorkState } from "./state.js";
+import { ownersOf, sameLogin, type ActionId, type Decision, type HandedOver, type WorkState } from "./state.js";
 import { clean, cleanBlock, dataBlock, titleWords } from "./text.js";
 
 /** Shown for an author, reviewer or actor GitHub no longer knows. */
@@ -139,13 +140,42 @@ export function personWords(login: string, viewer: string, productOwner = true):
 /** The label of an entry a team keeps at the top of its intents: `tested_by` is "Tested by". */
 export const entryLabel = (name: string): string => capital(name.replace(/[_-]+/g, " ").trim());
 
-export const askedForChanges = (by: string): string => `${clean(by)} asked for these changes`;
+/** A person in a heading. */
+const headed = (login: string, viewer: string): string => (sameLogin(login, viewer) ? "YOU" : clean(login).toUpperCase());
+export const whyDeclined = (by: string, viewer: string): string => `WHY ${headed(by, viewer)} DECLINED IT`;
+export const askedToChange = (by: string, author: string, viewer: string): string => `WHAT ${headed(by, viewer)} ASKED ${headed(author, viewer)} TO CHANGE`;
+export const changedSinceRequest = (by: string, viewer: string): string => `CHANGED SINCE ${headed(by, viewer)} REQUESTED CHANGES`;
+export const CHANGED_SINCE_LOOK = "CHANGED SINCE YOU LAST LOOKED";
+export const HISTORY = "HISTORY";
 export const ALSO_AT_THE_TOP = "ALSO AT THE TOP OF THE FILE";
 export const unreadableWords = (url: string): string => `This intent can't be shown here: its document is missing or too large for GitHub to send. Open it on GitHub: ${url}`;
 
 const CHANGES_NOT_SAID = "They didn't say what to change.";
 /** What a request for changes says. One made on GitHub can hold only comments on lines, and then has no text of its own. */
 export const requestedText = (text: string): string => (text.trim() === "" ? CHANGES_NOT_SAID : text);
+
+/**
+ * What the panel says over an intent that was just saved: a save goes to nobody, so what is left to do. `next` is the
+ * button the person takes it further with, if they have one.
+ */
+export function savedMessage(item: Pick<Listed, "state" | "author" | "waitingOn" | "requestedBy"> & { team: TeamNow }, next: "submit" | "accept" | undefined): string {
+  const { state, author, waitingOn, requestedBy, team } = item;
+  if (state === "needs-revision" && requestedBy !== undefined && next === "submit") {
+    if (sameLogin(requestedBy, team.login)) return `Saved. Choose ${LABELS.submit} to send it for review again.`;
+    return `Saved. ${clean(requestedBy)} hasn't been asked to look again. Choose ${LABELS.submit} to send it.`;
+  }
+  if (state === "draft") {
+    if (next === "submit") return `Saved as a draft. Nobody has been asked to look at it yet. Choose ${LABELS.submit} to send it.`;
+    if (next === "accept") return `Saved as a draft. Choose ${LABELS.accept} when it's ready.`;
+    // It is its author's to take further, with the button that person has.
+    if (author !== SOMEONE) return `Saved. ${clean(author)} can ${ACTION_VERBS[ownersOf(team)(author) ? "accept" : "submit"]} it when it's ready.`;
+  }
+  if (state === "waiting") {
+    if (team.productOwner) return "Saved. This is the new version.";
+    if (waitingOn.length > 0) return `Saved. ${joinedNames(waitingOn, WAITING_NAMES)} will see the new version.`;
+  }
+  return "Saved.";
+}
 
 // ---- GitHub's own text -----------------------------------------------------------------------------------------------
 
@@ -177,7 +207,6 @@ export const savedAfterAll = "The new version is saved, but GitHub no longer sho
 export const decidedNoSave = (url: string): string => `This intent was already decided, so it can't be saved here for now. It can be edited on GitHub: ${url}`;
 export const unreadableNoSave = (url: string): string => `This intent can't be read here, so it can't be saved. It can be edited on GitHub: ${url}`;
 export const CHANGED_SAVE = "Someone saved a newer version first, so nothing was overwritten. Here is how it reads now.";
-export const CHANGED = "That intent changed since you looked at it, so nothing was done. Look at it again.";
 
 // ---- deciding --------------------------------------------------------------------------------------------------------
 
@@ -191,6 +220,11 @@ const ACTION_VERBS: Record<ActionId, string> = {
   github: "open",
   close: "close",
 };
+
+const REFUSED: Record<Decision, string> = { accept: "Not accepted.", submit: "Not submitted.", "request-changes": "Nothing was sent.", decline: "Not declined." };
+/** Why something wasn't done: the text is another one than the person, or the agent, read. Whoever says it shows the new one under it. */
+export const changedMeanwhile = (action: Decision): string => `${REFUSED[action]} This changed since you last looked at it. The new version is below.`;
+
 export const noLonger = (action: ActionId): string => `You can't ${ACTION_VERBS[action]} this intent any more. Look at it again.`;
 
 export function decidedAlready(state: WorkState, decided: Decider | undefined, url: string): string {
@@ -226,6 +260,7 @@ export function acceptWaiting(o: { approved: boolean; asked: readonly string[]; 
 export const NO_CHANGES_GIVEN = "Say at least one change, so the person knows what to do. Nothing was sent.";
 export const changesRequested = (author: string, count: number): string => `Asked ${clean(author)} for ${plural(count, "change", "changes")}.`;
 export const requestChangesRefused = (quoted: string): string => `GitHub wouldn't take it${quoted === "" ? "" : `: ${quoted}`}. No changes were requested.`;
+/** The changes as they are written on GitHub. `numberedLines` (`written.ts`) reads them back. */
 export const numbered = (changes: readonly string[]): string => changes.map((change, index) => `${index + 1}. ${change}`).join("\n");
 
 export const NO_REASON = "Say why, so the person knows. Nothing was declined.";
@@ -252,7 +287,6 @@ export const IDEA_TITLE = "What's your idea? Say it in a line or two.";
 export const NOT_CONNECTED = "No team repo is connected, so there is no work to show. Run /team to connect one.";
 export const NOTHING_LISTED = "Nothing is waiting for you and nothing else is open.";
 export const COULDNT_SHOW = "That intent couldn't be shown here. Nothing was done.";
-export const CLOSED = "Closed. Nothing was done.";
 
 export const LABELS: Record<ActionId, string> = {
   accept: "Accept",
@@ -312,6 +346,28 @@ const DID: Record<Did["what"], string> = {
 /** What someone did, to read on from their name. */
 export const didWords = (entry: HistoryEntry): string => (entry.what === "asked to look" ? `asked ${joinedNames(entry.asked)} to take a look` : DID[entry.what]);
 
+export const YOU = "You";
+/** The same as a line of its own, under the name. */
+export const didLine = (entry: HistoryEntry): string => capital(didWords(entry));
+export const requestedLine = (count: number): string => `Requested ${plural(count, "change", "changes")}`;
+export const REVISED_AND_SUBMITTED = `${capital(DID.revised)}, then ${DID["submitted again"]}`;
+
+// ---- what changed ----------------------------------------------------------------------------------------------------
+
+export const CHANGE_WORDS: Record<ChangedLine["change"], string> = { removed: "Removed", added: "Added" };
+const PART_LABELS: Record<ChangedLine["part"], string> = { title: "Title: ", domain: "Domain: ", fact: "", text: "" };
+/** A line that changed, and what it is of when it is not the text. */
+export const changedLine = (line: ChangedLine): string => `${PART_LABELS[line.part]}${line.text}`;
+
+export const NOTHING_CHANGED = "It was saved again, but nothing it says changed.";
+/** How the text now differs from an earlier one, `before`: line by line, or in a sentence. `before` is undefined when GitHub couldn't give it. */
+export function changedSince(before: string | undefined, now: string): ChangedLine[] | string {
+  if (before === undefined) return "It changed, but the earlier text can't be read.";
+  const changes = changesBetween(before, now);
+  if (changes === "rewritten") return "The text was rewritten.";
+  return changes.length === 0 ? NOTHING_CHANGED : changes;
+}
+
 // ---- the agent's side ------------------------------------------------------------------------------------------------
 
 /** What the agent reads of one item: the facts as fixed words, and the text, the requested changes, what changed since and the history as data. */
@@ -331,16 +387,7 @@ export interface AgentItem {
   decided?: Decider;
 }
 
-const PART_LABELS: Record<ChangedLine["part"], string> = { title: "Title: ", domain: "Domain: ", fact: "", text: "" };
-
-/** How the text now differs from `before`, the text changes were requested on; undefined when GitHub couldn't give it. */
-function changedSince(before: string | undefined, now: string): string {
-  if (before === undefined) return "It changed, but the earlier text can't be read.";
-  const changes = changesBetween(before, now);
-  if (changes === "rewritten") return "The text was rewritten.";
-  if (changes.length === 0) return "It was saved again, but nothing it says changed.";
-  return changes.map((line) => `${line.change === "removed" ? "Removed" : "Added"}: ${PART_LABELS[line.part]}${line.text}`).join("\n");
-}
+const changedForAgent = (changed: ChangedLine[] | string): string => (typeof changed === "string" ? changed : changed.map((line) => `${CHANGE_WORDS[line.change]}: ${changedLine(line)}`).join("\n"));
 
 const oneLineOf = (text: string, max: number): string => cleanBlock(text, max).replace(/\s*\n\s*/g, " / ");
 
@@ -353,7 +400,7 @@ export function itemForAgent(item: AgentItem): string {
     const by = clean(item.requestedChanges.by);
     const since = item.state === "needs-revision" ? "" : ", before it was submitted again";
     parts.push(dataBlock(`The changes ${by} asked for${since}`, cleanBlock(requestedText(item.requestedChanges.text))));
-    if (item.revised) parts.push(dataBlock(`What changed since ${by} requested changes`, cleanBlock(changedSince(item.before, item.text))));
+    if (item.revised) parts.push(dataBlock(`What changed since ${by} requested changes`, cleanBlock(changedForAgent(changedSince(item.before, item.text)))));
   }
   const history = item.history.map((row) => `${clean(row.who)} (${clean(row.at)}) ${didWords(row)}${row.text === undefined ? "" : `: ${oneLineOf(row.text, 600)}`}`);
   parts.push(dataBlock("The history, oldest first", history.length === 0 ? "Nothing yet." : history.join("\n")));
@@ -401,8 +448,46 @@ export const NO_DOMAINS_KEPT = "No registry is connected, so the domains were le
 
 export const SAVE_OVER_TITLE = "Save over someone else's intent?";
 export const saveOverMessage = (title: string, author: string): string => `"${titleWords(title)}" was asked for by ${clean(author)}. Save a new version over it?`;
-export const savedWords = (o: { started: boolean; title: string; id: string; chose: string; note?: string }): string =>
-  `${o.started ? "Started" : "Saved"} "${titleWords(o.title)}" as ${clean(o.id)}.${o.note === undefined ? "" : ` ${o.note}`} The person then chose: ${o.chose}`;
+
+/** How it went once an intent was put in front of the person. */
+export type Opened =
+  | { kind: "closed" }
+  /** The agent has it now, with a message of its own that says what to do. */
+  | { kind: "handed over"; action: HandedOver }
+  /** `text` is what the person was told: of what they chose, or of why it, or showing the intent at all, didn't work. */
+  | { kind: "done" | "not done"; text: string }
+  /** There is no screen. `text` is what it would have shown. */
+  | { kind: "unseen"; text: string };
+
+const CLOSED = "The person closed the panel. No decision was made.";
+
+export function openedForAgent(opened: Opened): string {
+  switch (opened.kind) {
+    case "closed":
+      return CLOSED;
+    case "handed over":
+      return `The person chose ${LABELS[opened.action]}. The next message says what to do; say nothing until then.`;
+    case "unseen":
+      return dataBlock("There is no screen here, so the person hasn't seen this", opened.text);
+    default:
+      return opened.text;
+  }
+}
+
+/** The same after a save, which stands whatever came of it: an answer that only says nothing was done gets it saved again. */
+export function savedForAgent(o: { started: boolean; title: string; id: string; note?: string }, opened: Opened): string {
+  const saved = `${o.started ? "Started" : "Saved"} "${titleWords(o.title)}" as ${clean(o.id)}.${o.note === undefined ? "" : ` ${o.note}`}`;
+  switch (opened.kind) {
+    case "closed":
+      return `${saved} ${CLOSED} It's in /work. Don't save it again.`;
+    case "done":
+      return `${saved} The person then chose: ${opened.text}`;
+    case "not done":
+      return `${saved} Don't save it again. What came after that didn't work: ${opened.text}`;
+    default:
+      return `${saved} ${openedForAgent(opened)}`;
+  }
+}
 
 export function unknownDomains(unknown: ReadonlyArray<{ name: string; close: readonly string[] }>): string {
   const named = unknown.map((entry) => `${clean(entry.name)}${entry.close.length === 0 ? "" : ` (close: ${entry.close.map(clean).join(", ")})`}`);

@@ -6,7 +6,7 @@ import { MAX_HISTORY_TEXT, findDeclineComment, historyOf, type HistoryEntry } fr
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
-import { itemOf, latestOf, ownersOf, peopleOf, pickPull, sameLogin, standingRequests, stateOf, type ActionId } from "./state.js";
+import { itemOf, latestOf, ownersOf, peopleOf, pickPull, sameLogin, standingRequests, stateOf, type ActionId, type WorkState } from "./state.js";
 import { cleanBlock, titleWords } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 
@@ -28,7 +28,7 @@ export interface ItemDetail extends WorkItem {
   blob: string;
   /** The commit a decision is pinned to. */
   head?: string;
-  /** The item's page on GitHub. */
+  /** The item's page on GitHub: its pull request, or its document while it has none and once it is accepted. */
   url: string;
   /**
    * While it is open, the latest changes a product owner requested and has not approved since. Ones that still stand
@@ -81,6 +81,12 @@ function requestedOn(pull: PullData, isProductOwner: (login: string) => boolean)
   const review = latestOf(standingRequests(pull, isProductOwner)) ?? latestOf(standingRequests({ ...pull, requested: [] }, isProductOwner));
   if (review === undefined) return undefined;
   return { by: review.login, at: review.at, text: cleanBlock(review.body), ...(review.commit !== undefined ? { commit: review.commit } : {}) };
+}
+
+/** See `ItemDetail.url`. What was accepted is read in its document; anything else that was submitted, where people talk about it. */
+function urlOf(id: string, team: TeamNow, o: { state: WorkState; onMain: boolean; pull: PullData | undefined }): string {
+  if (o.state === "accepted" && o.onMain) return documentUrl(team.repo, team.mainBranch, id);
+  return o.pull === undefined ? documentUrl(team.repo, branchOf(id), id) : pullUrl(team.repo, o.pull.number);
 }
 
 type Revision = Pick<ItemDetail, "revised" | "before">;
@@ -143,7 +149,6 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
   }
 
   const day = `${parseId(id)!.day}T00:00:00Z`;
-  const url = pull !== undefined ? pullUrl(team.repo, pull.number) : documentUrl(team.repo, data.ref !== undefined ? branchOf(id) : team.mainBranch, id);
   return {
     id,
     title: titleWords(intent.title),
@@ -159,7 +164,7 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
     text,
     blob,
     ...(head !== undefined ? { head } : {}),
-    url,
+    url: urlOf(id, team, { state, onMain, pull }),
     ...(requestedChanges !== undefined ? { requestedChanges } : {}),
     standing: open === undefined ? [] : standingRequests(open, owner).map((review) => review.login),
     ...revision,
@@ -199,10 +204,8 @@ export function actionsFor(item: ItemDetail): ActionId[] {
   }
 }
 
-/**
- * The button a person takes an item further with once it is revised: Submit, or Accept on a product owner's own draft.
- * Someone else's draft gives them neither.
- */
-export function nextOnceRevised(item: ItemDetail): "submit" | "accept" | undefined {
-  return actionsFor({ ...item, revised: true }).find((action) => action === "submit" || action === "accept");
-}
+/** The button a person takes an item further with: Submit or Accept. Someone else's draft, for one, gives them neither. */
+export const nextFor = (item: ItemDetail): "submit" | "accept" | undefined => actionsFor(item).find((action) => action === "submit" || action === "accept");
+
+/** The same once the item is revised, when it can be submitted again. */
+export const nextOnceRevised = (item: ItemDetail): "submit" | "accept" | undefined => nextFor({ ...item, revised: true });

@@ -131,8 +131,10 @@ describe("what is refused", () => {
     const saved = await saveWork(h.src, { id: ID, blob: waiting.blob }, { title: "Claim status", body: "Something else\n" });
     expect(saved.ok).toBe(true);
     h.as("dana-reyes");
-    for (const result of [await accept(read1, h.env()), await requestChanges(read1, ["No"], h.env()), await decline(read1, "No", h.env())]) {
-      expect(result).toMatchObject({ ok: false, changed: { id: ID, text: expect.stringContaining("Something else") } });
+    const refused = { "Not accepted.": await accept(read1, h.env()), "Nothing was sent.": await requestChanges(read1, ["No"], h.env()), "Not declined.": await decline(read1, "No", h.env()) };
+    for (const [what, result] of Object.entries(refused)) {
+      const text = `${what} This changed since you last looked at it. The new version is below.`;
+      expect(result).toEqual({ ok: false, text, changed: expect.objectContaining({ id: ID, text: expect.stringContaining("Something else") }) });
     }
     expect(merges(h)).toHaveLength(0);
     expect(h.repo.pulls[0]).toMatchObject({ state: "open", reviews: [] });

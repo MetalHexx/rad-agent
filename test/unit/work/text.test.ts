@@ -67,5 +67,6 @@ describe("cleanBlock", () => {
   it("keeps line breaks, removes invisible characters and cuts a long text", () => {
     expect(cleanBlock("  one\r\n\u200btwo\u0007  ")).toBe("one\ntwo");
     expect(cleanBlock("abcdef", 5)).toBe("ab...");
+    expect(cleanBlock("abcdef", 5, "!")).toBe("abcd!");
   });
 });

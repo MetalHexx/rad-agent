@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { expect, vi } from "vitest";
 import { createAgentSide } from "../../../src/extensions/work/agent.js";
 import { createWorkSession, type WorkSession } from "../../../src/extensions/work/session.js";
 import { registerWorkTools } from "../../../src/extensions/work/tools.js";
@@ -13,7 +14,7 @@ import { WORK_ITEM, WORK_ITEMS } from "../../../src/work/awareness.js";
 import { WORK } from "../../../src/work/words.js";
 import { smallRegistries } from "../../support/registry-fixtures.js";
 import { DAY, REPO, setup, type Harness } from "../work/harness.js";
-import { createFakePi } from "./fake-pi.js";
+import { createFakePi, fakeTheme, stripAnsi } from "./fake-pi.js";
 
 /** Where one test runs: a temp folder that holds the state, and an in-memory GitHub. The test deletes `root`. */
 export interface Place {
@@ -71,12 +72,15 @@ export function buildAgent({ root, h }: Place, login: string, over: Options = {}
   const tools = registerWorkTools(fake.pi, session, options);
   const agent = createAgentSide(fake.pi, session, { ...options, turnOn: tools.turnOn });
   session.agent = agent;
-  const answers = { select: [] as Array<((options: string[]) => string | undefined) | undefined>, confirm: [] as boolean[] };
+  const answers = { select: [] as Array<((options: string[]) => string | undefined) | undefined>, input: [] as string[], confirm: [] as boolean[] };
+  const titles: string[] = [];
   const confirms: Array<{ title: string; message: string }> = [];
   fake.select.mockImplementation(async (...args: unknown[]) => {
+    titles.push(String(args[0]));
     const next = answers.select.shift();
     return typeof next === "function" ? next(args[1] as string[]) : next;
   });
+  fake.input.mockImplementation(async () => answers.input.shift());
   fake.confirm.mockImplementation(async (...args: unknown[]) => {
     confirms.push({ title: String(args[0]), message: String(args[1]) });
     return answers.confirm.shift() ?? false;
@@ -85,8 +89,46 @@ export function buildAgent({ root, h }: Place, login: string, over: Options = {}
     const tool = fake.tools.get(name) as { execute: Execute };
     return (await tool.execute("call", params, undefined, undefined, fake.ctx)).content[0]!.text;
   };
-  return { fake, session, agent, answers, confirms, item: (params: unknown) => call(WORK_ITEM, params), items: () => call(WORK_ITEMS, {}) };
+  const notes = (): string[] => fake.notify.mock.calls.map((made) => String(made[0]));
+  return { fake, session, agent, answers, titles, confirms, notes, item: (params: unknown) => call(WORK_ITEM, params), items: () => call(WORK_ITEMS, {}) };
 }
+
+const KEYS: Record<string, string> = {
+  "tui.select.cancel": "\u001b",
+  "tui.select.confirm": "\r",
+  "tui.editor.cursorRight": "\u001b[C",
+  "tui.select.down": "\u001b[B",
+};
+
+/** One panel that was put on screen. */
+export interface ShownPanel {
+  component: { render(width: number): string[]; handleInput(data: string): void };
+  options: { overlay?: boolean; blocked?: { kind: string; message: string } };
+  tui: { terminal: { rows: number }; requestRender: () => void };
+  text: () => string;
+}
+
+/** Gives a fake pi a terminal to put panels on. They are listed as they open, and each waits for a key. */
+export function terminal({ fake }: { fake: ReturnType<typeof createFakePi> }): ShownPanel[] {
+  const shown: ShownPanel[] = [];
+  fake.custom.mockImplementation((factory: unknown, options: unknown) => {
+    return new Promise((resolve) => {
+      const tui = { terminal: { rows: 60 }, requestRender: vi.fn() };
+      const keybindings = { matches: (data: string, id: string) => KEYS[id] === data };
+      const component = (factory as (...args: unknown[]) => ShownPanel["component"])(tui, fakeTheme, keybindings, resolve);
+      shown.push({ component, options: options as ShownPanel["options"], tui, text: () => stripAnsi(component.render(98).join("\n")) });
+    }) as never;
+  });
+  return shown;
+}
+
+/** Moves to a button and presses it. */
+export function choose(panel: ShownPanel, action: string): void {
+  for (let i = 0; i < 10 && !panel.text().includes(`[> ${action} <]`); i += 1) panel.component.handleInput(KEYS["tui.editor.cursorRight"]!);
+  panel.component.handleInput(KEYS["tui.select.confirm"]!);
+}
+
+export const until = async (check: () => unknown): Promise<void> => vi.waitFor(() => expect(check()).toBeTruthy());
 
 /** Everything a write could have changed in the in-memory repo. */
 export const repoState = (h: Harness): string => JSON.stringify([h.repo.branches().map((branch) => [branch, h.repo.head(branch)]), h.repo.pulls]);

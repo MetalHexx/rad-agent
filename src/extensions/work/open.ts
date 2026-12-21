@@ -5,31 +5,46 @@ import { withGitHub } from "../../team/shared.js";
 import { couldntOpenBrowser } from "../../team/words.js";
 import type { PanelAction } from "../../tui-components/panel/index.js";
 import { accept, decline, submit, type Outcome } from "../../work/decide.js";
-import { actionsFor, fetchItem, nextOnceRevised, type ActionId, type ItemDetail } from "../../work/item.js";
+import { actionsFor, fetchItem, nextFor, nextOnceRevised, type ActionId, type ItemDetail } from "../../work/item.js";
 import type { HandedOver } from "../../work/state.js";
-import { ACCEPT_TITLE, CLOSED, COULDNT_SHOW, DECLINE_REASON_TITLE, DECLINE_TITLE, GONE, LABELS, NOT_CONNECTED, acceptMessage, declineMessage, handedOverWords } from "../../work/words.js";
+import type { Showing } from "../../work/view.js";
+import {
+  ACCEPT_TITLE,
+  COULDNT_SHOW,
+  DECLINE_REASON_TITLE,
+  DECLINE_TITLE,
+  GONE,
+  LABELS,
+  NOT_CONNECTED,
+  acceptMessage,
+  declineMessage,
+  handedOverWords,
+  savedMessage,
+  type Opened,
+} from "../../work/words.js";
 import { say } from "../dialogs.js";
 import { showItem } from "./screen.js";
 import { onTeamRepo, type WorkSession } from "./session.js";
 
-/** `text` is what happened (or, with nothing to show it on, the intent itself). */
-export interface OpenResult {
-  text: string;
-}
-
 const HANDED_OVER: ReadonlySet<ActionId> = new Set<HandedOver>(["ask", "request-changes", "revise"]);
 const isHandedOver = (action: ActionId): action is HandedOver => HANDED_OVER.has(action);
+
+export interface OpenOptions {
+  /** The agent just saved it: the panel says so, and what is left to do. */
+  saved?: boolean;
+}
 
 /**
  * The one way an item gets on screen, from `/work` and from the agent's tool. It shows the item, acts on the choice
  * (accept and decline after their questions, submit at once, the rest handed to the agent), and ends with one notice
- * saying what happened. A no returns to the panel; a changed item shows its new version. Never throws.
+ * saying what happened. A no returns to the panel. So does a refusal because the item changed: the panel comes back
+ * with the new version and says so itself, because it would cover a notice. Never throws.
  */
-export async function openItem(session: WorkSession, id: string, ctx: ExtensionContext): Promise<OpenResult> {
+export async function openItem(session: WorkSession, id: string, ctx: ExtensionContext, o: OpenOptions = {}): Promise<Opened> {
   try {
-    return await run(session, id, ctx);
+    return await run(session, id, ctx, o);
   } catch {
-    return { text: COULDNT_SHOW };
+    return { kind: "not done", text: COULDNT_SHOW };
   }
 }
 
@@ -44,41 +59,37 @@ async function decide(session: WorkSession, doing: string, fn: (src: GitHubSourc
   return result.ok ? result.value : { ok: false, text: result.text };
 }
 
-async function run(session: WorkSession, id: string, ctx: ExtensionContext): Promise<OpenResult> {
+async function run(session: WorkSession, id: string, ctx: ExtensionContext, o: OpenOptions): Promise<Opened> {
+  const notDone = (text: string, level: "warning" | "error" = "warning"): Opened => {
+    say(ctx, text, level);
+    return { kind: "not done", text };
+  };
   const shared = session.shared();
-  if (shared === undefined) {
-    say(ctx, NOT_CONNECTED, "warning");
-    return { text: NOT_CONNECTED };
-  }
+  if (shared === undefined) return notDone(NOT_CONNECTED);
   const fetched = await withGitHub(shared, "look at that intent", (src) => fetchItem(src, id));
-  if (!fetched.ok) {
-    say(ctx, fetched.text, "error");
-    return { text: fetched.text };
-  }
-  let item = fetched.value;
-  if (item === undefined) {
-    say(ctx, GONE, "warning");
-    return { text: GONE };
-  }
+  if (!fetched.ok) return notDone(fetched.text, "error");
+  if (fetched.value === undefined) return notDone(GONE);
 
+  let item = fetched.value;
+  let showing: Showing = o.saved === true ? { message: { tone: "info", text: savedMessage(item, nextFor(item)) } } : {};
   for (;;) {
     const current = item;
     const shown = await showItem(session, current, ctx, {
+      ...showing,
       actions: offered(session, current),
       stay: async () => {
         if (!(await openInBrowser(current.url, session.run))) say(ctx, couldntOpenBrowser(current.url));
       },
     });
 
-    if (shown.kind === "unseen") return { text: shown.text };
-    if (shown.kind === "closed" || shown.id === "close") return { text: CLOSED };
+    if (shown.kind === "unseen") return shown;
+    if (shown.kind === "closed" || shown.id === "close") return { kind: "closed" };
     const action = shown.id as ActionId;
 
     if (isHandedOver(action) && session.agent !== undefined) {
       await session.agent.handOver(action, current, ctx);
-      const text = handedOverWords(action, { author: current.author, next: nextOnceRevised(current) });
-      say(ctx, text);
-      return { text };
+      say(ctx, handedOverWords(action, { author: current.author, next: nextOnceRevised(current) }));
+      return { kind: "handed over", action };
     }
 
     let reason: string | undefined;
@@ -100,12 +111,12 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
 
     if (outcome.ok) {
       say(ctx, outcome.text);
-      return { text: outcome.text };
+      return { kind: "done", text: outcome.text };
     }
     if (reason !== undefined) keepReason(ctx, reason);
-    say(ctx, outcome.text, "warning");
-    if (outcome.changed === undefined) return { text: outcome.text };
+    if (outcome.changed === undefined) return notDone(outcome.text);
     item = outcome.changed;
+    showing = { message: { tone: "warn", text: outcome.text }, lastSeen: current.text };
   }
 }
 

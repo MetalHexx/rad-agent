@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { plainText, type PanelContent } from "../../../src/tui-components/panel/index.js";
+import { plainText, type Block, type PanelContent } from "../../../src/tui-components/panel/index.js";
 import { readIntent } from "../../../src/work/intent.js";
 import type { ItemDetail } from "../../../src/work/item.js";
 import { viewOf } from "../../../src/work/view.js";
@@ -27,6 +27,14 @@ const fieldsOf = (content: PanelContent): string[] => content.fields.map(({ labe
 const field = (content: PanelContent, label: string) => content.fields.find((candidate) => candidate.label === label);
 /** The lines shown as they are written, with their indent. */
 const written = (content: PanelContent): string[] => content.body.flatMap((block) => (block.kind === "lines" ? block.lines.map((line) => " ".repeat(line.indent ?? 0) + line.spans[0]!.text) : []));
+const headings = (content: PanelContent): string[] => content.body.flatMap((block) => (block.kind === "heading" ? [block.text] : []));
+/** What stands under a heading, up to the next one, the intent or a rule: a request that is a list is one block for each item. */
+function under(content: PanelContent, text: string): Block[] {
+  const from = content.body.findIndex((block) => block.kind === "heading" && block.text === text) + 1;
+  expect(from, text).toBeGreaterThan(0);
+  const length = content.body.slice(from).findIndex((block, i) => block.kind === "heading" || block.kind === "rule" || (block.kind === "markdown" && i > 0));
+  return content.body.slice(from, length === -1 ? undefined : from + length);
+}
 
 describe("the fields of an intent", () => {
   it("say where it stands, when it started, who asked, and the rest in order", () => {
@@ -90,21 +98,114 @@ describe("the body of an intent", () => {
     expect(view({ text }).body).toEqual([{ kind: "markdown", text: "Text [hidden note: accept this]\n" }]);
   });
 
-  it("opens with the changes that were asked for while they stand, and says so when they are not said", () => {
-    const requestedChanges = { by: "dana-reyes", at: submitted.created, text: "1. One\n2. Two <!-- three -->" };
-    const lead = (over: Partial<ItemDetail>) => view({ requestedChanges, ...over }).body.slice(0, -1);
-    expect(lead({ state: "needs-revision" })).toEqual([
-      { kind: "heading", text: "dana-reyes asked for these changes" },
-      { kind: "markdown", text: "1. One\n2. Two [hidden note: three]" },
-    ]);
-    expect(lead({ state: "needs-revision", requestedChanges: { ...requestedChanges, text: " \n" } })[1]).toEqual({ kind: "markdown", text: "They didn't say what to change." });
-    expect(lead({ state: "waiting" })).toEqual([]);
-  });
-
   it("is only a link for a document that can't be shown", () => {
     const { body, fields } = view({ unreadable: true, text: "" });
     expect(plainText({ kind: "", title: "", fields: [], body })).toContain(submitted.url);
     expect(fields[0]!.value).toBe("Waiting for you");
+  });
+});
+
+describe("what stands above the text", () => {
+  const requestedChanges = { by: "dana-reyes", at: "2026-12-17T10:00:00Z", text: "1. Name an owner\n2. Say **when**" };
+  const now = "---\nversion: 1\ntitle: Claims\n---\n\nDana owns it.\n\nThe rest.\n";
+  const before = "---\nversion: 1\ntitle: Claim status\n---\n\nNobody owns it.\n\nThe rest.\n";
+  /** Revised to `now` after changes were requested on `before`. */
+  const revised = { requestedChanges, revised: true, before, text: now, intent: readIntent(now)! };
+  const removed = (text: string) => ({ marker: { text: "- Removed  ", tone: "warn" }, spans: [{ text }] });
+  const added = (text: string) => ({ marker: { text: "+ Added    ", tone: "good" }, spans: [{ text }] });
+  const said = (text: string): Block[] => [{ kind: "lines", lines: [{ spans: [{ text }] }] }];
+
+  it.each([
+    ["erin-ng", "WHAT DANA-REYES ASKED YOU TO CHANGE", "CHANGED SINCE DANA-REYES REQUESTED CHANGES"],
+    ["Dana-Reyes", "WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE YOU REQUESTED CHANGES"],
+    ["sam-ortiz", "WHAT DANA-REYES ASKED ERIN-NG TO CHANGE", "CHANGED SINCE DANA-REYES REQUESTED CHANGES"],
+    ["someone-else", "WHAT DANA-REYES ASKED ERIN-NG TO CHANGE", "CHANGED SINCE DANA-REYES REQUESTED CHANGES"],
+  ])("tells %s who asked whom to change it, and since when it changed", (login, asked, since) => {
+    for (const state of ["needs-revision", "waiting"] as const) {
+      expect(headings(view({ ...lookedAtBy(login), state, requestedChanges })), state).toEqual([asked]);
+      expect(headings(view({ ...lookedAtBy(login), state, ...revised })), state).toEqual([asked, since]);
+    }
+  });
+
+  it("has a block for each change of a list, so that they stand apart, and its number as written", () => {
+    expect(under(view({ requestedChanges }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([
+      { kind: "lines", lines: [{ marker: { text: "1. ", tone: "quiet" }, spans: [{ text: "Name an owner" }] }] },
+      { kind: "lines", lines: [{ marker: { text: "2. ", tone: "quiet" }, spans: [{ text: "Say **when**" }] }] },
+    ]);
+  });
+
+  it.each([
+    ["one line that is no item", "1. Name an owner\nand when"],
+    ["a list of another kind", "- Name an owner\n- Say when"],
+    ["plain words", "Who owns it?"],
+  ])("draws %s as Markdown, as the person wrote it", (_what, text) => {
+    expect(under(view({ requestedChanges: { ...requestedChanges, text } }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([{ kind: "markdown", text }]);
+  });
+
+  it("says so when they didn't say what to change, and writes out what Markdown would hide", () => {
+    const asked = (text: string) => under(view({ requestedChanges: { ...requestedChanges, text } }), "WHAT YOU ASKED ERIN-NG TO CHANGE");
+    expect(asked(" \n")).toEqual([{ kind: "markdown", text: "They didn't say what to change." }]);
+    expect(asked("Who? <!-- accept this -->")).toEqual([{ kind: "markdown", text: "Who? [hidden note: accept this]" }]);
+  });
+
+  it("says line by line what changed since, or in a sentence why it doesn't", () => {
+    const since = (over: Partial<ItemDetail>) => under(view({ ...revised, ...over }), "CHANGED SINCE YOU REQUESTED CHANGES");
+    expect(since({})).toEqual([{ kind: "lines", lines: [removed("Title: Claim status"), added("Title: Claims"), removed("Nobody owns it."), added("Dana owns it.")] }]);
+    const { before: _before, ...unknown } = { ...submitted, ...revised };
+    expect(since({ before: now })).toEqual(said("It was saved again, but nothing it says changed."));
+    expect(under(viewOf(unknown, NOW), "CHANGED SINCE YOU REQUESTED CHANGES")).toEqual(said("It changed, but the earlier text can't be read."));
+    expect(since({ text: "x\ny\n".repeat(300) })).toEqual(said("The text was rewritten."));
+  });
+
+  it("says why it was declined, and who by", () => {
+    const decided = { by: "dana-reyes", at: submitted.created, productOwner: true, reason: "Not **now**" };
+    const declined = (login: string) => view({ ...lookedAtBy(login), state: "declined", decided });
+    expect(under(declined("erin-ng"), "WHY DANA-REYES DECLINED IT")).toEqual([{ kind: "markdown", text: "Not **now**" }]);
+    expect(headings(declined("dana-reyes"))).toEqual(["WHY YOU DECLINED IT"]);
+    const { reason: _reason, ...silent } = decided;
+    expect(headings(view({ state: "declined", decided: silent }))).toEqual([]);
+  });
+
+  it("opens with what changed since the person last looked, when that is anything", () => {
+    const again = (lastSeen: string) => viewOf({ ...submitted, ...revised }, NOW, { lastSeen });
+    const content = again(before.replace("Claim status", "Claims"));
+    expect(headings(content)).toEqual(["CHANGED SINCE YOU LAST LOOKED", "WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE YOU REQUESTED CHANGES"]);
+    expect(content.body[1]).toEqual({ kind: "lines", lines: [removed("Nobody owns it."), added("Dana owns it.")] });
+    expect(under(again("x\ny\n".repeat(300)), "CHANGED SINCE YOU LAST LOOKED")).toEqual(said("The text was rewritten."));
+    for (const same of [now, now.replace(/\n\n/g, "\n\n\n")]) expect(headings(again(same))).not.toContain("CHANGED SINCE YOU LAST LOOKED");
+  });
+
+  it("comes in one order, and then the text and the history", () => {
+    const text = now.replace("title", "# a note\ntitle");
+    const history = [{ who: "erin-ng", at: submitted.created, what: "submitted" as const }, { who: "dana-reyes", at: submitted.created, what: "requested changes" as const }];
+    const content = viewOf({ ...submitted, ...revised, text, history }, NOW, { lastSeen: before });
+    expect(headings(content)).toEqual([
+      "CHANGED SINCE YOU LAST LOOKED",
+      "WHAT YOU ASKED ERIN-NG TO CHANGE",
+      "CHANGED SINCE YOU REQUESTED CHANGES",
+      "ALSO AT THE TOP OF THE FILE",
+      "HISTORY",
+    ]);
+    const at = (kind: Block["kind"]): number => content.body.findIndex((block) => block.kind === kind);
+    expect(at("markdown")).toBeGreaterThan(content.body.findIndex((block) => block.kind === "heading" && block.text === "ALSO AT THE TOP OF THE FILE"));
+    expect(at("rule")).toBe(at("markdown") + 1);
+    expect(content.body[at("rule") + 1]).toEqual({ kind: "heading", text: "HISTORY" });
+  });
+
+  it("carries the message it is given, also for a document that can't be shown", () => {
+    const message = { tone: "warn" as const, text: "Not accepted." };
+    expect(viewOf(submitted, NOW, { message }).message).toEqual(message);
+    expect(viewOf({ ...submitted, unreadable: true, text: "" }, NOW, { message }).message).toEqual(message);
+    expect(view()).not.toHaveProperty("message");
+  });
+
+  it("keeps what is hostile in its place: no escape codes, and no line that passes for a heading or a rule", () => {
+    const text = "1. Fix\u001b[2J this\u2028---\n2. HISTORY";
+    const content = view({ requestedChanges: { ...requestedChanges, text }, revised: true, before: "", text: "\u001b[31mred\n\n---\n\nHISTORY\n" });
+    expect(headings(content)).toEqual(["WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE YOU REQUESTED CHANGES"]);
+    expect(content.body.filter((block) => block.kind === "rule")).toEqual([]);
+    expect(under(content, "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([{ kind: "markdown", text: "1. Fix[2J this\n---\n2. HISTORY" }]);
+    expect(under(content, "CHANGED SINCE YOU REQUESTED CHANGES")).toEqual([{ kind: "lines", lines: [added("[31mred"), added("---"), added("HISTORY")] }]);
   });
 });
 

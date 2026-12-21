@@ -20,8 +20,10 @@ export interface Did extends Happened {
 /** One thing that happened to a work item. `didWords` says it in words. */
 export type HistoryEntry = Did | AskedToLook;
 
-/** The most characters kept of what someone wrote along the way. */
-export const MAX_HISTORY_TEXT = 1000;
+/** The most characters kept of what someone wrote along the way. Once an intent is decided, nothing else says what was asked of it. */
+export const MAX_HISTORY_TEXT = 6000;
+/** On a line of its own, so that a list of changes that was cut can't pass for a whole one. */
+const CUT = "\n...";
 
 /** How far apart two things one person did can be and still be one act to them: GitHub records every step on its own. */
 const CLOSE_MS = 5 * 60 * 1000;
@@ -29,7 +31,7 @@ const CLOSE_MS = 5 * 60 * 1000;
 const oneAct = (a: Happened, b: Happened): boolean => sameLogin(a.who, b.who) && Math.abs(Date.parse(a.at) - Date.parse(b.at)) <= CLOSE_MS;
 
 function did(what: Did["what"], login: string | undefined, at: string, body = ""): Did {
-  const text = cleanBlock(body, MAX_HISTORY_TEXT);
+  const text = cleanBlock(body, MAX_HISTORY_TEXT, CUT);
   return { who: login ?? SOMEONE, at, what, ...(text !== "" ? { text } : {}) };
 }
 

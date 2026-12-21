@@ -4,14 +4,13 @@ import { commentOnPull, mergePull, openPull, requestReviews, submitReview, updat
 import { quoteText } from "../github/text.js";
 import { branchOf, documentUrl, pullUrl } from "./id.js";
 import { cleanTitle } from "./intent.js";
-import { actionsFor, fetchItem, type ActionId, type ItemDetail } from "./item.js";
+import { actionsFor, fetchItem, type ItemDetail } from "./item.js";
 import { bestEffort, dropBranch } from "./save.js";
-import { ownersExcept, sameLogin } from "./state.js";
+import { ownersExcept, sameLogin, type Decision } from "./state.js";
 import { cleanBlock } from "./text.js";
 import {
   ASK_DRAFT,
   ASK_NOT_PERSON,
-  CHANGED,
   GONE,
   NO_CHANGES_GIVEN,
   NO_PULL,
@@ -26,6 +25,7 @@ import {
   askRefused,
   askStanding,
   askedWords,
+  changedMeanwhile,
   changesRequested,
   declineComment,
   declineNotClosed,
@@ -43,6 +43,7 @@ import {
   submittedToNobody,
 } from "./words.js";
 
+/** `changed` is the item as it is now, when the refusal is that it is no longer what the person read. */
 export type Outcome = { ok: true; text: string } | { ok: false; text: string; changed?: ItemDetail };
 
 export interface DecideEnv {
@@ -58,6 +59,7 @@ const MAX_CHANGE = 500;
 const done = (text: string): Outcome => ({ ok: true, text });
 const refuse = (text: string, changed?: ItemDetail): Outcome => ({ ok: false, text, ...(changed !== undefined ? { changed } : {}) });
 const quoted = (message: string): string => (message === "" ? "" : quoteText(message, 160));
+const refuseChanged = (action: Decision, now: ItemDetail | undefined): Outcome => (now === undefined ? refuse(GONE) : refuse(changedMeanwhile(action), now));
 const settled = (item: ItemDetail): boolean => item.state === "accepted" || item.state === "declined";
 
 /**
@@ -65,18 +67,18 @@ const settled = (item: ItemDetail): boolean => item.state === "accepted" || item
  * read, and with words when the action is no longer offered (a lost role, a decision someone else made). A new head
  * with the same blob is fine: the new head is the one the action pins.
  */
-async function look(read: ItemDetail, o: DecideEnv, action: ActionId): Promise<{ item: ItemDetail } | { stop: Outcome }> {
+async function look(read: ItemDetail, o: DecideEnv, action: Decision): Promise<{ item: ItemDetail } | { stop: Outcome }> {
   const item = await fetchItem(o.src, read.id);
   if (item === undefined) return { stop: refuse(GONE) };
-  if (item.blob !== read.blob) return { stop: refuse(CHANGED, item) };
+  if (item.blob !== read.blob) return { stop: refuseChanged(action, item) };
   if (!actionsFor(item).includes(action)) return { stop: refuse(settled(item) ? decidedAlready(item.state, item.decided, item.url) : noLonger(action)) };
   return { item };
 }
 
 /** After GitHub refused a write: if the head or the document moved meanwhile, that is the answer; else `text`. */
-async function movedOr(item: ItemDetail, o: DecideEnv, text: string): Promise<Outcome> {
+async function movedOr(item: ItemDetail, o: DecideEnv, action: Decision, text: string): Promise<Outcome> {
   const now = await fetchItem(o.src, item.id);
-  return now !== undefined && (now.head !== item.head || now.blob !== item.blob) ? refuse(CHANGED, now) : refuse(text);
+  return now !== undefined && (now.head !== item.head || now.blob !== item.blob) ? refuseChanged(action, now) : refuse(text);
 }
 
 /** The logins GitHub took; a failure to ask is no one asked, because what came before must stand. */
@@ -149,7 +151,7 @@ export async function accept(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
   let approved = false;
   if (item.needsApproval && !sameLogin(person, item.author)) {
     const review = await submitReview(o.src, pull, { event: "APPROVE", commit: head });
-    if (!review.ok) return movedOr(item, o, approveRefused(quoted(review.message)));
+    if (!review.ok) return movedOr(item, o, "accept", approveRefused(quoted(review.message)));
     approved = true;
   }
 
@@ -160,7 +162,7 @@ export async function accept(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
     result = await mergePull(o.src, pull, item.mergeMethod, head, words);
   }
   if (!result.ok) {
-    if (result.status === 409) return refuse(CHANGED, await fetchItem(o.src, item.id));
+    if (result.status === 409) return refuseChanged("accept", await fetchItem(o.src, item.id));
     if (result.status !== 405) return refuse(acceptRefused(result.status, quoted(result.message), item.url));
     const now = await fetchItem(o.src, item.id);
     if (now === undefined || !now.needsApproval) return refuse(acceptRefused(result.status, quoted(result.message), item.url));
@@ -185,7 +187,7 @@ export async function requestChanges(read: ItemDetail, changes: string[], o: Dec
   const { item } = checked;
   if (item.pull === undefined || item.head === undefined) return refuse(NO_PULL);
   const review = await submitReview(o.src, item.pull, { event: "REQUEST_CHANGES", body: numbered(kept), commit: item.head });
-  if (!review.ok) return movedOr(item, o, requestChangesRefused(quoted(review.message)));
+  if (!review.ok) return movedOr(item, o, "request-changes", requestChangesRefused(quoted(review.message)));
   return done(changesRequested(item.author, kept.length));
 }
 

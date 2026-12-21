@@ -28,6 +28,9 @@ export interface DraftText {
   domains?: string[];
 }
 
+/** `newer` is the item as it reads now, when someone else saved it first and so nothing was written. */
+export type Saved = { ok: true; item: ItemDetail } | (Failure & { newer?: ItemDetail });
+
 const MAX_NAMES = 50;
 const fail = (text: string): Failure => ({ ok: false, text });
 
@@ -48,7 +51,7 @@ export const dropBranch = (src: GitHubSource, branch: string): Promise<void> => 
  * folder on the main branch or any pull request, a declined one included), a new branch from the main head, then
  * the document. If the document can't be written the new branch is removed again. A GitHub failure throws.
  */
-export async function startWork(src: GitHubSource, d: DraftText, at: Date): Promise<{ ok: true; item: ItemDetail } | Failure> {
+export async function startWork(src: GitHubSource, d: DraftText, at: Date): Promise<Saved> {
   const title = cleanTitle(d.title);
   if (title === "") return fail(NEEDS_TITLE);
   const team = await fetchTeam(src);
@@ -83,11 +86,7 @@ export async function startWork(src: GitHubSource, d: DraftText, at: Date): Prom
  * and the date never change, and an open pull request's title follows the intent's. An accepted or declined item
  * isn't saved. A GitHub failure throws.
  */
-export async function saveWork(
-  src: GitHubSource,
-  read: { id: string; blob: string },
-  d: DraftText,
-): Promise<{ ok: true; item: ItemDetail } | (Failure & { newer?: ItemDetail })> {
+export async function saveWork(src: GitHubSource, read: { id: string; blob: string }, d: DraftText): Promise<Saved> {
   const item = await fetchItem(src, read.id);
   if (item === undefined) return fail(GONE);
   if (item.state === "accepted" || item.state === "declined") return fail(decidedNoSave(item.url));

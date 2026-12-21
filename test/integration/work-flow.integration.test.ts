@@ -34,7 +34,13 @@ const REVISED = "# Claim status\n\nShow where a claim stands, and who last touch
 const CHANGES = ["Say what the extra checks cost.", "Name who may see a claim's status."];
 
 type Step = (request: RpcRecord) => Record<string, unknown>;
-const select = (text: string): Step => (r) => ({ value: (r.options as string[]).find((option) => option.includes(text)) });
+/** Picks an option of a list, or a button of an intent once what the panel says holds every one of `shown`. */
+const select =
+  (text: string, ...shown: string[]): Step =>
+  (r) => {
+    for (const part of shown) expect(r.title).toContain(part);
+    return { value: (r.options as string[]).find((option) => option.includes(text)) };
+  };
 const confirm = (confirmed: boolean): Step => () => ({ confirmed });
 const input = (value: string): Step => () => ({ value });
 
@@ -142,7 +148,7 @@ describe("work, from the idea to the decision", () => {
       await answer(input("claims-team"));
       await answer(input(""));
       await answer(confirm(true));
-      await answer(select("Accept"));
+      await answer(select("Accept", "> Saved as a draft. Choose Accept when it's ready."));
       await answer(confirm(true));
       await finished(rpc);
 
@@ -179,7 +185,7 @@ describe("work, from the idea to the decision", () => {
       let answer = answerer(rpc);
       await started(rpc);
       rpc.send({ type: "prompt", message: "I have an idea: show where a claim stands" });
-      await answer(select("Submit"));
+      await answer(select("Submit", "> Saved as a draft. Nobody has been asked to look at it yet. Choose Submit to send it."));
       await finished(rpc);
       expect(h.repo.pulls).toHaveLength(1);
       expect(h.repo.pulls[0]!.requested).toEqual(["dana-reyes"]);
@@ -210,8 +216,8 @@ describe("work, from the idea to the decision", () => {
       await notice(rpc, "1 of your intents needs revision");
       rpc.send({ type: "prompt", message: "/work" });
       await answer(select("Claim status"));
-      await answer(select("Revise"));
-      await answer(select("Submit"));
+      await answer(select("Revise", `WHAT DANA-REYES ASKED YOU TO CHANGE\n\n1. ${CHANGES[0]!}\n\n2. ${CHANGES[1]!}`));
+      await answer(select("Submit", "> Saved. dana-reyes hasn't been asked to look again. Choose Submit to send it.", "CHANGED SINCE DANA-REYES REQUESTED CHANGES"));
       await finished(rpc);
       await rpc.close();
 
@@ -233,7 +239,8 @@ describe("work, from the idea to the decision", () => {
 
       rpc.send({ type: "prompt", message: "/work" });
       await answer(select("Claim status"));
-      await answer(select("Accept"));
+      const requested = `Requested 2 changes\n   1. ${CHANGES[0]!}\n   2. ${CHANGES[1]!}`;
+      await answer(select("Accept", "CHANGED SINCE YOU REQUESTED CHANGES\n\n- Removed  Show where a claim stands.", "Revised it, then submitted it again", requested));
       await answer(confirm(true));
       await notice(rpc, "Accepted: Claim status");
 

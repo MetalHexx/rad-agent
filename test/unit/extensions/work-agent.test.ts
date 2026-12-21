@@ -144,8 +144,7 @@ describe("work_item: save", () => {
     const answer = await t.item({ action: "save", title: "Claim status", text: "# Claim status\n\nShow where a claim stands.\n" });
     expect(h.repo.branches()).toContain(`work/${ID}`);
     expect(documentOf(ID)).toContain("Show where a claim stands.");
-    expect(answer).toContain(`as ${ID}`);
-    expect(answer).toContain(words.CLOSED);
+    expect(answer).toBe(`Started "Claim status" as ${ID}. The person closed the panel. No decision was made. It's in /work. Don't save it again.`);
     expect(t.session.read.get(ID)).toBe((await read(h, ID)).blob);
   });
 
@@ -181,8 +180,7 @@ describe("work_item: save", () => {
     await t.item({ action: "read", id: ID });
     const answer = await t.item({ action: "save", id: ID, title: "Claim status", text: "# Claim status\n\nNEW TEXT\n" });
     expect(documentOf(ID)).toContain("NEW TEXT");
-    expect(answer).toContain("Saved");
-    expect(answer).toContain(words.CLOSED);
+    expect(answer).toBe(`Saved "Claim status" as ${ID}. The person closed the panel. No decision was made. It's in /work. Don't save it again.`);
   });
 
   it("returns the newer text and saves nothing for an item it hasn't read, or one that changed since", async () => {
@@ -196,7 +194,7 @@ describe("work_item: save", () => {
 
     h.repo.write(`work/2026/${ID}/intent.md`, (await read(h, ID)).text.replace("ORIGINAL", "SOMEONE ELSE'S"), `work/${ID}`);
     const changed = await t.item({ action: "save", id: ID, title: "Claim status", text: "MINE" });
-    expect(changed).toContain(words.CHANGED);
+    expect(changed).toContain(words.CHANGED_SAVE);
     expect(changed).toContain("SOMEONE ELSE'S");
     expect(documentOf(ID)).not.toContain("MINE");
   });
@@ -247,7 +245,7 @@ describe("work_item: read, show and find", () => {
   it("shows an item on screen and reports what the person chose, without marking it read", async () => {
     await seed(h, ID, { title: "Claim status" });
     const t = build("dana-reyes");
-    expect(await t.item({ action: "show", id: ID })).toBe(words.CLOSED);
+    expect(await t.item({ action: "show", id: ID })).toBe("The person closed the panel. No decision was made.");
     expect(t.session.read.size).toBe(0);
   });
 
@@ -322,7 +320,7 @@ describe("work_item: request_changes and look", () => {
     h.repo.write(`work/2026/${ID}/intent.md`, (await read(h, ID)).text.replace("ORIGINAL", "REWRITTEN"), `work/${ID}`);
     t.answers.confirm.push(true);
     const answer = await t.item(request);
-    expect(answer).toContain(words.CHANGED);
+    expect(answer).toMatch(/^Nothing was sent\. This changed since you last looked at it\. The new version is below\.\n\nWork item /);
     expect(answer).toContain("REWRITTEN");
     expect(t.confirms).toEqual([]);
     expect((await read(h, ID)).state).toBe("waiting");

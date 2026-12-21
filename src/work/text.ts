@@ -28,10 +28,10 @@ export const clean = (text: string): string => sanitizeText(text, MAX_NAME);
 /** A title from GitHub or a document, for a list or a line: one short clean line. */
 export const titleWords = (text: string): string => sanitizeText(text, MAX_TITLE);
 
-/** A longer text from GitHub (a review, a comment, a reason): line breaks kept, invisible characters removed, capped. */
-export function cleanBlock(text: string, max = MAX_BLOCK): string {
+/** A longer text from GitHub (a review, a comment, a reason): line breaks kept, invisible characters removed, capped. One that was cut ends in `cut`. */
+export function cleanBlock(text: string, max = MAX_BLOCK, cut = "..."): string {
   const characters = [...withoutInvisible(text).trim()];
-  return characters.length <= max ? characters.join("") : `${characters.slice(0, max - 3).join("").trimEnd()}...`;
+  return characters.length <= max ? characters.join("") : `${characters.slice(0, max - cut.length).join("").trimEnd()}${cut}`;
 }
 
 /** The document as the agent reads it: its own text, with nothing but control and invisible characters removed. It edits this text, so nothing is made visible in it. */

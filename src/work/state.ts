@@ -10,6 +10,9 @@ export type ActionId = "accept" | "submit" | "request-changes" | "ask" | "declin
 /** The actions the agent takes on with the person, once they chose them. */
 export type HandedOver = Extract<ActionId, "ask" | "request-changes" | "revise">;
 
+/** The actions that rest on what the person read, and are refused when it is another text by then. */
+export type Decision = Extract<ActionId, "accept" | "submit" | "request-changes" | "decline">;
+
 /** What of a review decides where an item stands. A deleted account's has no login. */
 interface Reviewed {
   login?: string;

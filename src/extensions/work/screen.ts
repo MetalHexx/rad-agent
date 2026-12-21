@@ -2,14 +2,14 @@ import type { ExtensionContext, KeybindingsManager } from "@earendil-works/pi-co
 import { createPainterForTheme } from "../../tui-components/brand.js";
 import { PANEL_OVERLAY_OPTIONS, PLAIN_KIT, createPanelComponent, plainText, type PanelAction, type PanelKey, type TextKit } from "../../tui-components/panel/index.js";
 import type { ItemDetail } from "../../work/item.js";
-import { viewOf } from "../../work/view.js";
+import { viewOf, type Showing } from "../../work/view.js";
 import { blockedMessage, linkLine } from "../../work/words.js";
 import type { WorkSession } from "./session.js";
 
 /** The most characters of an intent's body that a dialog over RPC carries. */
 const MAX_DIALOG_BODY = 4000;
 
-export interface ScreenOptions {
+export interface ScreenOptions extends Showing {
   actions: PanelAction[];
   /** Runs an action that leaves the panel open. */
   stay(id: string): Promise<void>;
@@ -51,7 +51,7 @@ async function buildKit(session: WorkSession): Promise<TextKit> {
  * text. With no UI at all nothing is decided and that text comes back as `unseen`. Both texts end with the link.
  */
 export async function showItem(session: WorkSession, item: ItemDetail, ctx: ExtensionContext, o: ScreenOptions): Promise<Shown> {
-  const content = viewOf(item, session.now());
+  const content = viewOf(item, session.now(), o);
   const mode = ctx.mode;
 
   if (mode === "tui") {

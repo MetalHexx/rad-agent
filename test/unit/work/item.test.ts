@@ -3,7 +3,7 @@ import type { GitHubSource } from "../../../src/github/client.js";
 import { createBranch } from "../../../src/github/files.js";
 import { deleteBranch, mergePull, openPull, requestReviews, submitReview, updatePull } from "../../../src/github/pulls.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
-import { actionsFor, fetchItem, nextOnceRevised, straysOf, type ActionId, type ItemDetail } from "../../../src/work/item.js";
+import { actionsFor, fetchItem, nextFor, nextOnceRevised, straysOf, type ActionId, type ItemDetail } from "../../../src/work/item.js";
 import type { WorkState } from "../../../src/work/state.js";
 import { read, seed, setup, type Harness } from "./harness.js";
 
@@ -105,6 +105,31 @@ describe("fetchItem", () => {
     const merged = await read(h, ID);
     expect(merged).toMatchObject({ state: "accepted", decided: { by: "erin-ng", productOwner: false } });
     expect(merged.history.at(-1)).toMatchObject({ who: "erin-ng", what: "accepted" });
+  });
+});
+
+describe("the item's page on GitHub", () => {
+  it("is the pull request while people decide on it and once it is declined, and the document once it is accepted", async () => {
+    const pull = "https://github.com/Acme/team/pull/1";
+    const h = setup();
+    await seed(h, ID);
+    expect((await read(h, ID)).url).toBe(pull);
+    await updatePull(h.src, 1, { state: "closed" });
+    expect((await read(h, ID)).url).toBe(pull);
+
+    const accepted = setup();
+    await seed(accepted, ID);
+    await mergePull(accepted.src, 1, "squash", (await read(accepted, ID)).head!);
+    // Its branch is still there: what was accepted is the document on the main branch.
+    expect(accepted.repo.branches()).toContain(branchOf(ID));
+    expect(await read(accepted, ID)).toMatchObject({ state: "accepted", url: `https://github.com/Acme/team/blob/main/${documentPathOf(ID)}` });
+  });
+
+  it("is still the pull request of an accepted item whose document has gone from the main branch", async () => {
+    const h = setup();
+    await seed(h, ID);
+    h.repo.pulls[0]!.merged = true;
+    expect(await read(h, ID)).toMatchObject({ state: "accepted", url: "https://github.com/Acme/team/pull/1" });
   });
 });
 
@@ -283,4 +308,9 @@ describe("nextOnceRevised", () => {
     ["someone else's draft", { state: "draft", owner: false, mine: false }, undefined],
     ["one that needs revision and isn't revised yet", { state: "needs-revision", owner: false, mine: true }, "submit"],
   ] as const)("for %s", (_name, o, expected) => expect(nextOnceRevised(item(o))).toBe(expected));
+
+  it("is not there yet while it still has to be revised", () => {
+    expect(nextFor(item({ state: "needs-revision", owner: false, mine: true }))).toBeUndefined();
+    expect(nextFor(item({ state: "needs-revision", owner: false, mine: true, revised: true }))).toBe("submit");
+  });
 });

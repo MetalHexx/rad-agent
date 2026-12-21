@@ -128,11 +128,11 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     return got.value === undefined ? { stop: words.GONE } : { item: got.value };
   }
 
-  /** Whether `item` is what the agent last read; when it isn't, the answer that shows how it reads now. */
-  function stale(item: ItemDetail): string | undefined {
+  /** Nothing when `item` is what the agent last read. Otherwise the answer that shows how it reads now, after `changed` when the agent read an earlier text. */
+  function stale(item: ItemDetail, changed: string): string | undefined {
     const known = session.read.get(item.id);
     if (known === item.blob) return undefined;
-    return `${known === undefined ? words.NOT_READ : words.CHANGED}\n\n${given(item)}`;
+    return `${known === undefined ? words.NOT_READ : changed}\n\n${given(item)}`;
   }
 
   // ---- the actions -----------------------------------------------------------------------------------------------------
@@ -149,7 +149,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
       case "look": {
         if (id === undefined) return words.NEEDS_ID;
         if (parseId(id) === undefined) return words.GONE;
-        if (action === "show") return (await openItem(session, id, ctx)).text;
+        if (action === "show") return words.openedForAgent(await openItem(session, id, ctx));
         if (action === "read") {
           const got = await fetched(id);
           return "stop" in got ? got.stop : given(got.item);
@@ -189,7 +189,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     if (id !== undefined) {
       const got = await fetched(id);
       if ("stop" in got) return got.stop;
-      const behind = stale(got.item);
+      const behind = stale(got.item, words.CHANGED_SAVE);
       if (behind !== undefined) return behind;
       if (!sameLogin(got.item.author, got.item.team.login) && !(await ctx.ui.confirm(words.SAVE_OVER_TITLE, words.saveOverMessage(got.item.title, got.item.author)))) return words.SAID_NO;
       over = { id, blob: got.item.blob };
@@ -198,13 +198,11 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const saved = await github("save it", async (src) => (over === undefined ? startWork(src, draft, session.now()) : saveWork(src, over, draft)));
     if (!saved.ok) return words.stillInChat(saved.text);
     const result = saved.value;
-    if (!result.ok) {
-      const newer = (result as { newer?: ItemDetail }).newer;
-      return newer === undefined ? result.text : `${result.text}\n\n${given(newer)}`;
-    }
-    given(result.item);
-    const opened = await openItem(session, result.item.id, ctx);
-    return words.savedWords({ started: over === undefined, title: result.item.title, id: result.item.id, chose: opened.text, ...(note !== undefined ? { note } : {}) });
+    if (!result.ok) return result.newer === undefined ? result.text : `${result.text}\n\n${given(result.newer)}`;
+    const { item } = result;
+    given(item);
+    const opened = await openItem(session, item.id, ctx, { saved: true });
+    return words.savedForAgent({ started: over === undefined, title: item.title, id: item.id, ...(note !== undefined ? { note } : {}) }, opened);
   }
 
   async function requestChangesAction(id: string, changes: string[], ctx: ExtensionContext): Promise<string> {
@@ -214,7 +212,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const got = await fetched(id);
     if ("stop" in got) return got.stop;
     const { item } = got;
-    const behind = stale(item);
+    const behind = stale(item, words.changedMeanwhile("request-changes"));
     if (behind !== undefined) return behind;
     if (!actionsFor(item).includes("request-changes")) return words.noLonger("request-changes");
     if (!(await ctx.ui.confirm(words.requestChangesTitle(item.author), words.requestChangesMessage(item.title, kept)))) return words.SAID_NO;

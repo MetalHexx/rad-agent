@@ -82,6 +82,13 @@ describe("historyOf", () => {
     ]);
   });
 
+  it("cuts what someone wrote at 6,000 characters, on a line that says so", () => {
+    const pull = pullWith({ reviews: [review(DANA, "CHANGES_REQUESTED", 2, `1. ${"x".repeat(5997)}`), review(SAM, "CHANGES_REQUESTED", 3, `1. ${"x".repeat(5998)}`)] });
+    const [, whole, cut] = historyOf(pull, undefined, owner);
+    expect(whole!.text).toBe(`1. ${"x".repeat(5997)}`);
+    expect(cut!.text).toBe(`1. ${"x".repeat(5993)}\n...`);
+  });
+
   it("starts a new revision when something happened between two saves", () => {
     const pull = pullWith({ commits: [commit(ERIN, 10), commit(ERIN, 11), commit(ERIN, 20)], commentList: [{ login: DANA, at: at(15), body: "Better" }] });
     expect(told(historyOf(pull, undefined, owner))).toEqual(["erin-ng: submitted", "erin-ng: revised", "dana-reyes: commented", "erin-ng: revised"]);

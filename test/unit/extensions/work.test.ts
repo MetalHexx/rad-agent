@@ -14,9 +14,10 @@ import * as teamWords from "../../../src/team/words.js";
 import type { TextKit } from "../../../src/tui-components/panel/index.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { requestChanges } from "../../../src/work/decide.js";
-import { CHANGED, LABELS, OPTION_CLOSE, OPTION_START } from "../../../src/work/words.js";
+import { LABELS, OPTION_CLOSE, OPTION_START } from "../../../src/work/words.js";
 import { DAY, REPO, read, seed, setup, type Harness } from "../work/harness.js";
-import { createFakePi, fakeTheme, stripAnsi } from "./fake-pi.js";
+import { createFakePi } from "./fake-pi.js";
+import { choose, terminal, until } from "./work-harness.js";
 
 const ID = "2026-12-17-claim-status";
 let root: string;
@@ -344,19 +345,21 @@ describe("an item over RPC", () => {
     }
   });
 
-  it("shows the new version when the intent changed under the person, and keeps a typed reason", async () => {
+  it("shows the new version when the intent changed under the person, says so over it, and keeps a typed reason", async () => {
     await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nFirst version.\n" });
     const t = start("dana-reyes");
     t.answers.select.push(label("decline") as never, label("close") as never);
     t.answers.input.push("Not this quarter");
     t.fake.confirm.mockImplementationOnce(async () => {
-      h.repo.write(documentPathOf(ID), "---\nversion: 1\ntitle: Claim status\n---\n\n# Claim status\n\nSecond version.\n", branchOf(ID));
+      h.repo.write(documentPathOf(ID), h.repo.file(documentPathOf(ID), branchOf(ID))!.replace("First", "Second"), branchOf(ID));
       return true;
     });
     await opens(t, "Claim status");
 
-    expect(t.notes()).toContain(CHANGED);
-    expect(t.asked[2]!.title).toContain("Second version.");
+    const { title } = t.asked[2]!;
+    expect(title).toMatch(/^Claim status\n! Not declined\. This changed since you last looked at it\. The new version is below\.\nStatus: /);
+    expect(title).toContain("CHANGED SINCE YOU LAST LOOKED\n\n- Removed  First version.\n+ Added    Second version.\n\n");
+    expect(t.notes()).toEqual([]);
     expect(h.repo.pulls[0]!.state).toBe("open");
     expect(t.fake.ctx.ui.getEditorText()).toBe("Not this quarter");
   });
@@ -421,8 +424,8 @@ describe("an item over RPC", () => {
     await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n" });
     const t = start("dana-reyes", { mode: "print" });
     const result = await openItem(t.session, ID, t.fake.ctx as never);
-    expect(result.text).toContain("Show where a claim stands.");
-    expect(result.text).toContain(`https://github.com/${REPO}/pull/`);
+    expect(result).toMatchObject({ kind: "unseen", text: expect.stringContaining("Show where a claim stands.") });
+    expect(result).toMatchObject({ text: expect.stringMatching(new RegExp(`Open it on GitHub: https://github\\.com/${REPO}/pull/\\d+$`)) });
     expect(t.fake.select).not.toHaveBeenCalled();
   });
 
@@ -430,48 +433,13 @@ describe("an item over RPC", () => {
     await seed(h, ID, { title: "Claim status" });
     const t = start("dana-reyes");
     t.fake.invalidate();
-    await expect(openItem(t.session, ID, t.fake.ctx as never)).resolves.toMatchObject({ text: expect.any(String) });
+    await expect(openItem(t.session, ID, t.fake.ctx as never)).resolves.toMatchObject({ kind: "not done" });
     await expect(t.run()).resolves.toBeUndefined();
     expect(merges()).toBe(0);
   });
 });
 
 describe("the panel in the terminal", () => {
-  const KEYS: Record<string, string> = {
-    "tui.select.cancel": "\u001b",
-    "tui.select.confirm": "\r",
-    "tui.editor.cursorRight": "\u001b[C",
-    "tui.select.down": "\u001b[B",
-  };
-
-  interface Shown {
-    component: { render(width: number): string[]; handleInput(data: string): void };
-    options: { overlay?: boolean; blocked?: { kind: string; message: string } };
-    tui: { terminal: { rows: number }; requestRender: ReturnType<typeof vi.fn> };
-    done: (id: string) => void;
-    text: () => string;
-  }
-
-  function terminal(t: ReturnType<typeof start>): Shown[] {
-    const shown: Shown[] = [];
-    t.fake.custom.mockImplementation((factory: unknown, options: unknown) => {
-      return new Promise((resolve) => {
-        const tui = { terminal: { rows: 40 }, requestRender: vi.fn() };
-        const keybindings = { matches: (data: string, id: string) => KEYS[id] === data };
-        const component = (factory as (...args: unknown[]) => Shown["component"])(tui, fakeTheme, keybindings, resolve);
-        shown.push({ component, options: options as Shown["options"], tui, done: resolve as never, text: () => stripAnsi(component.render(88).join("\n")) });
-      }) as never;
-    });
-    return shown;
-  }
-
-  const choose = (panel: Shown, action: string): void => {
-    for (let i = 0; i < 10 && !panel.text().includes(`[> ${action} <]`); i += 1) panel.component.handleInput("\u001b[C");
-    panel.component.handleInput("\r");
-  };
-
-  const until = async (check: () => unknown): Promise<void> => vi.waitFor(() => expect(check()).toBeTruthy());
-
   it("opens an overlay that tells the terminal pi is waiting, and accepts through it", async () => {
     await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n" });
     const t = start("dana-reyes", { mode: "tui" });
