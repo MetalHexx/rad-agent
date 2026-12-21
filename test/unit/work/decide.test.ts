@@ -60,11 +60,12 @@ describe("the whole cycle on GitHub", () => {
     const again = await submit(revised.item, h.env());
     expect(again.ok).toBe(true);
     expect(h.repo.pulls[0]!.requested).toContain("dana-reyes");
-    expect(await read(h, ID)).toMatchObject({ state: "waiting", revised: false });
 
     h.as("dana-reyes");
     const ready = await read(h, ID);
-    expect(ready).toMatchObject({ needsApproval: true, strays: false });
+    expect(ready).toMatchObject({ state: "waiting", standing: [], needsApproval: true, strays: false });
+    expect(ready).toMatchObject({ requestedChanges: back.requestedChanges, revised: true, before: back.text });
+    expect(actionsFor(ready)).toEqual(["accept", "request-changes", "ask", "decline", "github", "close"]);
     const accepted = await accept(ready, h.env());
     expect(accepted.ok).toBe(true);
     expect(reviewEvents(h)).toEqual(["REQUEST_CHANGES", "APPROVE"]);
@@ -77,6 +78,9 @@ describe("the whole cycle on GitHub", () => {
     const done = await read(h, ID);
     expect(done).toMatchObject({ state: "accepted", decided: { by: "dana-reyes", productOwner: true } });
     expect(done.text).toBe(revised.item.text);
+    expect(done).toMatchObject({ waitingOn: [], standing: [], revised: false });
+    expect(done).not.toHaveProperty("requestedChanges");
+    expect(done.history.map((row) => row.what)).toEqual(["submitted", "requested changes", "revised", "submitted again", "accepted"]);
     expect(h.world.unexpected).toEqual([]);
   });
 

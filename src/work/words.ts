@@ -6,7 +6,8 @@
  */
 import { sanitizeText } from "../github/text.js";
 import { PRODUCT } from "../product.js";
-import type { ActionId, HandedOver, WorkState } from "./state.js";
+import type { Did, HistoryEntry } from "./history.js";
+import { sameLogin, type ActionId, type HandedOver, type WorkState } from "./state.js";
 import { cleanBlock, dataBlock, titleWords, visibleDocument } from "./text.js";
 
 const MAX_NAME = 100;
@@ -42,10 +43,14 @@ export function stateWords(state: WorkState, decided?: Decider): string {
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
-/** People's names in a sentence: "A", "A and B", "A, B and C". */
-const joinedNames = (names: readonly string[]): string => {
+/**
+ * People's names in a sentence: "A", "A and B", "A, B and C". Past `limit` the rest are counted, "A, B and 2 others",
+ * but never just one, whose name is no longer than "1 other".
+ */
+const joinedNames = (names: readonly string[], limit = Number.POSITIVE_INFINITY): string => {
   const cleaned = names.map(clean);
-  return cleaned.length < 2 ? cleaned.join("") : `${cleaned.slice(0, -1).join(", ")} and ${cleaned.at(-1)}`;
+  const parts = cleaned.length <= limit + 1 ? cleaned : [...cleaned.slice(0, limit), `${cleaned.length - limit} others`];
+  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
 
 /** How long ago, in the largest whole unit. */
@@ -71,11 +76,28 @@ export interface Listed {
   state: WorkState;
   updated: string;
   comments: number;
+  waitingOn: readonly string[];
+  requestedBy?: string;
 }
 
-/** One row of a list: the title, then the state, who asked and when it last changed. */
-export function listLabel(item: Listed, now: Date): string {
-  return `${titleWords(item.title)} (${STATE_SHORT[item.state]}, ${clean(item.author)}, ${agoWords(item.updated, now)})`;
+/** The most names a list row spells out. */
+const ROW_NAMES = 2;
+
+/** Who a waiting item waits for, to the person looking: any product owner can decide, so for them it is "you". */
+const waitingWords = (waitingOn: readonly string[], productOwner: boolean): string => {
+  if (productOwner) return "waiting for you";
+  return waitingOn.length === 0 ? "waiting for a product owner" : `waiting for ${joinedNames(waitingOn, ROW_NAMES)}`;
+};
+
+/**
+ * One row of a list, for the person looking: the title, then where it stands, who asked for it and when it last
+ * changed. On their own there is no need to say who asked, but there is to say who requested changes.
+ */
+export function listLabel(item: Listed, viewer: { login: string; productOwner: boolean }, now: Date): string {
+  const facts = [item.state === "waiting" ? waitingWords(item.waitingOn, viewer.productOwner) : STATE_SHORT[item.state]];
+  if (!sameLogin(item.author, viewer.login)) facts.push(`asked by ${clean(item.author)}`);
+  else if (item.requestedBy !== undefined) facts.push(`requested by ${clean(item.requestedBy)}`);
+  return `${titleWords(item.title)} (${[...facts, agoWords(item.updated, now)].join(", ")})`;
 }
 
 /** The panel's facts line: the state in words, who asked, how long ago and how many comments. */
@@ -278,6 +300,22 @@ export function handedOverWords(what: HandedOver, o: { author: string; next?: "s
   return `${revising} Nothing is ${o.next === "submit" ? "submitted" : "accepted"} until you choose ${LABELS[o.next]}.`;
 }
 
+// ---- the history -----------------------------------------------------------------------------------------------------
+
+const DID: Record<Did["what"], string> = {
+  submitted: "submitted it",
+  revised: "revised it",
+  "submitted again": "submitted it again",
+  "requested changes": "requested changes",
+  approved: "approved it",
+  commented: "commented",
+  accepted: "accepted it",
+  declined: "declined it",
+};
+
+/** What someone did, to read on from their name. */
+export const didWords = (entry: HistoryEntry): string => (entry.what === "asked to look" ? `asked ${joinedNames(entry.asked)} to take a look` : DID[entry.what]);
+
 // ---- the agent's side ------------------------------------------------------------------------------------------------
 
 /** What the agent reads of one item: the facts as fixed words, and the text, the requested changes and the history as data. */
@@ -291,7 +329,7 @@ export interface AgentItem {
   url: string;
   unreadable?: true;
   requestedChanges?: { by: string; text: string };
-  history: ReadonlyArray<{ who: string; at: string; what: string; text?: string }>;
+  history: readonly HistoryEntry[];
   decided?: Decider;
 }
 
@@ -302,10 +340,11 @@ export function itemForAgent(item: AgentItem): string {
   const domains = item.intent.domains.length === 0 ? "none" : item.intent.domains.map(clean).join(", ");
   const state = stateWords(item.state, item.decided);
   const parts = [`Work item ${clean(item.id)}: ${titleWords(item.title)}. Asked by ${clean(item.author)}. State: ${state}. Domains: ${domains}.`, dataBlock("The intent's text", item.text)];
-  if (item.requestedChanges !== undefined && item.state === "needs-revision") {
-    parts.push(dataBlock(`The changes ${clean(item.requestedChanges.by)} asked for`, cleanBlock(requestedText(item.requestedChanges.text))));
+  if (item.requestedChanges !== undefined) {
+    const since = item.state === "needs-revision" ? "" : ", before it was submitted again";
+    parts.push(dataBlock(`The changes ${clean(item.requestedChanges.by)} asked for${since}`, cleanBlock(requestedText(item.requestedChanges.text))));
   }
-  const history = item.history.map((row) => `${clean(row.who)} (${clean(row.at)}) ${clean(row.what)}${row.text === undefined || row.text === "" ? "" : `: ${oneLineOf(row.text, 600)}`}`);
+  const history = item.history.map((row) => `${clean(row.who)} (${clean(row.at)}) ${didWords(row)}${row.text === undefined ? "" : `: ${oneLineOf(row.text, 600)}`}`);
   parts.push(dataBlock("The history, oldest first", history.length === 0 ? "Nothing yet." : history.join("\n")));
   return parts.join("\n\n");
 }

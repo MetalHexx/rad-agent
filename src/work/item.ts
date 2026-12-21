@@ -6,11 +6,18 @@ import { MAX_HISTORY_TEXT, findDeclineComment, historyOf, type HistoryEntry } fr
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
-import { itemOf, ownersOf, pickPull, sameLogin, standingRequests, stateOf, type ActionId } from "./state.js";
+import { itemOf, latestOf, ownersOf, peopleOf, pickPull, sameLogin, standingRequests, stateOf, type ActionId } from "./state.js";
 import { cleanBlock, titleWords } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 
 export type { ActionId } from "./state.js";
+
+interface RequestedChanges {
+  by: string;
+  at: string;
+  text: string;
+  commit?: string;
+}
 
 export interface ItemDetail extends WorkItem {
   team: TeamNow;
@@ -23,13 +30,16 @@ export interface ItemDetail extends WorkItem {
   head?: string;
   /** The item's page on GitHub. */
   url: string;
-  /** The latest request for changes, while one stands; `commit` is the version it was made on. */
-  requestedChanges?: { by: string; at: string; text: string; commit?: string };
-  /** The product owners whose request for changes still stands (see `standingRequests`). */
+  /**
+   * While it is open, the latest changes a product owner requested and has not approved since. Ones that still stand
+   * come before ones it was submitted again after. `commit` is the version they were requested on.
+   */
+  requestedChanges?: RequestedChanges;
+  /** The product owners whose request for changes still stands (see `standingRequests`): none once it was submitted again. */
   standing: string[];
-  /** The document has changed since those changes were requested. */
+  /** The document has changed since `requestedChanges`. */
   revised: boolean;
-  /** The text the changes were requested on, when it differs. */
+  /** The text `requestedChanges` was about, when it differs. */
   before?: string;
   history: HistoryEntry[];
   decided?: { by: string; at: string; productOwner: boolean; reason?: string };
@@ -66,6 +76,23 @@ function mergeMethodOf(methods: { squash: boolean; merge: boolean; rebase: boole
 const textOf = (read: BlobRead): string => (read.kind === "text" ? read.text : "");
 const blobOf = (read: BlobRead): string => (read.kind === "none" ? "" : read.oid);
 
+/** See `ItemDetail.requestedChanges`. A request no longer stands once its author is asked to look again, but it still says what was asked. */
+function requestedOn(pull: PullData, isProductOwner: (login: string) => boolean): RequestedChanges | undefined {
+  const review = latestOf(standingRequests(pull, isProductOwner)) ?? latestOf(standingRequests({ ...pull, requested: [] }, isProductOwner));
+  if (review === undefined) return undefined;
+  return { by: review.login, at: review.at, text: cleanBlock(review.body), ...(review.commit !== undefined ? { commit: review.commit } : {}) };
+}
+
+type Revision = Pick<ItemDetail, "revised" | "before">;
+
+/** Whether the document now, `blob` at `head`, is another than the one changes were requested on at `commit`, and how that one read. */
+async function revisionSince(src: GitHubSource, id: string, commit: string | undefined, now: { head: string | undefined; blob: string }): Promise<Revision> {
+  if (commit === undefined || now.head === undefined || commit === now.head) return { revised: false };
+  const then = COMMIT.test(commit) ? (await fetchTexts(src, [{ at: commit, path: documentPathOf(id) }])).texts[0] : undefined;
+  if (then !== undefined && blobOf(then) === now.blob) return { revised: false };
+  return { revised: true, ...(then?.kind === "text" ? { before: then.text } : {}) };
+}
+
 /**
  * Everything GitHub says of one work item, read live, or undefined when GitHub holds nothing for it: no branch, no
  * document on the main branch and no pull request of its own (a declined one counts). An id that is not an id is
@@ -81,8 +108,7 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
   if (data.ref === undefined && !onMain && pull === undefined) return undefined;
 
   const owner = ownersOf(team);
-  const reviews = pull?.reviews.map((review) => ({ ...review, login: review.login ?? "" })) ?? [];
-  const state = stateOf({ onMain, ...(pull ? { pull: { state: pull.state, requested: pull.requested, reviews } } : {}) }, owner);
+  const state = stateOf({ onMain, ...(pull !== undefined ? { pull } : {}) }, owner);
 
   let source: BlobRead = { kind: "none" };
   if (state === "accepted" && onMain) source = data.onMain;
@@ -98,23 +124,8 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
   const head = open?.headOid ?? data.ref?.oid ?? pull?.headOid;
   const blob = blobOf(source);
 
-  const standing = open === undefined ? [] : standingRequests({ requested: open.requested, reviews }, owner);
-  let latest: (typeof reviews)[number] | undefined;
-  for (const review of standing) if (latest === undefined || review.at >= latest.at) latest = review;
-  const requestedChanges: ItemDetail["requestedChanges"] =
-    state === "needs-revision" && latest !== undefined
-      ? { by: latest.login === "" ? SOMEONE : latest.login, at: latest.at, text: cleanBlock(latest.body), ...(latest.commit !== undefined ? { commit: latest.commit } : {}) }
-      : undefined;
-
-  let revised = false;
-  let before: string | undefined;
-  if (requestedChanges?.commit !== undefined && head !== undefined && requestedChanges.commit !== head && !unreadable) {
-    const earlier = COMMIT.test(requestedChanges.commit) ? (await fetchTexts(src, [{ at: requestedChanges.commit, path: documentPathOf(id) }])).texts[0] : undefined;
-    if (earlier === undefined || blobOf(earlier) !== blob) {
-      revised = true;
-      if (earlier?.kind === "text") before = earlier.text;
-    }
-  }
+  const requestedChanges = open === undefined ? undefined : requestedOn(open, owner);
+  const revision: Revision = unreadable ? { revised: false } : await revisionSince(src, id, requestedChanges?.commit, { head, blob });
 
   const reason = pull === undefined ? undefined : findDeclineComment(pull);
   let decided: ItemDetail["decided"];
@@ -138,6 +149,7 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
     title: titleWords(intent.title),
     author: pull !== undefined ? (pull.author ?? SOMEONE) : (intent.askedBy ?? SOMEONE),
     state,
+    ...peopleOf(state, pull, team),
     created: pull?.createdAt ?? day,
     updated: pull?.updatedAt ?? data.ref?.date ?? day,
     ...(pull !== undefined ? { pull: pull.number } : {}),
@@ -149,10 +161,9 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
     ...(head !== undefined ? { head } : {}),
     url,
     ...(requestedChanges !== undefined ? { requestedChanges } : {}),
-    standing: standing.map((review) => review.login),
-    revised,
-    ...(before !== undefined ? { before } : {}),
-    history: historyOf(pull, reason),
+    standing: open === undefined ? [] : standingRequests(open, owner).map((review) => review.login),
+    ...revision,
+    history: historyOf(pull, reason, owner),
     ...(decided !== undefined ? { decided } : {}),
     strays: straysOf(pull, id),
     needsApproval: open !== undefined && (open.reviewDecision === "REVIEW_REQUIRED" || open.reviewDecision === "CHANGES_REQUESTED"),

@@ -1,5 +1,5 @@
 import type { TeamNow } from "../team/shared.js";
-import { isProductOwner as listedAsOwner } from "../team/team-file.js";
+import { isProductOwner as listedAsOwner, productOwners } from "../team/team-file.js";
 import { idOfBranch } from "./id.js";
 
 export type WorkState = "draft" | "waiting" | "needs-revision" | "accepted" | "declined";
@@ -10,10 +10,17 @@ export type ActionId = "accept" | "submit" | "request-changes" | "ask" | "declin
 /** The actions the agent takes on with the person, once they chose them. */
 export type HandedOver = Extract<ActionId, "ask" | "request-changes" | "revise">;
 
+/** What of a review decides where an item stands. A deleted account's has no login. */
+interface Reviewed {
+  login?: string;
+  state: string;
+  at: string;
+}
+
 /** What GitHub shows of one work item: whether its document is on the main branch, and its pull request if it has one. */
 export interface ItemOnGitHub {
   onMain: boolean;
-  pull?: { state: "OPEN" | "CLOSED" | "MERGED"; requested: string[]; reviews: Array<{ login: string; state: string; at: string }> };
+  pull?: { state: "OPEN" | "CLOSED" | "MERGED"; requested: readonly string[]; reviews: readonly Reviewed[] };
 }
 
 export const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -24,17 +31,32 @@ export const ownersOf =
   (login: string): boolean =>
     team.file.kind === "ok" && listedAsOwner(team.file.team, login);
 
+/** The product owners but `except`, each once, in the team file's order. */
+export function ownersExcept(team: TeamNow, except: readonly string[]): string[] {
+  if (team.file.kind !== "ok") return [];
+  const seen = new Set(except.map((login) => login.toLowerCase()));
+  const logins: string[] = [];
+  for (const member of productOwners(team.file.team)) {
+    if (seen.has(member.github.toLowerCase())) continue;
+    seen.add(member.github.toLowerCase());
+    logins.push(member.github);
+  }
+  return logins;
+}
+
+const hasLogin = <T extends Reviewed>(review: T): review is T & { login: string } => review.login !== undefined;
+
 /**
  * The reviews that stand as a request for changes: each product owner's latest review that is not a plain comment,
  * when it asks for changes and that person has not been asked to look again.
  */
-export function standingRequests<T extends { login: string; state: string; at: string }>(
+export function standingRequests<T extends Reviewed>(
   pull: { requested: readonly string[]; reviews: readonly T[] },
   isProductOwner: (login: string) => boolean,
-): T[] {
-  const latest = new Map<string, T>();
+): Array<T & { login: string }> {
+  const latest = new Map<string, T & { login: string }>();
   for (const review of pull.reviews) {
-    if (review.state === "COMMENTED" || review.state === "PENDING" || !isProductOwner(review.login)) continue;
+    if (!hasLogin(review) || review.state === "COMMENTED" || review.state === "PENDING" || !isProductOwner(review.login)) continue;
     const key = review.login.toLowerCase();
     const have = latest.get(key);
     if (have === undefined || review.at >= have.at) latest.set(key, review);
@@ -54,6 +76,34 @@ export function stateOf(item: ItemOnGitHub, isProductOwner: (login: string) => b
   if (pull?.state === "MERGED" || item.onMain) return "accepted";
   if (pull?.state === "CLOSED") return "declined";
   return "draft";
+}
+
+/** The latest of some reviews. */
+export const latestOf = <T extends Reviewed>(reviews: readonly T[]): T | undefined =>
+  reviews.reduce<T | undefined>((latest, review) => (latest === undefined || review.at >= latest.at ? review : latest), undefined);
+
+/** The people an item is with now. */
+export interface ItemPeople {
+  /** The product owners it waits for. Empty unless it is waiting, and when the team has none but its author. */
+  waitingOn: string[];
+  /** Who made the latest request for changes that still stands. */
+  requestedBy?: string;
+}
+
+/**
+ * The people an item in `state` is with, for a list row and for the item whole alike: a waiting one waits for the
+ * product owners asked to look at it, or for all but its author when none was asked; one that needs revision has
+ * someone who requested that.
+ */
+export function peopleOf(state: WorkState, pull: { author?: string; requested: readonly string[]; reviews: readonly Reviewed[] } | undefined, team: TeamNow): ItemPeople {
+  const isOwner = ownersOf(team);
+  if (pull === undefined) return { waitingOn: [] };
+  if (state === "waiting") {
+    const asked = pull.requested.filter(isOwner);
+    return { waitingOn: asked.length > 0 ? asked : ownersExcept(team, pull.author === undefined ? [] : [pull.author]) };
+  }
+  const request = state === "needs-revision" ? latestOf(standingRequests(pull, isOwner)) : undefined;
+  return { waitingOn: [], ...(request !== undefined ? { requestedBy: request.login } : {}) };
 }
 
 /** The facts of a pull request that decide whether it is a work item's. */

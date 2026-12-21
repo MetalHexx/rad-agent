@@ -203,7 +203,8 @@ describe("/work", () => {
 
     const { title, options } = t.asked[0]!;
     expect(options.map((option) => option.split(" (")[0])).toEqual(["Older", "Claim status", "My draft", OPTION_CLOSE]);
-    expect(options[0]).toMatch(/^Older \(waiting, erin-ng, .+ ago\)$/);
+    expect(options[0]).toMatch(/^Older \(waiting for you, asked by erin-ng, .+ ago\)$/);
+    expect(options[2]).toMatch(/^My draft \(draft, .+ ago\)$/);
     expect(title).toContain("2 items wait for you");
     expect(title).toContain("1 more is open");
   });

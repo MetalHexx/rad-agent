@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { GitHubSource } from "../../../src/github/client.js";
 import { createBranch } from "../../../src/github/files.js";
-import { deleteBranch, mergePull, openPull, updatePull } from "../../../src/github/pulls.js";
+import { deleteBranch, mergePull, openPull, requestReviews, submitReview, updatePull } from "../../../src/github/pulls.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { actionsFor, fetchItem, nextOnceRevised, straysOf, type ActionId, type ItemDetail } from "../../../src/work/item.js";
 import type { WorkState } from "../../../src/work/state.js";
-import { read, seed, setup } from "./harness.js";
+import { read, seed, setup, type Harness } from "./harness.js";
 
 const ID = "2026-12-17-claim-status";
 
@@ -73,7 +74,7 @@ describe("fetchItem", () => {
     h.as("dana-reyes");
     const item = await read(h, ID);
     expect(item.author).toBe("someone");
-    expect(item.history[0]).toMatchObject({ who: "someone", what: "asked" });
+    expect(item.history[0]).toMatchObject({ who: "someone", what: "submitted" });
     expect(actionsFor(item)).toContain("request-changes");
   });
 
@@ -107,25 +108,109 @@ describe("fetchItem", () => {
   });
 });
 
+describe("the changes that were requested", () => {
+  /** Erin's intent, which each of `by` requested changes on, in turn. */
+  async function sentBack(...by: string[]) {
+    const h = setup();
+    await seed(h, ID, { title: "Claim status" });
+    const { head } = await read(h, ID);
+    for (const login of by) {
+      h.as(login);
+      await submitReview(h.src, 1, { event: "REQUEST_CHANGES", body: `From ${login}`, commit: head! });
+    }
+    h.as("erin-ng");
+    return h;
+  }
+
+  it("are still known, with the text they were about, once it was submitted again", async () => {
+    const h = await sentBack("dana-reyes");
+    const then = await read(h, ID);
+    expect(then).toMatchObject({ state: "needs-revision", requestedBy: "dana-reyes", waitingOn: [], standing: ["dana-reyes"], revised: false });
+    h.repo.write(documentPathOf(ID), `${then.text}\nMore.\n`, branchOf(ID));
+    await requestReviews(h.src, 1, ["dana-reyes"]);
+
+    const now = await read(h, ID);
+    expect(now).toMatchObject({ state: "waiting", waitingOn: ["dana-reyes"], standing: [], requestedChanges: { by: "dana-reyes", text: "From dana-reyes" }, revised: true, before: then.text });
+    expect(now).not.toHaveProperty("requestedBy");
+    expect(actionsFor(now)).toEqual(["ask", "github", "close"]);
+  });
+
+  it("are not called revised when it was submitted again as it was", async () => {
+    const h = await sentBack("dana-reyes");
+    await requestReviews(h.src, 1, ["dana-reyes"]);
+    const now = await read(h, ID);
+    expect(now).toMatchObject({ state: "waiting", requestedChanges: { by: "dana-reyes" }, revised: false });
+    expect(now).not.toHaveProperty("before");
+  });
+
+  it("are the ones that still stand, even when someone asked again requested theirs later", async () => {
+    const h = await sentBack("dana-reyes", "sam-ortiz");
+    expect((await read(h, ID)).requestedChanges?.by).toBe("sam-ortiz");
+    await requestReviews(h.src, 1, ["sam-ortiz"]);
+    expect(await read(h, ID)).toMatchObject({ state: "needs-revision", requestedBy: "dana-reyes", requestedChanges: { by: "dana-reyes" } });
+    await requestReviews(h.src, 1, ["dana-reyes"]);
+    expect(await read(h, ID)).toMatchObject({ state: "waiting", requestedChanges: { by: "sam-ortiz" } });
+  });
+
+  it("are settled by that person's approval, and gone once it is decided", async () => {
+    const approved = await sentBack("dana-reyes");
+    approved.as("dana-reyes");
+    await submitReview(approved.src, 1, { event: "APPROVE", commit: (await read(approved, ID)).head! });
+    expect(await read(approved, ID)).toMatchObject({ state: "waiting", revised: false });
+    expect(await read(approved, ID)).not.toHaveProperty("requestedChanges");
+
+    const declined = await sentBack("dana-reyes");
+    await updatePull(declined.src, 1, { state: "closed" });
+    expect(await read(declined, ID)).toMatchObject({ state: "declined", standing: [] });
+    expect(await read(declined, ID)).not.toHaveProperty("requestedChanges");
+  });
+});
+
 describe("what GitHub leaves out or fills in oddly", () => {
-  type Answer = { data?: { repository?: { pullRequests?: { nodes: Array<{ reviewRequests: { nodes: unknown[] } }> } } } };
+  type Pull = { reviewRequests: { nodes: unknown[] }; asks: { nodes: unknown[] }; commits: { nodes: Array<{ commit: { committedDate: string } }> } };
+  type Answer = { data?: { repository?: { pullRequests?: { nodes: Pull[] } } } };
+
+  /** The source, with the item's pull request passed through `change` first. */
+  const changing = (h: Harness, change: (pull: Pull) => void): GitHubSource => ({
+    ...h.src,
+    fetch: async (url, init) => {
+      const response = await h.world.fetch(url, init);
+      if (!url.endsWith("/graphql")) return response;
+      const answer = (await response.json()) as Answer;
+      const pull = answer.data?.repository?.pullRequests?.nodes[0];
+      if (pull !== undefined) change(pull);
+      return new Response(JSON.stringify(answer), { status: 200 });
+    },
+  });
 
   it("skips a team that was asked to review, and a node GitHub could not show", async () => {
     const h = setup();
     await seed(h, ID);
     h.repo.pulls[0]!.requested = ["dana-reyes"];
-    const odd = {
-      ...h.src,
-      fetch: async (url: string, init: Parameters<typeof h.world.fetch>[1]) => {
-        const response = await h.world.fetch(url, init);
-        if (!url.endsWith("/graphql")) return response;
-        const answer = (await response.json()) as Answer;
-        answer.data?.repository?.pullRequests?.nodes[0]?.reviewRequests.nodes.push({ requestedReviewer: {} }, null);
-        return new Response(JSON.stringify(answer), { status: 200 });
-      },
-    };
-    const item = await fetchItem(odd, ID);
+    const item = await fetchItem(changing(h, (pull) => void pull.reviewRequests.nodes.push({ requestedReviewer: {} }, null)), ID);
     expect(item).toMatchObject({ state: "waiting", pull: 1 });
+  });
+
+  it("leaves a request to a team out of the history, and calls a deleted account someone", async () => {
+    const h = setup();
+    await seed(h, ID);
+    const when = "2030-01-01T00:00:00Z";
+    const asked = (actor: unknown, requestedReviewer: unknown) => ({ createdAt: when, actor, requestedReviewer });
+    const odd = changing(h, (pull) => {
+      pull.asks.nodes.push(asked({ login: "dana-reyes" }, {}), asked(null, null), null);
+      pull.commits.nodes.push({ commit: { committedDate: "2030-01-02T00:00:00Z", parents: { totalCount: 1 }, author: { user: null } } } as Pull["commits"]["nodes"][number]);
+    });
+    expect((await fetchItem(odd, ID))!.history.slice(1)).toEqual([
+      { who: "someone", at: when, what: "asked to look", asked: ["someone"] },
+      { who: "someone", at: "2030-01-02T00:00:00Z", what: "revised" },
+    ]);
+  });
+
+  it("is a bad answer when a commit does not say how many parents it has", async () => {
+    const h = setup();
+    await seed(h, ID);
+    const odd = changing(h, (pull) => void (pull.commits.nodes = [{ commit: { committedDate: "2030-01-02T00:00:00Z" } }]));
+    await expect(fetchItem(odd, ID)).rejects.toMatchObject({ kind: "bad-response" });
   });
 
   it("is a bad answer, not a guess, when the shape is wrong", async () => {

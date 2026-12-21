@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { itemOf, pickPull, stateOf, type ItemOnGitHub, type WorkState } from "../../../src/work/state.js";
+import type { TeamNow } from "../../../src/team/shared.js";
+import { itemOf, peopleOf, pickPull, stateOf, type ItemOnGitHub, type WorkState } from "../../../src/work/state.js";
 
 const owner = (login: string): boolean => ["dana", "sam"].includes(login);
 const review = (login: string, state: string, at: string) => ({ login, state, at });
-const open = (o: { requested?: string[]; reviews?: Array<{ login: string; state: string; at: string }> } = {}): ItemOnGitHub => ({
+const open = (o: { requested?: string[]; reviews?: Array<{ login?: string; state: string; at: string }> } = {}): ItemOnGitHub => ({
   onMain: false,
   pull: { state: "OPEN", requested: o.requested ?? [], reviews: o.reviews ?? [] },
 });
@@ -20,6 +21,7 @@ describe("stateOf", () => {
     ["a dismissed request for changes", open({ reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "DISMISSED", "3")] }), "waiting"],
     ["a request for changes from someone who is not a product owner", open({ reviews: [review("erin", "CHANGES_REQUESTED", "2")] }), "waiting"],
     ["a request for changes from a former product owner", open({ reviews: [review("former", "CHANGES_REQUESTED", "2")] }), "waiting"],
+    ["a request for changes from a deleted account", open({ reviews: [{ state: "CHANGES_REQUESTED", at: "2" }] }), "waiting"],
     ["one owner asked again, another still standing", open({ requested: ["dana"], reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("sam", "CHANGES_REQUESTED", "3")] }), "needs-revision"],
     ["reviews written in a different case", open({ requested: ["Dana"], reviews: [review("dana", "CHANGES_REQUESTED", "2")] }), "waiting"],
     ["a merged pull request", { onMain: true, pull: { state: "MERGED", requested: [], reviews: [] } }, "accepted"],
@@ -29,6 +31,34 @@ describe("stateOf", () => {
     ["a closed pull request", { onMain: false, pull: { state: "CLOSED", requested: [], reviews: [] } }, "declined"],
   ];
   for (const [name, item, expected] of table) it(`${name} is ${expected}`, () => expect(stateOf(item, owner)).toBe(expected));
+});
+
+describe("peopleOf", () => {
+  const person = (github: string, ...roles: string[]) => ({ name: github, github, roles });
+  const team = { file: { kind: "ok", team: { version: 1, name: "Claims", members: [person("dana", "product-owner"), person("sam", "product-owner"), person("erin")] }, text: "", sha: "" } } as unknown as TeamNow;
+  const pull = (o: { author?: string; requested?: string[]; reviews?: Array<ReturnType<typeof review>> }) => ({ requested: [], reviews: [], ...o });
+
+  it("a waiting one waits for the product owners asked, and nobody else who was", () => {
+    expect(peopleOf("waiting", pull({ author: "erin", requested: ["priya", "Sam"] }), team)).toEqual({ waitingOn: ["Sam"] });
+  });
+
+  it("a waiting one nobody was asked about waits for every product owner but its author", () => {
+    expect(peopleOf("waiting", pull({ author: "erin" }), team)).toEqual({ waitingOn: ["dana", "sam"] });
+    expect(peopleOf("waiting", pull({ author: "Dana", requested: ["priya"] }), team)).toEqual({ waitingOn: ["sam"] });
+    expect(peopleOf("waiting", pull({}), team)).toEqual({ waitingOn: ["dana", "sam"] });
+    expect(peopleOf("waiting", pull({ author: "erin" }), { ...team, file: { kind: "none" } })).toEqual({ waitingOn: [] });
+  });
+
+  it("one that needs revision has whoever made the latest request that still stands", () => {
+    const reviews = [review("dana", "CHANGES_REQUESTED", "2"), review("sam", "CHANGES_REQUESTED", "3")];
+    expect(peopleOf("needs-revision", pull({ author: "erin", reviews }), team)).toEqual({ waitingOn: [], requestedBy: "sam" });
+    expect(peopleOf("needs-revision", pull({ author: "erin", reviews, requested: ["sam"] }), team)).toEqual({ waitingOn: [], requestedBy: "dana" });
+  });
+
+  it("a draft and a decided one are with nobody", () => {
+    expect(peopleOf("draft", undefined, team)).toEqual({ waitingOn: [] });
+    expect(peopleOf("accepted", pull({ author: "erin", requested: ["dana"] }), team)).toEqual({ waitingOn: [] });
+  });
 });
 
 describe("which pull request counts", () => {

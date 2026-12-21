@@ -52,7 +52,7 @@ async function list(session: WorkSession, ctx: ExtensionContext): Promise<void> 
   const now = session.now();
   const rows = new Map<string, WorkItem>();
   for (const item of shown) {
-    const label = listLabel(item, now);
+    const label = listLabel(item, board.team, now);
     rows.set(rows.has(label) ? `${label} [${item.id}]` : label, item);
   }
   const title = listTitle({

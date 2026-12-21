@@ -3,6 +3,7 @@ import { PRODUCT } from "../../../src/product.js";
 import { visibleDocument } from "../../../src/work/text.js";
 import {
   boardNotice,
+  didWords,
   factsLine,
   handedOverWords,
   itemForAgent,
@@ -42,6 +43,14 @@ describe("the panel", () => {
     expect(forAgent).toContain("They didn't say what to change.");
   });
 
+  it("tells the agent what was asked for once it was submitted again, and that it was before", () => {
+    const requestedChanges = { by: "dana-reyes", text: "1. Name an owner" };
+    const forAgent = itemForAgent({ ...item, id: "2026-12-17-t", title: "T", author: "erin-ng", intent: { domains: [] }, requestedChanges, history: [] });
+    expect(forAgent).toContain("The changes dana-reyes asked for, before it was submitted again.");
+    expect(forAgent).toContain("1. Name an owner");
+    expect(panelDocument({ ...item, requestedChanges })).toBe(visibleDocument(item.text));
+  });
+
   it("links to GitHub for a document it cannot show", () => {
     expect(panelDocument({ ...item, unreadable: true })).toContain(item.url);
   });
@@ -49,10 +58,35 @@ describe("the panel", () => {
 
 describe("lists, facts and notices", () => {
   const now = new Date("2026-12-17T12:00:00Z");
-  const waiting = { title: "Claim <b>status</b>", author: "erin-ng", state: "waiting" as const, created: "2026-12-14T12:00:00Z", updated: "2026-12-17T09:00:00Z", comments: 2 };
+  const waiting = { title: "Claim <b>status</b>", author: "erin-ng", state: "waiting" as const, created: "2026-12-14T12:00:00Z", updated: "2026-12-17T09:00:00Z", comments: 2, waitingOn: ["dana-reyes"] };
+  const [dana, erin, sam] = [{ login: "dana-reyes", productOwner: true }, { login: "Erin-Ng", productOwner: false }, { login: "sam-ortiz", productOwner: false }];
 
-  it("labels a row and a facts line", () => {
-    expect(listLabel(waiting, now)).toBe("Claim (b)status(/b) (waiting, erin-ng, 3 hours ago)");
+  it("labels a row for the person looking: what waits for them, who asked, and who requested changes", () => {
+    const label = (item: Parameters<typeof listLabel>[0], viewer: typeof dana) => listLabel({ ...item, title: "T" }, viewer, now);
+    const back = { ...waiting, state: "needs-revision" as const, waitingOn: [], requestedBy: "dana-reyes" };
+    const draft = { ...waiting, state: "draft" as const, waitingOn: [] };
+    expect(label(waiting, dana)).toBe("T (waiting for you, asked by erin-ng, 3 hours ago)");
+    expect(label(waiting, sam)).toBe("T (waiting for dana-reyes, asked by erin-ng, 3 hours ago)");
+    expect(label(waiting, erin)).toBe("T (waiting for dana-reyes, 3 hours ago)");
+    expect(label({ ...waiting, author: "dana-reyes" }, dana)).toBe("T (waiting for you, 3 hours ago)");
+    expect(label(back, erin)).toBe("T (needs revision, requested by dana-reyes, 3 hours ago)");
+    expect(label(back, dana)).toBe("T (needs revision, asked by erin-ng, 3 hours ago)");
+    expect(label(draft, erin)).toBe("T (draft, 3 hours ago)");
+  });
+
+  it.each([
+    [[], "a product owner"],
+    [["a"], "a"],
+    [["a", "b"], "a and b"],
+    [["a", "b", "c"], "a, b and c"],
+    [["a", "b", "c", "d"], "a, b and 2 others"],
+    [["a", "b", "c", "d", "e"], "a, b and 3 others"],
+  ])("names at most two of %j, and three rather than one other", (waitingOn, expected) => {
+    expect(listLabel({ ...waiting, waitingOn }, sam, now)).toContain(`(waiting for ${expected}, asked by`);
+  });
+
+  it("cleans what a row and a facts line show", () => {
+    expect(listLabel({ ...waiting, author: "<b>x</b>", waitingOn: ["a\u200bb"] }, sam, now)).toBe("Claim (b)status(/b) (waiting for ab, asked by (b)x(/b), 3 hours ago)");
     expect(factsLine(waiting, now)).toBe("Waiting for a product owner to decide. Asked by erin-ng, 3 days ago. 2 comments.");
     expect(factsLine({ ...waiting, comments: 0 }, now)).toContain("No comments.");
   });
@@ -65,7 +99,6 @@ describe("lists, facts and notices", () => {
   it("says where a draft and an intent that needs revision stand", () => {
     expect(stateWords("draft")).toBe("a draft, not submitted yet");
     expect(stateWords("needs-revision")).toBe("needs revision");
-    expect(listLabel({ ...waiting, state: "needs-revision" }, now)).toContain("(needs revision, erin-ng, 3 hours ago)");
   });
 
   it("says nothing when there is nothing to say", () => {
@@ -77,6 +110,36 @@ describe("lists, facts and notices", () => {
     expect(boardNotice({ waitingForMe: [revise] })).toBe("1 of your intents needs revision. Open /work to see it.");
     expect(boardNotice({ waitingForMe: [revise, revise] })).toBe("2 of your intents need revision. Open /work to see them.");
     expect(boardNotice({ waitingForMe: [waits, waits, revise] })).toBe("2 intents are waiting for you to decide. 1 of your intents needs revision. Open /work to see them.");
+  });
+});
+
+describe("the history", () => {
+  const [who, at] = ["erin-ng", "2026-12-17T09:00:00Z"];
+
+  it("says each thing to read on from a name", () => {
+    expect(didWords({ who, at, what: "submitted" })).toBe("submitted it");
+    expect(didWords({ who, at, what: "submitted again" })).toBe("submitted it again");
+    expect(didWords({ who, at, what: "asked to look", asked: ["priya-nair", "sam-ortiz"] })).toBe("asked priya-nair and sam-ortiz to take a look");
+  });
+
+  it("is lines the agent can read as sentences, oldest first, with what was written", () => {
+    const forAgent = itemForAgent({
+      id: "2026-12-17-t",
+      title: "T",
+      author: who,
+      state: "waiting",
+      intent: { domains: [] },
+      text: "Body",
+      url: URL,
+      history: [
+        { who, at, what: "submitted" },
+        { who: "dana-reyes", at, what: "asked to look", asked: ["sam-ortiz"] },
+        { who: "sam-ortiz", at, what: "requested changes", text: "1. One\n2. Two" },
+      ],
+    });
+    expect(forAgent).toContain(
+      [`erin-ng (${at}) submitted it`, `dana-reyes (${at}) asked sam-ortiz to take a look`, `sam-ortiz (${at}) requested changes: 1. One / 2. Two`].join("\n"),
+    );
   });
 });
 

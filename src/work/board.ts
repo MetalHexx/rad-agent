@@ -1,14 +1,14 @@
 import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { TeamNow } from "../team/shared.js";
-import { documentPathOf, isWorkId, parseId } from "./id.js";
+import { documentPathOf, parseId } from "./id.js";
 import { readIntent } from "./intent.js";
 import { fetchOpenPulls, fetchTexts, fetchWorkRefs, type PullData } from "./queries.js";
-import { itemOf, ownersOf, sameLogin, stateOf, type WorkState } from "./state.js";
+import { itemOf, ownersOf, peopleOf, sameLogin, stateOf, type ItemPeople, type WorkState } from "./state.js";
 import { titleWords } from "./text.js";
 import { SOMEONE } from "./words.js";
 
 /** One row of a list. */
-export interface WorkItem {
+export interface WorkItem extends ItemPeople {
   id: string;
   title: string;
   author: string;
@@ -44,36 +44,41 @@ function openItems(pulls: PullData[], team: TeamNow): Array<{ id: string; pull: 
 
 /**
  * What waits for the person and what else is going on, read live: up to 100 open pull requests of work items in one
- * request and, unless `drafts` is false (the startup check), the work branches that have none in a second and their
- * documents, as the branch and the main branch hold them, in a third; the person's own drafts are listed. `more` counts the open pull requests the limit left out and, at most,
- * the work branches it left out that cannot belong to an open pull request.
+ * request and, unless `drafts` is false (the startup check), the work branches in a second and, in a third, the
+ * documents of those that never had a pull request, as the branch and the main branch hold them; the person's own
+ * drafts are listed. `more` counts the open pull requests the limit left out and, at most, the work branches it left
+ * out that cannot belong to an open pull request.
  */
 export async function fetchBoard(src: GitHubSource, o: { drafts?: boolean } = {}): Promise<Board> {
   const open = await fetchOpenPulls(src);
   const { team } = open;
   const owner = ownersOf(team);
-  const items: WorkItem[] = openItems(open.pulls, team).map(({ id, pull }) => ({
-    id,
-    title: titleWords(pull.title),
-    author: pull.author ?? SOMEONE,
-    state: stateOf({ onMain: false, pull: { state: pull.state, requested: pull.requested, reviews: pull.reviews.map((review) => ({ ...review, login: review.login ?? "" })) } }, owner),
-    created: pull.createdAt,
-    updated: pull.updatedAt,
-    pull: pull.number,
-    comments: pull.comments,
-  }));
+  const items = openItems(open.pulls, team).map(({ id, pull }): WorkItem => {
+    const state = stateOf({ onMain: false, pull }, owner);
+    return {
+      id,
+      title: titleWords(pull.title),
+      author: pull.author ?? SOMEONE,
+      state,
+      ...peopleOf(state, pull, team),
+      created: pull.createdAt,
+      updated: pull.updatedAt,
+      pull: pull.number,
+      comments: pull.comments,
+    };
+  });
   let more = Math.max(0, open.total - open.pulls.length);
 
   if (o.drafts !== false) {
-    const taken = new Set(items.map((item) => item.id));
     const work = await fetchWorkRefs(src);
     more += Math.min(Math.max(0, work.total - work.refs.length), Math.max(0, work.total - open.total));
-    const drafts = work.refs.filter((ref) => isWorkId(ref.name) && COMMIT.test(ref.oid) && ref.pulls === 0 && !taken.has(ref.name));
+    // A branch with a pull request is no draft: that one is open, listed or counted above, or was decided and the branch left behind.
+    const drafts = work.refs.filter((ref) => ref.pulls === 0 && COMMIT.test(ref.oid));
     const { texts } = await fetchTexts(
       src,
       drafts.flatMap((ref) => [
-        { at: ref.oid, path: documentPathOf(ref.name) },
-        { at: "HEAD", path: documentPathOf(ref.name) },
+        { at: ref.oid, path: documentPathOf(ref.id) },
+        { at: "HEAD", path: documentPathOf(ref.id) },
       ]),
     );
     drafts.forEach((ref, index) => {
@@ -83,8 +88,8 @@ export async function fetchBoard(src: GitHubSource, o: { drafts?: boolean } = {}
       if (state !== "draft") return;
       const intent = read?.kind === "text" ? readIntent(read.text) : undefined;
       if (intent?.askedBy === undefined || !sameLogin(intent.askedBy, team.login)) return;
-      const day = `${parseId(ref.name)!.day}T00:00:00Z`;
-      items.push({ id: ref.name, title: titleWords(intent.title), author: intent.askedBy, state, created: day, updated: ref.date ?? day, comments: 0 });
+      const day = `${parseId(ref.id)!.day}T00:00:00Z`;
+      items.push({ id: ref.id, title: titleWords(intent.title), author: intent.askedBy, state, ...peopleOf(state, undefined, team), created: day, updated: ref.date ?? day, comments: 0 });
     });
   }
 

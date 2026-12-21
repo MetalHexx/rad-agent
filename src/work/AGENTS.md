@@ -5,10 +5,10 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 ## Owns
 
 - `id.ts`: the id `<yyyy-mm-dd>-<short-title>` and everything that follows from it: folder `work/<yyyy>/<id>/`, document `intent.md`, branch `work/<id>`. `intent.ts`: the document (facts between `---` lines, read with `src/team/fields.ts`).
-- `state.ts`: `stateOf`, the one place that says where an item stands, who counts as a product owner (`ownersOf`) and which pull request counts (`itemOf`, `pickPull`). `queries.ts`: the GraphQL (`Board`, `Item`, `Closed`, `Texts`) and the readers of its answers.
-- `board.ts`, `item.ts`: what is waiting, and one item whole (`fetchItem`, `actionsFor`, `nextOnceRevised`). `history.ts`: what happened to it (`historyOf`, `findDeclineComment`). `save.ts`: `startWork`, `saveWork`. `decide.ts`: `submit`, `accept`, `requestChanges`, `decline`, `askToLook`. `find.ts`: `createFinder`.
+- `state.ts`: `stateOf`, the one place that says where an item stands, who it is with (`peopleOf`), who counts as a product owner (`ownersOf`) and which pull request counts (`itemOf`, `pickPull`). `queries.ts`: the GraphQL (`Board`, `Item`, `Closed`, `Texts`) and the readers of its answers.
+- `board.ts`, `item.ts`: what is waiting, and one item whole (`fetchItem`, `actionsFor`, `nextOnceRevised`). `history.ts`: what happened to it (`historyOf`, `findDeclineComment`): GitHub's commits, review requests and reviews folded into what people did, one small function per rule. `save.ts`: `startWork`, `saveWork`. `decide.ts`: `submit`, `accept`, `requestChanges`, `decline`, `askToLook`. `find.ts`: `createFinder`.
 - `awareness.ts`: the always-on tool and prompt text. `instructions.ts`: the four default instructions (`interview`, `intent`, `briefing`, `request-changes`, 1,200 characters at most) and what the agent is told when an item is handed over. `briefing.ts`: what the briefing asks and how the answer is read. `domains.ts`: product areas from the registry's local copy (read, never fetched) and the check of a save's domains.
-- `words.ts`: every sentence, and what is put together from them for the screen (`panelDocument`) and the agent (`itemForAgent`, `foundWords`, `layersWords`). `text.ts`: the cleaners of text from GitHub: `titleWords`, `cleanBlock`, `visibleDocument` for the screen, `agentDocument` and `dataBlock` for the agent.
+- `words.ts`: every sentence, one for each kind of history entry included (`didWords`), and what is put together from them for the screen (`panelDocument`) and the agent (`itemForAgent`, `foundWords`, `layersWords`). `text.ts`: the cleaners of text from GitHub: `titleWords`, `cleanBlock`, `visibleDocument` for the screen, `agentDocument` and `dataBlock` for the agent.
 
 ## Rules
 
@@ -22,12 +22,13 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 
 ## Pitfalls
 
-- With `refPrefix: "refs/heads/work/"` a ref's `name` has no prefix, while `headRefName` does, so GitHub counts no `associatedPullRequests` on it, ever: the board leaves an open pull request's branch out of the drafts because it read that pull request, not because of the count. `requestedReviewer` is `{}` for a team; an `author` can be null (shown as someone).
-- A reader may require only what every query that feeds it selects: the Board asks for a pull request's comment count and not its comments, so `commentList` is empty there.
+- GitHub counts a ref's `associatedPullRequests` by the `name` it shows, which leaves `refPrefix` out, so any prefix past `refs/heads/` counts none, ever. The Board asks for `refs/heads/` with `query: "work/"`, which matches anywhere in a name, and `fetchWorkRefs` keeps only work items' branches. `requestedReviewer` is `{}` for a team; a deleted account is null (shown as someone).
+- `requestedChanges`, `revised` and `before` are kept once an item is submitted again (state `waiting`); only `standing` and `requestedBy` say that a request for changes still stands.
+- A reader may require only what every query that feeds it selects: the Board asks for a pull request's comment count and not its comments, commits or review requests, so `commentList`, `commits` and `asks` are empty there.
 - `reviewDecision` stays `CHANGES_REQUESTED` until the person who asked for changes approves, so an owner accepting after requesting changes approves first.
 - A new pull request can list no files for a moment, and a merge just after one opens can answer 405: both are looked at again, never merged blind.
 - A truncated blob has no usable text: the item is `unreadable` and only linked to.
-- `Board.more` (and the finder's `of`) count open pull requests the limit left out and, at most, work branches it left out that cannot be an open one's, so branches kept after a decision can add to it.
+- `Board.more` (and the finder's `of`) count open pull requests the limit left out and, at most, work branches it left out that cannot be an open one's, so branches kept after a decision and other branches with `work/` in their name can add to it.
 
 ## Tests
 

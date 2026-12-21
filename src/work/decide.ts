@@ -2,12 +2,11 @@ import { isLogin } from "../github/address.js";
 import { GitHubError, type GitHubSource } from "../github/client.js";
 import { commentOnPull, mergePull, openPull, requestReviews, submitReview, updatePull } from "../github/pulls.js";
 import { quoteText } from "../github/text.js";
-import { productOwners } from "../team/team-file.js";
 import { branchOf, documentUrl, pullUrl } from "./id.js";
 import { cleanTitle } from "./intent.js";
 import { actionsFor, fetchItem, type ActionId, type ItemDetail } from "./item.js";
 import { bestEffort, dropBranch } from "./save.js";
-import { sameLogin } from "./state.js";
+import { ownersExcept, sameLogin } from "./state.js";
 import { cleanBlock } from "./text.js";
 import {
   ASK_DRAFT,
@@ -80,18 +79,6 @@ async function movedOr(item: ItemDetail, o: DecideEnv, text: string): Promise<Ou
   return now !== undefined && (now.head !== item.head || now.blob !== item.blob) ? refuse(CHANGED, now) : refuse(text);
 }
 
-function ownersExcept(item: ItemDetail, except: readonly string[]): string[] {
-  if (item.team.file.kind !== "ok") return [];
-  const seen = new Set(except.map((login) => login.toLowerCase()));
-  const logins: string[] = [];
-  for (const member of productOwners(item.team.file.team)) {
-    if (seen.has(member.github.toLowerCase())) continue;
-    seen.add(member.github.toLowerCase());
-    logins.push(member.github);
-  }
-  return logins;
-}
-
 /** The logins GitHub took; a failure to ask is no one asked, because what came before must stand. */
 async function askAll(src: GitHubSource, number: number, logins: string[]): Promise<string[]> {
   let asked: string[] = [];
@@ -112,7 +99,7 @@ async function openFor(item: ItemDetail, src: GitHubSource): Promise<number> {
 
 /**
  * Submits a draft for review: opens its pull request and asks every product owner but the author. For an intent that
- * was revised after a request for changes it asks again: the owners, always including whoever requested them.
+ * was revised after a request for changes it asks them all again, whoever requested them among them.
  */
 export async function submit(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
   const checked = await look(read, o, "submit");
@@ -120,16 +107,13 @@ export async function submit(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
   const { item } = checked;
   if (item.pull === undefined) {
     const number = await openFor(item, o.src);
-    const owners = ownersExcept(item, [item.author]);
+    const owners = ownersExcept(item.team, [item.author]);
     const url = pullUrl(item.team.repo, number);
     if (owners.length === 0) return done(submittedToNobody(url));
     const asked = await askAll(o.src, number, owners);
     return done(asked.length === 0 ? submittedButNotAsked(url) : submittedTo(asked, url));
   }
-  const owners = ownersExcept(item, [item.author]);
-  const requester = item.requestedChanges?.by;
-  if (requester !== undefined && !sameLogin(requester, item.author) && !owners.some((login) => sameLogin(login, requester))) owners.push(requester);
-  const asked = await askAll(o.src, item.pull, owners);
+  const asked = await askAll(o.src, item.pull, ownersExcept(item.team, [item.author]));
   return asked.length === 0 ? refuse(submitAgainRefused(item.url)) : done(submittedTo(asked, item.url));
 }
 
@@ -180,7 +164,7 @@ export async function accept(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
     if (result.status !== 405) return refuse(acceptRefused(result.status, quoted(result.message), item.url));
     const now = await fetchItem(o.src, item.id);
     if (now === undefined || !now.needsApproval) return refuse(acceptRefused(result.status, quoted(result.message), item.url));
-    const others = ownersExcept(item, [item.author, person]);
+    const others = ownersExcept(item.team, [item.author, person]);
     const asked = others.length === 0 ? [] : await askAll(o.src, pull, others);
     return refuse(acceptWaiting({ approved, asked, noOthers: others.length === 0, url: item.url }));
   }

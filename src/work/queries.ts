@@ -11,6 +11,9 @@ export const TEXTS_PER_REQUEST = 50;
 /** How many of a pull request's newest reviews are read, the same for a list and for one item so the state agrees. */
 const REVIEWS = 100;
 
+/** How many of a pull request's newest commits, review requests and comments are read for one item's history. */
+const HISTORY = 50;
+
 const REVIEW_REQUESTS = "reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }";
 const OWNER_AND_NAME = "$owner: String!, $name: String!";
 const COMMIT = "target { oid ... on Commit { committedDate } }";
@@ -35,7 +38,8 @@ export const BOARD_PULLS = withTeam(
 export const BOARD_REFS = withTeam(
   "Board",
   "",
-  `  refs(refPrefix: "refs/heads/work/", first: 100, orderBy: { field: ALPHABETICAL, direction: DESC }) {
+  // The prefix stops at `refs/heads/` because GitHub counts a ref's pull requests by the name it shows, without the prefix.
+  `  refs(refPrefix: "refs/heads/", query: "work/", first: 100, orderBy: { field: ALPHABETICAL, direction: DESC }) {
     totalCount
     nodes { name ${COMMIT} associatedPullRequests(first: 1) { totalCount } }
   }`,
@@ -55,7 +59,9 @@ export const ITEM = withTeam(
       files(first: 20) { nodes { path changeType } }
       ${REVIEW_REQUESTS}
       reviews(last: ${REVIEWS}) { nodes { author { login } state submittedAt body commit { oid } } }
-      comments(last: 50) { totalCount nodes { author { login } createdAt body } }
+      comments(last: ${HISTORY}) { totalCount nodes { author { login } createdAt body } }
+      commits(last: ${HISTORY}) { nodes { commit { committedDate parents(first: 1) { totalCount } author { user { login } } } } }
+      asks: timelineItems(last: ${HISTORY}, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } } } }
       closing: timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { createdAt actor { login } } } }
     }
   }`,
@@ -131,6 +137,18 @@ export interface CommentData {
   at: string;
   body: string;
 }
+export interface CommitData {
+  login?: string;
+  at: string;
+  /** It brings another branch in and changes nothing of its own. */
+  merge: boolean;
+}
+/** Someone asked someone for a review. */
+export interface AskData {
+  login?: string;
+  at: string;
+  asked?: string;
+}
 export interface PullData extends PullFacts {
   title: string;
   createdAt: string;
@@ -149,7 +167,26 @@ export interface PullData extends PullFacts {
   reviewDecision?: string;
   files: Array<{ path: string; changeType: string }>;
   commentList: CommentData[];
+  /** Oldest first, like `asks`. Both are empty where only `Item` asks for them. */
+  commits: CommitData[];
+  asks: AskData[];
   closedBy?: { login?: string; at: string };
+}
+
+function readCommit(node: Record<string, unknown>): CommitData {
+  const what = "a commit";
+  const { commit } = node;
+  if (!isRecord(commit) || !isRecord(commit.parents) || !isCount(commit.parents.totalCount)) throw badResponse(what);
+  const login = isRecord(commit.author) ? loginOf(commit.author.user) : undefined;
+  return { ...(login !== undefined ? { login } : {}), at: text(commit.committedDate, what), merge: commit.parents.totalCount > 1 };
+}
+
+/** A review request; undefined for one to a team, which GitHub shows as `{}`. A deleted account is null. */
+function readAsk(node: Record<string, unknown>): AskData | undefined {
+  const login = loginOf(node.actor);
+  const asked = loginOf(node.requestedReviewer);
+  if (asked === undefined && isRecord(node.requestedReviewer)) return undefined;
+  return { ...(login !== undefined ? { login } : {}), at: text(node.createdAt, "a review request"), ...(asked !== undefined ? { asked } : {}) };
 }
 
 function readPull(node: Record<string, unknown>): PullData {
@@ -196,11 +233,14 @@ function readPull(node: Record<string, unknown>): PullData {
     changedFiles: isCount(node.changedFiles) ? node.changedFiles : 0,
     ...(typeof node.reviewDecision === "string" ? { reviewDecision: node.reviewDecision } : {}),
     files: nodesOf(node.files, what).map((file) => ({ path: text(file.path, what), changeType: text(file.changeType, what) })),
-    // Only `Item` asks for the comments themselves; the Board asks for their count, and a pull request with no list has none.
+    // Only `Item` asks for the comments themselves, the commits and the review requests: the Board asks for the count of
+    // comments and nothing of the rest, and a pull request with no list has none.
     commentList: (comments.nodes === undefined ? [] : nodesOf(comments, what)).map((comment) => {
       const login = loginOf(comment.author);
       return { ...(login !== undefined ? { login } : {}), at: text(comment.createdAt, what), body: typeof comment.body === "string" ? comment.body : "" };
     }),
+    commits: nodesOf(node.commits, what).map(readCommit),
+    asks: nodesOf(node.asks, what).flatMap((ask) => readAsk(ask) ?? []),
     ...(closing !== undefined && typeof closing.createdAt === "string" ? { closedBy: { ...(closer !== undefined ? { login: closer } : {}), at: closing.createdAt } } : {}),
   };
 }
@@ -216,25 +256,31 @@ export async function fetchOpenPulls(src: GitHubSource): Promise<{ team: TeamNow
 }
 
 export interface RefData {
-  /** The branch name without `work/`: a work item's id when it matches. */
-  name: string;
+  /** The work item the branch belongs to. */
+  id: string;
   oid: string;
   date?: string;
+  /** How many pull requests were ever opened from it, whatever became of them. */
   pulls: number;
 }
 
-/** The first 100 work branches, the newest names first, and how many there are in all. */
+/**
+ * The first 100 work items' branches, the newest names first, and how many there are at most. GitHub finds `work/`
+ * anywhere in a name, so other branches come along: the ones seen are left out of both, the ones past the 100 can't be.
+ */
 export async function fetchWorkRefs(src: GitHubSource): Promise<{ team: TeamNow; refs: RefData[]; total: number }> {
   const data = await graphql(src, { name: "Board", query: BOARD_REFS, variables: repoVariables(src) });
   const list = repositoryOf(data).refs;
   if (!isRecord(list) || !isCount(list.totalCount)) throw badResponse("the work branches");
-  const refs = nodesOf(list, "the work branches").map((node): RefData => {
+  const nodes = nodesOf(list, "the work branches");
+  const refs = nodes.flatMap((node): RefData[] => {
     const target = isRecord(node.target) ? node.target : undefined;
     const associated = isRecord(node.associatedPullRequests) ? node.associatedPullRequests : undefined;
     if (typeof node.name !== "string" || typeof target?.oid !== "string" || !isCount(associated?.totalCount)) throw badResponse("the work branches");
-    return { name: node.name, oid: target.oid, ...(typeof target.committedDate === "string" ? { date: target.committedDate } : {}), pulls: associated.totalCount };
+    const id = idOfBranch(node.name);
+    return id === undefined ? [] : [{ id, oid: target.oid, ...(typeof target.committedDate === "string" ? { date: target.committedDate } : {}), pulls: associated.totalCount }];
   });
-  return { team: readTeamNow(data), refs, total: list.totalCount };
+  return { team: readTeamNow(data), refs, total: list.totalCount - (nodes.length - refs.length) };
 }
 
 export interface ItemData {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { GitHubError, type GitHubSource } from "../../../src/github/client.js";
-import { commentOnPull } from "../../../src/github/pulls.js";
+import { createBranch } from "../../../src/github/files.js";
+import { commentOnPull, updatePull } from "../../../src/github/pulls.js";
 import { requestChanges, submit } from "../../../src/work/decide.js";
 import { fetchBoard } from "../../../src/work/board.js";
+import { branchOf } from "../../../src/work/id.js";
 import { BOARD_PULLS, ITEM } from "../../../src/work/queries.js";
 import { startWork } from "../../../src/work/save.js";
 import { DAY, read, seed, setup } from "./harness.js";
@@ -44,15 +46,14 @@ describe("fetchBoard", () => {
     await expect(fetchBoard(notComments, { drafts: false })).rejects.toMatchObject({ kind: "bad-response" });
   });
 
-  it("does not list the branch of an open pull request as a draft when GitHub counts no pull request on it", async () => {
-    // With refPrefix "refs/heads/work/" GitHub names the ref without the prefix, so no pull request is ever counted on it.
+  it("does not list a declined intent whose branch is still there", async () => {
     const h = setup();
-    await seed(h, "2026-12-10-first", { author: "dana-reyes" });
-    const uncounted = changing(h, (repository) => {
-      for (const ref of repository.refs?.nodes ?? []) ref.associatedPullRequests.totalCount = 0;
-    });
-    const board = await fetchBoard(uncounted);
-    expect([...board.waitingForMe, ...board.active].map((item) => [item.id, item.state])).toEqual([["2026-12-10-first", "waiting"]]);
+    const number = await seed(h, "2026-12-10-first", { author: "erin-ng" });
+    h.as("dana-reyes");
+    await updatePull(h.src, number!, { state: "closed" });
+    h.as("erin-ng");
+    expect(h.repo.branches()).toContain("work/2026-12-10-first");
+    expect(await fetchBoard(h.src)).toMatchObject({ waitingForMe: [], active: [], more: 0 });
   });
 
   it("reads as many reviews as one item does, so a list and an item cannot disagree on the state", () => {
@@ -75,7 +76,9 @@ describe("fetchBoard", () => {
     expect(board.waitingForMe.map((item) => [item.id, item.state])).toEqual([["2026-12-10-first", "waiting"], ["2026-12-11-second", "waiting"]]);
     expect(board.active.map((item) => [item.id, item.state])).toEqual([["2026-12-13-dana-draft", "draft"], ["2026-12-12-third", "needs-revision"]]);
     expect(board.more).toBe(0);
-    expect(board.waitingForMe[0]).toMatchObject({ title: "2026-12-10-first", author: "erin-ng", pull: 1, comments: 0 });
+    expect(board.waitingForMe[0]).toMatchObject({ title: "2026-12-10-first", author: "erin-ng", pull: 1, comments: 0, waitingOn: ["dana-reyes", "sam-ortiz"] });
+    expect(board.waitingForMe[1]).toMatchObject({ author: "sam-ortiz", waitingOn: ["dana-reyes"] });
+    expect(board.active.map((item) => [item.waitingOn, item.requestedBy])).toEqual([[[], undefined], [[], "dana-reyes"]]);
   });
 
   it("shows anyone else their own that need revision, and everything else open as active", async () => {
@@ -133,10 +136,30 @@ describe("fetchBoard", () => {
     expect(quick.more).toBe(30);
   });
 
-  it("says nothing is left out for exactly 100", async () => {
+  it("never takes the author's open ones past the limit for drafts", async () => {
+    const h = setup();
+    for (let i = 0; i < 101; i += 1) await seed(h, `2026-01-${String(1 + (i % 28)).padStart(2, "0")}-item-${i}`, { author: "erin-ng" });
+    h.as("erin-ng");
+    const board = await fetchBoard(h.src);
+    expect(board.active.filter((item) => item.state === "draft")).toEqual([]);
+    expect(board).toMatchObject({ more: 1 });
+  });
+
+  it("says nothing is left out for exactly 100, whatever other branches have work/ in their name", async () => {
     const h = setup();
     for (let i = 0; i < 100; i += 1) await seed(h, `2026-02-${String(1 + (i % 28)).padStart(2, "0")}-item-${i}`);
     h.as("dana-reyes");
     expect(await fetchBoard(h.src)).toMatchObject({ more: 0 });
+    for (const name of ["yard-work/2026-02-01-shed", "work/notes"]) await createBranch(h.src, name, "main");
+    expect(await fetchBoard(h.src)).toMatchObject({ more: 0 });
+  });
+
+  it("lists no other branch that has work/ in its name", async () => {
+    const h = setup();
+    h.as("erin-ng");
+    const started = await startWork(h.src, { title: "A draft", body: "Text\n" }, DAY);
+    if (!started.ok) throw new Error(started.text);
+    for (const name of [`home${branchOf(started.item.id)}`, `old/${branchOf(started.item.id)}`]) await createBranch(h.src, name, branchOf(started.item.id));
+    expect((await fetchBoard(h.src)).active.map((item) => item.id)).toEqual([started.item.id]);
   });
 });

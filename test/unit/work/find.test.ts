@@ -127,6 +127,15 @@ describe("find", () => {
     expect(words.items.map((item) => item.id)).toEqual(["2026-12-10-open-one"]);
   });
 
+  it("finds a declined one whose branch is still there as declined, for its author too", async () => {
+    const h = setup();
+    const id = "2026-12-09-turned-down";
+    const number = await seed(h, id, { author: "erin-ng", title: "Turned down" });
+    await updatePull(h.src, number!, { state: "closed" });
+    h.as("erin-ng");
+    expect((await createFinder()(h.src, {})).items.map((item) => [item.id, item.state])).toEqual([[id, "declined"]]);
+  });
+
   it("does not call an item declined once its document is on main, whichever state is asked for", async () => {
     const h = setup({ files: accepted(1) });
     const id = "2026-12-09-second-try";

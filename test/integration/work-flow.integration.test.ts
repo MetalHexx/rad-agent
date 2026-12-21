@@ -232,7 +232,13 @@ describe("work, from the idea to the decision", () => {
       expect(item.state).toBe("accepted");
       const history = JSON.stringify(item.history);
       for (const change of CHANGES) expect(history).toContain(change);
-      expect(item.history.map((row) => row.who)).toEqual(expect.arrayContaining(["sam-ortiz", "dana-reyes"]));
+      expect(item.history.map((row) => [row.who, row.what])).toEqual([
+        ["sam-ortiz", "submitted"],
+        ["dana-reyes", "requested changes"],
+        ["sam-ortiz", "revised"],
+        ["sam-ortiz", "submitted again"],
+        ["dana-reyes", "accepted"],
+      ]);
       expect(item.decided).toMatchObject({ by: "dana-reyes", productOwner: true });
       expect(h.repo.file(`work/${id.slice(0, 4)}/${id}/intent.md`, "main")).toContain("who last touched it");
       expectNoTrouble();
