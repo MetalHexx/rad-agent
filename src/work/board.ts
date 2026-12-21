@@ -4,7 +4,8 @@ import { documentPathOf, isWorkId, parseId } from "./id.js";
 import { readIntent } from "./intent.js";
 import { fetchOpenPulls, fetchTexts, fetchWorkRefs, type PullData } from "./queries.js";
 import { itemOf, ownersOf, sameLogin, stateOf, type WorkState } from "./state.js";
-import { SOMEONE, titleWords } from "./words.js";
+import { titleWords } from "./text.js";
+import { SOMEONE } from "./words.js";
 
 /** One row of a list. */
 export interface WorkItem {

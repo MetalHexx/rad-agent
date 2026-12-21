@@ -105,7 +105,7 @@ const urls = [];
 registerHooks({ resolve(specifier, context, next) { const result = next(specifier, context); urls.push(result.url); return result; } });
 const loadedTui = () => urls.some((url) => url.includes("/@earendil-works/pi-tui/"));
 const { loadPi } = await import(${JSON.stringify(pathToFileURL(join(dist, "host", "pi-runtime.js")).href)});
-const { visibleDocument } = await import(${JSON.stringify(pathToFileURL(join(dist, "work", "words.js")).href)});
+const { visibleDocument } = await import(${JSON.stringify(pathToFileURL(join(dist, "work", "text.js")).href)});
 const pi = await loadPi();
 const { initTheme } = await import(${JSON.stringify(pathToFileURL(piBundle()).href)});
 initTheme();

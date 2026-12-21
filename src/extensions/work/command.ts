@@ -2,8 +2,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { withGitHub } from "../../team/shared.js";
 import { fetchBoard, type WorkItem } from "../../work/board.js";
 import { NOTHING_LISTED, OPTION_CLOSE, OPTION_START, IDEA_TITLE, NOT_CONNECTED, WORK, WORK_DESCRIPTION, listLabel, listTitle } from "../../work/words.js";
+import { dialogsOf, say } from "../dialogs.js";
 import { openItem } from "./open.js";
-import { dialogsOf, say, type WorkSession } from "./session.js";
+import type { WorkSession } from "./session.js";
 
 /** The most lines the list shows. */
 const MAX_LINES = 20;

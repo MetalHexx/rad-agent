@@ -9,6 +9,7 @@ import type { TextKit } from "../../tui-components/panel/index.js";
 import { isOn } from "../../update/notice.js";
 import { fetchBoard } from "../../work/board.js";
 import { boardNotice } from "../../work/words.js";
+import { say } from "../dialogs.js";
 import { registerTeamGuard } from "../team/index.js";
 import { REPO_REGISTRY } from "../../registry/settings.js";
 import { createAgentSide } from "./agent.js";
@@ -93,7 +94,7 @@ export function createWorkExtension(o: WorkExtensionOptions): ExtensionFactory {
             work.remember(looked.value.team);
             if (shutDown || startedIn !== epoch) return;
             const notice = boardNotice(looked.value);
-            if (notice !== undefined) ctx.ui.notify(notice, "info");
+            if (notice !== undefined) say(ctx, notice);
           } catch {}
         })();
       });

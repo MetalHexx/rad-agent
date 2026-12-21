@@ -1,11 +1,12 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { FetchLike } from "../../github/client.js";
+import type { FetchLike, GitHubSource } from "../../github/client.js";
 import type { RunCommand } from "../../github/run.js";
 import { connectTeam, type ConnectOutcome, type Dialogs } from "../../team/connect.js";
 import { loadTeamSettings, readSeen, writeSeen, type Seen } from "../../team/settings.js";
-import type { SharedEnv, TeamNow } from "../../team/shared.js";
+import { withGitHub, type Failure, type SharedEnv, type TeamNow } from "../../team/shared.js";
 import type { TextKit } from "../../tui-components/panel/index.js";
 import type { ItemDetail } from "../../work/item.js";
+import { NOT_CONNECTED } from "../../work/words.js";
 
 /** What the person hands to the agent, and what the agent prepares for the person. */
 export interface AgentSide {
@@ -94,18 +95,9 @@ export function createWorkSession(o: WorkSessionOptions): WorkSession {
   };
 }
 
-type Level = "info" | "warning" | "error";
-
-/** Never throws: a stale context throws once `/reload` or `/new` has replaced the session. */
-export function say(ctx: ExtensionContext, text: string, level: Level = "info"): void {
-  try {
-    ctx.ui.notify(text, level);
-  } catch {}
+/** A call on the connected repo, with a sign-in borrowed for it. With no team connected, or when it fails, the answer is words. */
+export async function onTeamRepo<T>(session: WorkSession, doing: string, fn: (src: GitHubSource) => Promise<T>): Promise<{ ok: true; value: T } | Failure> {
+  const shared = session.shared();
+  if (shared === undefined) return { ok: false, text: NOT_CONNECTED };
+  return withGitHub(shared, doing, fn);
 }
-
-export const dialogsOf = (ctx: ExtensionContext): Dialogs => ({
-  select: (title, options) => ctx.ui.select(title, options),
-  input: (title, placeholder) => ctx.ui.input(title, placeholder),
-  confirm: (title, message) => ctx.ui.confirm(title, message),
-  notify: (message, type) => say(ctx, message, type ?? "info"),
-});

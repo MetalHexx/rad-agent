@@ -8,8 +8,9 @@ import { accept, decline, putUp, type Outcome } from "../../work/decide.js";
 import { actionsFor, fetchItem, type ActionId, type ItemDetail } from "../../work/item.js";
 import { sameLogin } from "../../work/state.js";
 import { ACCEPT_TITLE, CLOSED, COULDNT_SHOW, DECLINE_REASON_TITLE, DECLINE_TITLE, GONE, LABELS, NOT_CONNECTED, acceptMessage, declineMessage, handedOverWords } from "../../work/words.js";
+import { say } from "../dialogs.js";
 import { showItem } from "./screen.js";
-import { say, type WorkSession } from "./session.js";
+import { onTeamRepo, type WorkSession } from "./session.js";
 
 /** `text` is what happened (or, with nothing to show it on, the intent itself). */
 export interface OpenResult {
@@ -38,9 +39,7 @@ const offered = (session: WorkSession, item: ItemDetail): PanelAction[] =>
 
 /** A decision made through GitHub, with a sign-in borrowed for this call; a failure comes back as words. */
 async function decide(session: WorkSession, doing: string, fn: (src: GitHubSource) => Promise<Outcome>): Promise<Outcome> {
-  const shared = session.shared();
-  if (shared === undefined) return { ok: false, text: NOT_CONNECTED };
-  const result = await withGitHub(shared, doing, fn);
+  const result = await onTeamRepo(session, doing, fn);
   return result.ok ? result.value : { ok: false, text: result.text };
 }
 

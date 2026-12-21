@@ -1,25 +1,20 @@
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { GitHubSource } from "../../github/client.js";
-import { MAX_LAYER, fetchTeamLayers, readPersonLayer, writePersonLayer } from "../../team/instructions.js";
-import { mergeProposed, proposeChange } from "../../team/change.js";
-import { fetchTeam, withGitHub, type Failure } from "../../team/shared.js";
-import { membersCalled, productOwners } from "../../team/team-file.js";
-import * as teamWords from "../../team/words.js";
+import { membersCalled } from "../../team/team-file.js";
 import { WORK_ITEM, WORK_ITEMS, WORK_ITEMS_DESCRIPTION, WORK_ITEMS_LABEL, WORK_ITEMS_PARAMETERS, awarenessText } from "../../work/awareness.js";
 import { askToLook, sendBack } from "../../work/decide.js";
 import { checkDomains, registryDomains } from "../../work/domains.js";
 import { createFinder, type FindInput } from "../../work/find.js";
 import { parseId } from "../../work/id.js";
-import { DEFAULTS, TOPICS, isTopic } from "../../work/instructions.js";
+import { TOPICS, isTopic } from "../../work/instructions.js";
 import { actionsFor, fetchItem, type ItemDetail } from "../../work/item.js";
 import { saveWork, startWork, type DraftText } from "../../work/save.js";
 import { sameLogin, type WorkState } from "../../work/state.js";
 import * as words from "../../work/words.js";
-import { instructionsWithAreas, teamLayers, type AgentOptions } from "./agent.js";
+import { dialogsOf } from "../dialogs.js";
+import { changeLayer, instructionsWithAreas, readLayers, type WorkFolders } from "./instructions.js";
 import { openItem } from "./open.js";
-import { dialogsOf, type WorkSession } from "./session.js";
-
-export type WorkToolsOptions = Pick<AgentOptions, "workDir" | "registryDir">;
+import { onTeamRepo, type WorkSession } from "./session.js";
 
 const STATES: readonly string[] = ["draft", "waiting", "sent-back", "accepted", "declined"];
 const ACTIONS = "save, read, show, find, send_back, look or instructions";
@@ -57,7 +52,7 @@ const reply = (answer: string) => ({ content: [{ type: "text" as const, text: an
  * time it is used (`turnOn`): adding a tool keeps the prompt cache on current models, taking one away would not, so
  * it is never removed.
  */
-export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: WorkToolsOptions): { turnOn: () => void } {
+export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: WorkFolders): { turnOn: () => void } {
   const find = createFinder();
 
   function turnOn(): void {
@@ -119,11 +114,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
 
   // ---- GitHub, and what was read ---------------------------------------------------------------------------------------
 
-  async function github<T>(doing: string, fn: (src: GitHubSource) => Promise<T>): Promise<{ ok: true; value: T } | Failure> {
-    const shared = session.shared();
-    if (shared === undefined) return { ok: false, text: words.NOT_CONNECTED };
-    return withGitHub(shared, doing, fn);
-  }
+  const github = <T>(doing: string, fn: (src: GitHubSource) => Promise<T>) => onTeamRepo(session, doing, fn);
 
   /** The agent is given this text, so a later save or send back may rest on it. */
   function given(item: ItemDetail): string {
@@ -131,11 +122,9 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     return words.itemForAgent(item);
   }
 
-  const lost = (failure: Failure): string => `${failure.text} ${words.STILL_IN_CHAT}`;
-
   async function fetched(id: string): Promise<{ item: ItemDetail } | { stop: string }> {
     const got = await github("look at that intent", (src) => fetchItem(src, id));
-    if (!got.ok) return { stop: lost(got) };
+    if (!got.ok) return { stop: words.stillInChat(got.text) };
     return got.value === undefined ? { stop: words.GONE } : { item: got.value };
   }
 
@@ -207,7 +196,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     }
 
     const saved = await github("save it", async (src) => (over === undefined ? startWork(src, draft, session.now()) : saveWork(src, over, draft)));
-    if (!saved.ok) return lost(saved);
+    if (!saved.ok) return words.stillInChat(saved.text);
     const result = saved.value;
     if (!result.ok) {
       const newer = (result as { newer?: ItemDetail }).newer;
@@ -230,7 +219,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     if (!actionsFor(item).includes("send-back")) return words.noLonger("send-back");
     if (!(await ctx.ui.confirm(words.SEND_BACK_TITLE, words.sendBackMessage(item.title, item.author, kept)))) return words.SAID_NO;
     const sent = await github("send it back", (src) => sendBack(item, kept, { src, sleep: session.sleep }));
-    if (!sent.ok) return lost(sent);
+    if (!sent.ok) return words.stillInChat(sent.text);
     if (sent.value.ok) return sent.value.text;
     return sent.value.changed === undefined ? sent.value.text : `${sent.value.text}\n\n${given(sent.value.changed)}`;
   }
@@ -269,62 +258,9 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     return found.ok ? words.foundWords(found.value, page ?? 1) : found.text;
   }
 
-  // ---- instructions ----------------------------------------------------------------------------------------------------
-
   async function instructionsAction(topic: string | undefined, layer: unknown, change: string | undefined, ctx: ExtensionContext): Promise<string> {
     if (topic === undefined || !isTopic(topic)) return words.unknownTopic(TOPICS);
-    const fallback = DEFAULTS[topic];
-    if (change === undefined) {
-      const team = (await teamLayers(session, [topic]))[topic];
-      const person = readPersonLayer(o.workDir, topic);
-      return words.layersWords(topic, {
-        fallback,
-        ...(team !== undefined ? { team: { text: team.text, replaces: team.replaces } } : {}),
-        ...(person !== undefined ? { person } : {}),
-      });
-    }
-    if (!ctx.hasUI) return words.NO_SCREEN;
-    const after = change.trim();
-    if ([...after].length > MAX_LAYER) return words.layerTooLong(MAX_LAYER);
-    const which = layer === undefined || layer === "person" ? "person" : layer === "team" ? "team" : undefined;
-    if (which === undefined) return words.UNKNOWN_LAYER;
-    return which === "person" ? writePerson(topic, after, ctx) : proposeTeam(topic, after, ctx);
-  }
-
-  async function writePerson(topic: string, after: string, ctx: ExtensionContext): Promise<string> {
-    const before = readPersonLayer(o.workDir, topic);
-    if (!(await ctx.ui.confirm(words.CHANGE_INSTRUCTIONS_TITLE, words.changeInstructionsMessage({ layer: "person", topic, before, after })))) return words.SAID_NO;
-    return writePersonLayer(o.workDir, topic, after) ? words.personInstructionsSaved(topic) : words.COULDNT_WRITE_INSTRUCTIONS;
-  }
-
-  async function proposeTeam(topic: string, after: string, ctx: ExtensionContext): Promise<string> {
-    const path = `team/instructions/${topic}.md`;
-    const looked = await github("read the team's instructions", async (src) => (await fetchTeamLayers(src, [topic]))[topic]);
-    if (!looked.ok) return lost(looked);
-    const before = looked.value;
-    if (!(await ctx.ui.confirm(words.CHANGE_INSTRUCTIONS_TITLE, words.changeInstructionsMessage({ layer: "team", topic, before: before?.text, after })))) return words.SAID_NO;
-    const file = `${before?.replaces === true ? "---\nreplaces_default: true\n---\n" : ""}${after}\n`;
-
-    const opened = await github("open the change", async (src) => {
-      const fresh = (await fetchTeamLayers(src, [topic]))[topic];
-      if (fresh?.sha !== before?.sha) return { kind: "stale" as const };
-      const now = await fetchTeam(src);
-      const proposed = await proposeChange(src, now, { path, text: file, ...(before !== undefined ? { sha: before.sha } : {}), title: `Change the ${topic} instructions`, what: `Changes what the agent is told about ${topic} for work items.` }, session.now());
-      if (!proposed.ok) return { kind: "failed" as const, text: proposed.text };
-      const owners = now.file.kind === "ok" ? productOwners(now.file.team).map((member) => member.github) : [];
-      return { kind: "opened" as const, proposed, owner: now.productOwner, owners };
-    });
-    if (!opened.ok) return lost(opened);
-    const done = opened.value;
-    if (done.kind === "stale") return teamWords.CHANGED_SINCE;
-    if (done.kind === "failed") return done.text;
-    const { proposed } = done;
-    if (!done.owner) return teamWords.needsOwner(done.owners, proposed.url);
-    const choice = await ctx.ui.select(teamWords.openedTitle(proposed.url), [teamWords.OPTION_MERGE_NOW, teamWords.OPTION_LEAVE_OPEN]);
-    if (choice !== teamWords.OPTION_MERGE_NOW) return teamWords.leftOpen(proposed.url);
-    const merged = await github("merge the change", (src) => mergeProposed(src, proposed, session.sleep));
-    if (!merged.ok) return teamWords.mergeNotDone(merged.text, proposed.url);
-    return merged.value.ok ? teamWords.MERGED : teamWords.mergeNotDone(merged.value.text, proposed.url);
+    return change === undefined ? readLayers(session, o.workDir, topic) : changeLayer(session, o.workDir, { topic, layer, text: change }, ctx);
   }
 
   return { turnOn };

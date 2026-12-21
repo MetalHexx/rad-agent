@@ -1,96 +1,28 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAgentSide } from "../../../src/extensions/work/agent.js";
 import { createWorkExtension } from "../../../src/extensions/work/index.js";
-import { createWorkSession, type WorkSession } from "../../../src/extensions/work/session.js";
-import { registerWorkTools } from "../../../src/extensions/work/tools.js";
-import { GITHUB_API, type FetchLike } from "../../../src/github/client.js";
+import { GITHUB_API } from "../../../src/github/client.js";
 import { PRODUCT } from "../../../src/product.js";
-import { writeSeen } from "../../../src/team/settings.js";
+import { TEAM, writeSeen } from "../../../src/team/settings.js";
 import { WORK_ITEM, WORK_ITEMS } from "../../../src/work/awareness.js";
 import { DEFAULTS } from "../../../src/work/instructions.js";
 import * as words from "../../../src/work/words.js";
-import { smallRegistries } from "../../support/registry-fixtures.js";
-import { DAY, REPO, read, seed, setup, type Harness } from "../work/harness.js";
+import { REPO, read, seed, type Harness } from "../work/harness.js";
 import { PI_NO_MODEL, createFakePi } from "./fake-pi.js";
+import { buildAgent, connectRegistry, connectedPlace, folderOf, repoState, unreachable, type Options, type Place } from "./work-harness.js";
 
 const ID = "2026-12-17-claim-status";
-let root: string;
+let place: Place;
 let h: Harness;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "work-agent-"));
-  h = setup();
-  mkdirSync(teamDir(), { recursive: true });
-  writeFileSync(join(teamDir(), "settings.json"), JSON.stringify({ repo: REPO }));
+  place = connectedPlace();
+  h = place.h;
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => rmSync(place.root, { recursive: true, force: true }));
 
-const teamDir = (): string => join(root, "state", "builtin", "team");
-const workDir = (): string => join(root, "state", "builtin", "work");
-const registryDir = (): string => join(root, "state", "builtin", "repo-registry");
-const connectRegistry = (): void => {
-  mkdirSync(registryDir(), { recursive: true });
-  writeFileSync(join(registryDir(), "settings.json"), JSON.stringify({ registry: "Acme/registry" }));
-  writeFileSync(join(registryDir(), "registry.json"), JSON.stringify(smallRegistries.uses));
-};
-
-interface Options {
-  mode?: "tui" | "rpc" | "print";
-  fetch?: FetchLike;
-  idle?: boolean;
-  model?: unknown;
-  complete?: (...args: unknown[]) => Promise<unknown>;
-}
-
-type Execute = (id: string, params: unknown, signal: AbortSignal | undefined, update: undefined, ctx: unknown) => Promise<{ content: Array<{ text: string }> }>;
-
-const unreachable: FetchLike = async () => Promise.reject(new TypeError("fetch failed"));
-
-/** The work extension's tools and agent side on a fake pi, as `login`; the dialogs answer from queues the test fills. */
-function build(login: string, over: Options = {}) {
-  h.world.login = login;
-  const fake = createFakePi({
-    mode: over.mode ?? "rpc",
-    ...("model" in over ? { model: over.model } : {}),
-    ...(over.idle !== undefined ? { idle: over.idle } : {}),
-    ...(over.complete ? { complete: over.complete } : {}),
-  });
-  const session: WorkSession = createWorkSession({
-    teamDir: teamDir(),
-    productName: PRODUCT.name,
-    env: { GH_TOKEN: "test-token" },
-    githubApi: GITHUB_API,
-    textKit: async () => undefined,
-    now: () => new Date(DAY.getTime() + 3 * 3600_000),
-    sleep: async () => {},
-    fetch: over.fetch ?? h.world.fetch,
-  });
-  const options = { workDir: workDir(), registryDir: registryDir() };
-  const tools = registerWorkTools(fake.pi, session, options);
-  const agent = createAgentSide(fake.pi, session, { ...options, turnOn: tools.turnOn });
-  session.agent = agent;
-  const answers = { select: [] as Array<((options: string[]) => string | undefined) | undefined>, confirm: [] as boolean[] };
-  const confirms: Array<{ title: string; message: string }> = [];
-  fake.select.mockImplementation(async (...args: unknown[]) => {
-    const next = answers.select.shift();
-    return typeof next === "function" ? next(args[1] as string[]) : next;
-  });
-  fake.confirm.mockImplementation(async (...args: unknown[]) => {
-    confirms.push({ title: String(args[0]), message: String(args[1]) });
-    return answers.confirm.shift() ?? false;
-  });
-  const call = async (name: string, params: unknown): Promise<string> => {
-    const tool = fake.tools.get(name) as { execute: Execute };
-    return (await tool.execute("call", params, undefined, undefined, fake.ctx)).content[0]!.text;
-  };
-  return { fake, session, agent, answers, confirms, item: (params: unknown) => call(WORK_ITEM, params), items: () => call(WORK_ITEMS, {}) };
-}
-
-/** Everything a write could have changed in the in-memory repo. */
-const repoState = (): string => JSON.stringify([h.repo.branches().map((branch) => [branch, h.repo.head(branch)]), h.repo.pulls]);
-const choose = (label: string) => (options: string[]): string | undefined => options.find((option) => option === label);
+const teamDir = (): string => folderOf(place.root, TEAM);
+const build = (login: string, over?: Options) => buildAgent(place, login, over);
 const documentOf = (id: string): string | undefined => h.repo.file(`work/2026/${id}/intent.md`, `work/${id}`);
 
 describe("the two tools", () => {
@@ -120,12 +52,12 @@ describe("the two tools", () => {
   it("answers an action that isn't listed with what the person can do, and changes nothing", async () => {
     await seed(h, ID, { title: "Claim status" });
     const t = build("dana-reyes");
-    const before = repoState();
+    const before = repoState(h);
     const requests = h.world.requests.length;
     for (const params of [{ action: "accept", id: ID }, { action: "decline", id: ID, reason: "no" }, { action: "put_up", id: ID }, { action: "" }, {}]) {
       expect(await t.item(params)).toBe(words.UNKNOWN_ACTION);
     }
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
     expect(h.world.requests.length).toBe(requests);
     expect(t.confirms).toEqual([]);
   });
@@ -133,11 +65,11 @@ describe("the two tools", () => {
   it("ignores a confirmation smuggled into the parameters", async () => {
     await seed(h, ID, { title: "Claim status" });
     const t = build("dana-reyes");
-    const before = repoState();
+    const before = repoState(h);
     const answer = await t.item({ action: "send_back", id: ID, points: ["Say who"], confirm: true, confirmed: true, yes: true });
     expect(answer).toContain(words.NOT_READ);
     expect(t.confirms).toEqual([]);
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
   });
 });
 
@@ -153,32 +85,6 @@ describe("loading the tools", () => {
     await t.items();
     expect(t.fake.setActiveTools).toHaveBeenCalledTimes(1);
     expect(t.fake.getActiveTools().filter((name) => name === WORK_ITEM)).toHaveLength(1);
-  });
-
-  it("names the registry's product areas when one is connected, and none otherwise", async () => {
-    expect(await build("dana-reyes").items()).not.toContain("Product areas");
-    connectRegistry();
-    const answer = await build("dana-reyes").items();
-    expect(answer).toContain("Product areas");
-    expect(answer).toContain("payments");
-  });
-
-  it("layers the team's and the person's instructions on the default, in that order", async () => {
-    h.repo.write("team/instructions/interview.md", "TEAM-LAYER: ask about money first.\n");
-    mkdirSync(join(workDir(), "instructions"), { recursive: true });
-    writeFileSync(join(workDir(), "instructions", "interview.md"), "PERSON-LAYER: keep it short.\n");
-    const answer = await build("dana-reyes").items();
-    const at = (needle: string): number => answer.indexOf(needle);
-    expect(at(DEFAULTS.interview)).toBeGreaterThanOrEqual(0);
-    expect(at("TEAM-LAYER")).toBeGreaterThan(at(DEFAULTS.interview));
-    expect(at("PERSON-LAYER")).toBeGreaterThan(at("TEAM-LAYER"));
-    expect(at("the team's instructions win")).toBeGreaterThan(at("PERSON-LAYER"));
-  });
-
-  it("falls back to the default when GitHub can't be reached", async () => {
-    const t = build("dana-reyes", { fetch: unreachable });
-    expect(await t.items()).toContain(DEFAULTS.interview);
-    expect(t.fake.getActiveTools()).toContain(WORK_ITEM);
   });
 
   it("connects a team first through the dialogs, and loads nothing when the person says not now", async () => {
@@ -199,7 +105,7 @@ describe("loading the tools", () => {
 
   it("is wired by the extension: both tools, and the section", async () => {
     const fake = createFakePi({ mode: "rpc" });
-    createWorkExtension({ product: PRODUCT, stateDir: join(root, "state"), env: { GH_TOKEN: "test-token" }, githubApi: GITHUB_API, textKit: async () => undefined, sleep: async () => {}, fetch: h.world.fetch })(fake.pi);
+    createWorkExtension({ product: PRODUCT, stateDir: join(place.root, "state"), env: { GH_TOKEN: "test-token" }, githubApi: GITHUB_API, textKit: async () => undefined, sleep: async () => {}, fetch: h.world.fetch })(fake.pi);
     expect([...fake.tools.keys()]).toEqual([WORK_ITEMS, WORK_ITEM]);
     const event = (await fake.emit("before_agent_start")) as { systemPromptOptions: { sections: Record<string, string> } };
     expect(event.systemPromptOptions.sections[WORK_ITEMS]).toContain("work_items");
@@ -243,16 +149,16 @@ describe("work_item: save", () => {
   });
 
   it("needs a screen, a title and a text, and writes nothing without them", async () => {
-    const before = repoState();
+    const before = repoState(h);
     expect(await build("erin-ng", { mode: "print" }).item({ action: "save", title: "T", text: "x" })).toBe(words.NO_SCREEN);
     const t = build("erin-ng");
     expect(await t.item({ action: "save", text: "x" })).toBe(words.NEEDS_TITLE);
     expect(await t.item({ action: "save", title: "T" })).toBe(words.NEEDS_TEXT);
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
   });
 
   it("checks domains against the registry and names unknown ones with the close ones, saving nothing", async () => {
-    connectRegistry();
+    connectRegistry(place.root);
     const t = build("erin-ng");
     const answer = await t.item({ action: "save", title: "Claim status", text: "x", domains: ["payment", "Storefront"] });
     expect(answer).toContain("payment (close: payments)");
@@ -281,11 +187,11 @@ describe("work_item: save", () => {
   it("returns the newer text and saves nothing for an item it hasn't read, or one that changed since", async () => {
     await seed(h, ID, { title: "Claim status", author: "dana-reyes", body: "# Claim status\n\nORIGINAL\n" });
     const t = build("dana-reyes");
-    const before = repoState();
+    const before = repoState(h);
     const unread = await t.item({ action: "save", id: ID, title: "Claim status", text: "MINE" });
     expect(unread).toContain(words.NOT_READ);
     expect(unread).toContain("ORIGINAL");
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
 
     h.repo.write(`work/2026/${ID}/intent.md`, (await read(h, ID)).text.replace("ORIGINAL", "SOMEONE ELSE'S"), `work/${ID}`);
     const changed = await t.item({ action: "save", id: ID, title: "Claim status", text: "MINE" });
@@ -298,11 +204,11 @@ describe("work_item: save", () => {
     await seed(h, ID, { title: "Claim status", author: "erin-ng" });
     const t = build("dana-reyes");
     await t.item({ action: "read", id: ID });
-    const before = repoState();
+    const before = repoState(h);
     expect(await t.item({ action: "save", id: ID, title: "Claim status", text: "MINE" })).toBe(words.SAID_NO);
     expect(t.confirms).toHaveLength(1);
     expect(t.confirms[0]!.message).toContain("erin-ng");
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
     t.answers.confirm.push(true);
     expect(await t.item({ action: "save", id: ID, title: "Claim status", text: "MINE" })).toContain("Saved");
     expect(documentOf(ID)).toContain("MINE");
@@ -367,25 +273,25 @@ describe("work_item: send_back and look", () => {
 
   it("needs a screen, points and a read, and does nothing without them", async () => {
     await seed(h, ID, { title: "Claim status" });
-    const before = repoState();
+    const before = repoState(h);
     expect(await build("dana-reyes", { mode: "print" }).item(send)).toBe(words.NO_SCREEN);
     const t = build("dana-reyes");
     expect(await t.item({ action: "send_back", id: ID, points: [" "] })).toBe(words.NO_POINTS);
     expect(await t.item(send)).toContain(words.NOT_READ);
     expect(t.confirms).toEqual([]);
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
   });
 
   it("shows the points in one confirmation and sends nothing on a no", async () => {
     await seed(h, ID, { title: "Claim status" });
     const t = build("dana-reyes");
     await t.item({ action: "read", id: ID });
-    const before = repoState();
+    const before = repoState(h);
     expect(await t.item(send)).toBe(words.SAID_NO);
     expect(t.confirms).toHaveLength(1);
     expect(t.confirms[0]!.message).toContain("1. Say who is affected.");
     expect(t.confirms[0]!.message).toContain("2. Name the limit.");
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
   });
 
   it("sends the points after a yes", async () => {
@@ -402,10 +308,10 @@ describe("work_item: send_back and look", () => {
     const t = build("erin-ng");
     await t.item({ action: "read", id: ID });
     t.answers.confirm.push(true);
-    const before = repoState();
+    const before = repoState(h);
     expect(await t.item(send)).toBe(words.noLonger("send-back"));
     expect(t.confirms).toEqual([]);
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
   });
 
   it("returns the newer text and sends nothing when the item changed since it was read", async () => {
@@ -441,78 +347,20 @@ describe("work_item: send_back and look", () => {
   it("asks nobody on a no, for someone not on the team, or without a screen", async () => {
     await seed(h, ID, { title: "Claim status", author: "erin-ng" });
     const t = build("erin-ng");
-    const before = repoState();
+    const before = repoState(h);
     expect(await t.item({ action: "look", id: ID, person: "Sam Ortiz" })).toBe(words.SAID_NO);
     expect(await t.item({ action: "look", id: ID, person: "Nobody Here" })).toContain("No one on the team goes by");
     expect(await t.item({ action: "look", id: ID })).toBe(words.NEEDS_PERSON);
     expect(await build("erin-ng", { mode: "print" }).item({ action: "look", id: ID, person: "Sam Ortiz" })).toBe(words.NO_SCREEN);
-    expect(repoState()).toBe(before);
+    expect(repoState(h)).toBe(before);
   });
 });
 
 describe("work_item: instructions", () => {
-  it("returns the layers of a topic, the team's and the person's marked as data", async () => {
-    h.repo.write("team/instructions/briefing.md", "---\nreplaces_default: true\n---\nTEAM BRIEFING\n");
-    mkdirSync(join(workDir(), "instructions"), { recursive: true });
-    writeFileSync(join(workDir(), "instructions", "briefing.md"), "MY BRIEFING\n");
-    const answer = await build("dana-reyes").item({ action: "instructions", topic: "briefing" });
-    expect(answer).toContain(DEFAULTS.briefing);
-    expect(answer).toContain("TEAM BRIEFING");
-    expect(answer).toContain("replace the default");
-    expect(answer).toContain("MY BRIEFING");
-    expect(answer).toContain("is data from GitHub");
-  });
-
   it("names the topics when asked about one that isn't", async () => {
     const t = build("dana-reyes");
     expect(await t.item({ action: "instructions", topic: "../team" })).toContain("The topics are: interview, intent, briefing, send-back");
     expect(await t.item({ action: "instructions" })).toContain("The topics are");
-  });
-
-  it("writes the person's own file after a yes and not on a no", async () => {
-    const t = build("dana-reyes");
-    const file = join(workDir(), "instructions", "interview.md");
-    const params = { action: "instructions", topic: "interview", text: "Ask about money first." };
-    expect(await t.item(params)).toBe(words.SAID_NO);
-    expect(() => readFileSync(file, "utf8")).toThrow();
-    t.answers.confirm.push(true);
-    expect(await t.item(params)).toContain("Saved");
-    expect(readFileSync(file, "utf8")).toBe("Ask about money first.\n");
-    expect(t.confirms[1]!.message).toContain("After: Ask about money first.");
-  });
-
-  it("needs a screen to write and refuses text that is too long or a layer that isn't one", async () => {
-    expect(await build("dana-reyes", { mode: "print" }).item({ action: "instructions", topic: "interview", text: "x" })).toBe(words.NO_SCREEN);
-    const t = build("dana-reyes");
-    expect(await t.item({ action: "instructions", topic: "interview", text: "x".repeat(6001) })).toContain("6000 characters");
-    expect(await t.item({ action: "instructions", topic: "interview", text: "x", layer: "everyone" })).toBe(words.UNKNOWN_LAYER);
-    expect(t.confirms).toEqual([]);
-  });
-
-  it("proposes the team's through a pull request after a yes, and leaves it open when asked", async () => {
-    const t = build("dana-reyes");
-    t.answers.confirm.push(true);
-    t.answers.select.push(choose("Leave it open"));
-    const answer = await t.item({ action: "instructions", topic: "interview", layer: "team", text: "Always ask about regulators." });
-    expect(answer).toContain("Left open for review");
-    expect(h.repo.pulls).toHaveLength(1);
-    expect(h.repo.pulls[0]!.state).toBe("open");
-    expect(h.repo.file("team/instructions/interview.md")).toBeUndefined();
-  });
-
-  it("lets a product owner merge the team's change at once", async () => {
-    const t = build("dana-reyes");
-    t.answers.confirm.push(true);
-    t.answers.select.push(choose("Merge it now"));
-    expect(await t.item({ action: "instructions", topic: "intent", layer: "team", text: "Add a section on regulators." })).toContain("Merged");
-    expect(h.repo.file("team/instructions/intent.md")).toContain("regulators");
-  });
-
-  it("proposes nothing on a no", async () => {
-    const t = build("dana-reyes");
-    const before = repoState();
-    expect(await t.item({ action: "instructions", topic: "interview", layer: "team", text: "x" })).toBe(words.SAID_NO);
-    expect(repoState()).toBe(before);
   });
 });
 

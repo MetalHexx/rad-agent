@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createBranch } from "../../../src/github/files.js";
-import { commentOnPull, deleteBranch, mergePull, openPull, updatePull } from "../../../src/github/pulls.js";
-import { sendBack } from "../../../src/work/decide.js";
+import { deleteBranch, mergePull, openPull, updatePull } from "../../../src/github/pulls.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { actionsFor, fetchItem, straysOf, type ActionId, type ItemDetail } from "../../../src/work/item.js";
 import type { WorkState } from "../../../src/work/state.js";
@@ -94,18 +93,6 @@ describe("fetchItem", () => {
     await seed(h, ID, { title: "Has a title", body: "no heading\n" });
     h.repo.write(documentPathOf(ID), "just words\n", branchOf(ID));
     expect((await read(h, ID)).title).toBe("Has a title");
-  });
-
-  it("tells the story in order", async () => {
-    const h = setup();
-    await seed(h, ID, { title: "Claim status" });
-    h.as("dana-reyes");
-    await sendBack(await read(h, ID), ["One"], h.env());
-    h.as("erin-ng");
-    await commentOnPull(h.src, 1, "Thanks, working on it");
-    const item = await read(h, ID);
-    expect(item.trail.map((row) => [row.who, row.what])).toEqual([["erin-ng", "asked"], ["dana-reyes", "sent back"], ["erin-ng", "commented"]]);
-    expect(item.trail[1]!.text).toBe("1. One");
   });
 
   it("knows a merge done on GitHub by someone who is not a product owner", async () => {

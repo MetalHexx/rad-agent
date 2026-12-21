@@ -1,51 +1,13 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { composeInstructions, fetchTeamLayers, readPersonLayer } from "../../team/instructions.js";
-import { withGitHub } from "../../team/shared.js";
 import { BRIEF_MAX_TOKENS, briefingRequest, readBriefing } from "../../work/briefing.js";
-import { productAreasText, registryDomains } from "../../work/domains.js";
-import { DEFAULTS, HAND_OVER, type Topic } from "../../work/instructions.js";
+import { HAND_OVER } from "../../work/instructions.js";
 import { itemForAgent } from "../../work/words.js";
+import { composedInstructions, instructionsWithAreas, type WorkFolders } from "./instructions.js";
 import type { AgentSide, WorkSession } from "./session.js";
 
-export interface AgentOptions {
-  /** `builtinDir(stateDir, "work")`: the person's own instructions live under it. */
-  workDir: string;
-  /** `builtinDir(stateDir, "repo-registry")`: the registry's local copy, read and never fetched. */
-  registryDir: string;
+export interface AgentOptions extends WorkFolders {
   /** Adds the full work tool to the active tools, once a session. */
   turnOn: () => void;
-}
-
-/** The team's file for each topic, or none: a failure to read them only means the default and the person's own are used. */
-export async function teamLayers(session: WorkSession, topics: readonly Topic[]): ReturnType<typeof fetchTeamLayers> {
-  const shared = session.shared();
-  if (shared === undefined) return {};
-  const got = await withGitHub(shared, "read the team's instructions", (src) => fetchTeamLayers(src, topics));
-  return got.ok ? got.value : {};
-}
-
-/** The three layers of each topic composed, one after the other. */
-export async function composedInstructions(session: WorkSession, workDir: string, topics: readonly Topic[]): Promise<string> {
-  const team = await teamLayers(session, topics);
-  return topics
-    .map((topic) => {
-      const layer = team[topic];
-      const person = readPersonLayer(workDir, topic);
-      const text = composeInstructions({
-        fallback: DEFAULTS[topic],
-        ...(layer !== undefined ? { team: { text: layer.text, replaces: layer.replaces } } : {}),
-        ...(person !== undefined ? { person } : {}),
-      });
-      return topics.length === 1 ? text : `Instructions for ${topic}:\n${text}`;
-    })
-    .join("\n\n");
-}
-
-/** The instructions for the topics, with the product areas when a registry is connected. */
-export async function instructionsWithAreas(session: WorkSession, o: Pick<AgentOptions, "workDir" | "registryDir">, topics: readonly Topic[]): Promise<string> {
-  const text = await composedInstructions(session, o.workDir, topics);
-  const areas = registryDomains(o.registryDir);
-  return areas === undefined || areas.length === 0 ? text : `${text}\n\n${productAreasText(areas)}`;
 }
 
 const isIdle = (ctx: ExtensionContext): boolean => {

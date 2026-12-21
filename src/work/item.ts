@@ -2,11 +2,13 @@ import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { MergeMethod } from "../github/repos.js";
 import type { TeamNow } from "../team/shared.js";
 import type { WorkItem } from "./board.js";
+import { MAX_TRAIL_TEXT, declineComment, trailOf, type TrailEntry } from "./history.js";
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
 import { itemOf, ownersOf, pickPull, sameLogin, standingRequests, stateOf, type ActionId } from "./state.js";
-import { SOMEONE, cleanBlock, declineReasonOf, titleWords } from "./words.js";
+import { cleanBlock, titleWords } from "./text.js";
+import { SOMEONE, declineReasonOf } from "./words.js";
 
 export type { ActionId } from "./state.js";
 
@@ -28,7 +30,7 @@ export interface ItemDetail extends WorkItem {
   revised: boolean;
   /** The text at the last send-back, when it differs. */
   before?: string;
-  trail: Array<{ who: string; at: string; what: "asked" | "sent back" | "approved" | "commented" | "accepted" | "declined"; text?: string }>;
+  trail: TrailEntry[];
   decided?: { by: string; at: string; productOwner: boolean; reason?: string };
   /** Not proven to touch only the item's folder. */
   strays: boolean;
@@ -40,7 +42,6 @@ export interface ItemDetail extends WorkItem {
 }
 
 const SAFE_CHANGES = new Set(["ADDED", "MODIFIED", "CHANGED", "DELETED"]);
-const MAX_TRAIL_TEXT = 1000;
 
 /**
  * Whether the pull request may touch more than the item's folder. Only a list that GitHub gave whole (as many files
@@ -59,34 +60,6 @@ function mergeMethodOf(methods: { squash: boolean; merge: boolean; rebase: boole
   if (methods.squash) return "squash";
   if (methods.merge) return "merge";
   return methods.rebase ? "rebase" : "merge";
-}
-
-type Trail = ItemDetail["trail"];
-
-function trailOf(pull: PullData | undefined, reason: PullData["commentList"][number] | undefined): Trail {
-  if (pull === undefined) return [];
-  const rows: Trail = [{ who: pull.author ?? SOMEONE, at: pull.createdAt, what: "asked" }];
-  const add = (who: string | undefined, at: string, what: Trail[number]["what"], body?: string): void => {
-    const text = body === undefined ? "" : cleanBlock(body, MAX_TRAIL_TEXT);
-    rows.push({ who: who ?? SOMEONE, at, what, ...(text !== "" ? { text } : {}) });
-  };
-  for (const review of pull.reviews) {
-    if (review.state === "CHANGES_REQUESTED") add(review.login, review.at, "sent back", review.body);
-    else if (review.state === "APPROVED") add(review.login, review.at, "approved", review.body);
-    else if (review.state === "COMMENTED" && cleanBlock(review.body) !== "") add(review.login, review.at, "commented", review.body);
-  }
-  for (const comment of pull.commentList) if (comment !== reason && cleanBlock(comment.body) !== "") add(comment.login, comment.at, "commented", comment.body);
-  if (pull.state === "MERGED") add(pull.mergedBy, pull.mergedAt ?? pull.updatedAt, "accepted");
-  if (pull.state === "CLOSED") add(pull.closedBy?.login, pull.closedBy?.at ?? pull.closedAt ?? pull.updatedAt, "declined", reason === undefined ? undefined : declineReasonOf(reason.body));
-  return rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-}
-
-/** The `Declined: <reason>` comment the person who closed the pull request left just before closing it. */
-function declineComment(pull: PullData): PullData["commentList"][number] | undefined {
-  const closer = pull.closedBy?.login;
-  if (pull.state !== "CLOSED" || closer === undefined) return undefined;
-  const closedAt = pull.closedBy?.at ?? pull.closedAt ?? "";
-  return [...pull.commentList].reverse().find((comment) => comment.login !== undefined && sameLogin(comment.login, closer) && comment.at <= closedAt && declineReasonOf(comment.body) !== undefined);
 }
 
 const textOf = (read: BlobRead): string => (read.kind === "text" ? read.text : "");

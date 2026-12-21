@@ -1,5 +1,6 @@
 import { sanitizeText } from "../github/text.js";
-import { SOMEONE, cleanBlock, dataBlock } from "./words.js";
+import { cleanBlock, dataBlock } from "./text.js";
+import { SOMEONE } from "./words.js";
 
 /** How many lines of briefing are kept, and how long each may be. */
 export const MAX_BRIEF_LINES = 3;

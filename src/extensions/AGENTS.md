@@ -8,7 +8,8 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - `welcome/index.ts`: `createWelcomeExtension` and `noUsableProvider`, which reads pi's startup snapshot: `ctx.model` (when nothing is chosen pi reports a placeholder with provider, id and api all `"unknown"`, never `undefined`) and `ctx.modelRegistry.getAvailable()`.
 - `repo-registry/index.ts`: `createRepoRegistryExtension`: settings and tools at load, the copy, standing and fixed prompt section at each `session_start`, and the background refresh with its notices. `session.ts` is the `RegistrySession` the tools read at call time; `tools.ts` the query, bind and write tools; `write.ts` the write flow (`runWriteFlow`); `shared.ts` the `SharedPort` for shared changes; `bind.ts` the confirm-first bind and clone flow shared with `command.ts` (`/repo-registry`). The logic is in `src/registry`.
 - `team/index.ts`: `createTeamExtension` registers `/team` (`command.ts`, a thin screen over `src/team`) and the guard, `registerTeamGuard`, a `tool_call` handler that blocks a tool's string `command` when `blocksCommand` says so. It adds no tool and no prompt text. It is a function of its own so another built-in can register it too and switching one off keeps the guard.
-- `work/index.ts`: `createWorkExtension` registers `/work` (`command.ts`: connect if needed, then the list), the startup check and the guard (`registerTeamGuard`, so it protects the repo even with `team` switched off). `session.ts` is the `WorkSession` the command and the agent's tool share; `open.ts` is `openItem`, the one way an item gets on screen and the person's choice acted on; `screen.ts` is the panel overlay (tui) or the select version (rpc); `tools.ts` the two tools and the prompt section; `agent.ts` the `AgentSide` and the layered instructions. The logic is in `src/work`.
+- `work/index.ts`: `createWorkExtension` registers `/work` (`command.ts`: connect if needed, then the list), the startup check and the guard (`registerTeamGuard`, so it protects the repo even with `team` switched off). `session.ts` is the `WorkSession` the command and the agent's tool share, and `onTeamRepo`, a GitHub call on its connected repo; `open.ts` is `openItem`, the one way an item gets on screen and the person's choice acted on; `screen.ts` is the panel overlay (tui) or the select version (rpc); `tools.ts` the two tools and the prompt section; `agent.ts` the `AgentSide`; `instructions.ts` reads, composes and changes the layered instructions. The logic is in `src/work`.
+- `dialogs.ts`: `say`, the guarded notice, and `dialogsOf`, pi's dialogs as the team's `Dialogs`; `team` and `work` use both.
 - The host lists each factory in `src/host/run.ts` as a built-in (`builtin:branding`, `builtin:welcome`, `builtin:repo-registry`, `builtin:team`, `builtin:work`); `-builtin:welcome` switches one off. A name must not collide with pi's own built-ins.
 
 ## Rules
@@ -17,7 +18,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - Logic and screens live outside the extension folder: `src/tui-components/` for what is drawn (`create...Component`, `formatTitle`), `src/<concern>/` for anything else. A shell only subscribes to events and hands the screen to pi.
 - Draw with `src/tui-components` for identity (banner, brand colours) and pi's theme for everything else. Read the `rad-agent-ux` skill before changing what the user sees.
 - Never block startup: pi awaits `session_start` handlers, so do not await an overlay in one, and wrap every read of `ctx` in `try`/`catch`.
-- Guard `ctx.ui.notify` and similar calls: after `/new` and `/reload` an old context is stale and throws.
+- Guard `ctx.ui.notify` (`say` does) and similar calls: after `/new` and `/reload` an old context is stale and throws.
 - Per-session state belongs in the factory's closure, not in module scope; pi resets extension UI on reload and `/new`.
 - Keep source strings ASCII.
 
@@ -74,7 +75,7 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 
 - `test/unit/extensions/` with `fake-pi.ts`: a fake pi and fake themes. It has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`.
 - `team.test.ts` runs `/team` and the guard on the fake pi against the in-memory GitHub; `team.integration.test.ts` runs them in real pi over RPC against that GitHub behind a local server (`test/support/github-world-server.ts`).
-- `work-agent.test.ts` runs the two tools and `AgentSide` on the fake pi (which can answer `modelRegistry.complete`) against the in-memory GitHub; `budget.test.ts` holds the work section's own 100-token ceiling.
+- `work-agent.test.ts` runs the two tools and `AgentSide`, and `work-instructions.test.ts` the instructions, on the fake pi (which can answer `modelRegistry.complete`) against the in-memory GitHub, both set up by `work-harness.ts`; `budget.test.ts` holds the work section's own 100-token ceiling.
 - `work.test.ts` runs `/work`, the panel (driven through a fake `ui.custom`) and the startup check on the fake pi against the in-memory GitHub; `work.integration.test.ts` runs them in real pi over RPC, and the panel in a pty (Linux and macOS only).
 - `work-flow.integration.test.ts` plays four whole flows in real pi over RPC (alone; two people with a send back; the gate holding; switching `work` or `team` off), switching `world.login` between restarts to play each person.
 - `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty.

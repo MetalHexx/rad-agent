@@ -6,12 +6,13 @@ import { isLogin } from "../../github/address.js";
 import { fetchReach, fetchUser } from "../../github/repos.js";
 import { sanitizeText } from "../../github/text.js";
 import type { Product } from "../../product.js";
-import { connectRepo, connectTeam, type ConnectEnv, type Dialogs } from "../../team/connect.js";
+import { connectRepo, connectTeam, type ConnectEnv } from "../../team/connect.js";
 import { TEAM, loadTeamSettings, writeSeen } from "../../team/settings.js";
 import { fetchTeam, withGitHub, type SharedEnv, type TeamNow } from "../../team/shared.js";
 import { proposeChange, mergeProposed } from "../../team/change.js";
 import { PRODUCT_OWNER, editTeamFile, productOwners, type Member, type TeamEdit, type TeamFile } from "../../team/team-file.js";
 import * as words from "../../team/words.js";
+import { dialogsOf, say } from "../dialogs.js";
 
 export interface TeamCommandOptions {
   product: Product;
@@ -25,7 +26,6 @@ export interface TeamCommandOptions {
   run?: RunCommand;
 }
 
-type Level = "info" | "warning" | "error";
 type Ctx = ExtensionCommandContext;
 type Looked = { ok: true; value: TeamNow } | { ok: false; text: string };
 /** `again`: look at the team afresh and show it. `done`: the command is over. */
@@ -54,20 +54,6 @@ export function registerTeamCommand(pi: ExtensionAPI, o: TeamCommandOptions): vo
   });
 }
 
-/** Never throws: a stale context throws once `/reload` or `/new` has replaced the session. */
-function say(ctx: Ctx, text: string, level: Level = "info"): void {
-  try {
-    ctx.ui.notify(text, level);
-  } catch {}
-}
-
-const dialogs = (ctx: Ctx): Dialogs => ({
-  select: (title, options) => ctx.ui.select(title, options),
-  input: (title, placeholder) => ctx.ui.input(title, placeholder),
-  confirm: (title, message) => ctx.ui.confirm(title, message),
-  notify: (message, type) => say(ctx, message, type ?? "info"),
-});
-
 const shared = (o: TeamCommandOptions, repo: string): SharedEnv => ({
   env: o.env,
   repo,
@@ -91,7 +77,7 @@ const connectEnv = (o: TeamCommandOptions): ConnectEnv => ({
 
 /** Asks which repo, unless it is `here`, the one already chosen. */
 async function connect(o: TeamCommandOptions, ctx: Ctx, here?: string): Promise<void> {
-  const outcome = here === undefined ? await connectTeam(dialogs(ctx), connectEnv(o)) : await connectRepo(dialogs(ctx), connectEnv(o), here);
+  const outcome = here === undefined ? await connectTeam(dialogsOf(ctx), connectEnv(o)) : await connectRepo(dialogsOf(ctx), connectEnv(o), here);
   if (outcome.kind === "failed") say(ctx, outcome.text, "error");
 }
 

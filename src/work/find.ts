@@ -6,7 +6,8 @@ import { branchOf, documentPathOf, idOfTreePath, isDay, parseId } from "./id.js"
 import { readIntent } from "./intent.js";
 import { fetchClosedPage, fetchTexts, type TextAt } from "./queries.js";
 import { itemOf, sameLogin, stateOf, type WorkState } from "./state.js";
-import { SOMEONE, titleWords } from "./words.js";
+import { titleWords } from "./text.js";
+import { SOMEONE } from "./words.js";
 
 export interface FindInput {
   /** Every word must appear in the title or the text, whatever the case. */

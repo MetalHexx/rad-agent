@@ -8,6 +8,7 @@ import { cleanTitle } from "./intent.js";
 import { actionsFor, fetchItem, type ActionId, type ItemDetail } from "./item.js";
 import { bestEffort, dropBranch } from "./save.js";
 import { sameLogin } from "./state.js";
+import { cleanBlock } from "./text.js";
 import {
   ASK_DRAFT,
   ASK_NOT_PERSON,
@@ -27,7 +28,6 @@ import {
   askRefused,
   askStanding,
   askedWords,
-  cleanBlock,
   declineComment,
   declineNotClosed,
   declinedWords,
