@@ -92,17 +92,53 @@ describe("/team", () => {
     expectNoTrouble();
   });
 
+  it("connects someone to their team's repo and says where they stand", async () => {
+    world.login = "sam-ortiz";
+    world.addRepo(REPO, { private: true, files: { "team/team.yml": TEAM_YML }, access: { "sam-ortiz": "write" } });
+    const said = `Connected to ${REPO}. You are on the team as a team member.`;
+    const { notices } = await team([select(words.OPTION_HAVE), input(`https://github.com/${REPO}`)], said);
+    // Whole and in one piece: over RPC no colour code may end up in the text.
+    expect(notices).toContain(said);
+    expect(notices.join("\n")).not.toContain("Share this address");
+    expectNoTrouble();
+  });
+
   it("changes a role as a product owner through to the merge", async () => {
     world.login = "dana-reyes";
     world.addRepo(REPO, { private: true, files: { "README.md": "hi", "team/team.yml": TEAM_YML }, access: { "sam-ortiz": "write" } });
     await connectedTo(REPO);
 
-    await team([select(words.OPTION_ROLES), select("Sam Ortiz"), input("product-owner"), confirm(true), select(words.OPTION_MERGE_NOW)], words.MERGED);
+    const { rpc } = await team(
+      [select(words.OPTION_ROLES), select("Sam Ortiz"), input("product-owner"), confirm(true), select(words.OPTION_APPROVE_NOW)],
+      "Done. Sam Ortiz is now a product owner.",
+    );
+    expect(rpc.records.find((r) => r.method === "confirm")).toMatchObject({
+      title: "Make Sam Ortiz a product owner?",
+      message: `This sends the change to ${REPO} on GitHub for review.\nNow: team member\nAfter: product owner`,
+    });
 
     const repo = world.repo(REPO);
     expect(repo.pulls).toHaveLength(1);
     expect(repo.pulls[0]!.merged).toBe(true);
     expect(repo.file("team/team.yml")!.slice(repo.file("team/team.yml")!.indexOf("sam-ortiz"))).toContain("product-owner");
+    expectNoTrouble();
+  });
+
+  it("adds someone who can't write to the repo as a team member after refusing them as a product owner", async () => {
+    world.login = "dana-reyes";
+    world.addRepo(REPO, { private: true, files: { "README.md": "hi", "team/team.yml": TEAM_YML }, access: { "sam-ortiz": "write" } });
+    world.addUser("erin-ng");
+    await connectedTo(REPO);
+
+    const { notices } = await team(
+      [select(words.OPTION_ADD), input("erin-ng"), input("Erin Ng"), select(words.OPTION_OWNER), select(words.OPTION_MEMBER), confirm(true), select(words.OPTION_APPROVE_NOW)],
+      "Done. Erin Ng is on the team.",
+    );
+    expect(notices).toEqual([
+      words.cantJoinAsOwner("erin-ng", REPO),
+      `Done. Erin Ng is on the team.\nerin-ng also needs access to ${REPO} on GitHub: https://github.com/${REPO}/settings/access`,
+    ]);
+    expect(world.repo(REPO).file("team/team.yml")).toContain("github: erin-ng");
     expectNoTrouble();
   });
 
@@ -116,14 +152,14 @@ describe("/team", () => {
       reply = toolReplyFor(`gh pr merge 1 -R ${REPO}`);
       const blocked = await runOnce(["-p", "merge it", ...STUB_ARGS, "--no-session"], sandbox, env());
       expect(blocked.code, blocked.stderr).toBe(0);
-      expect(JSON.stringify(stub.requests.at(-1)!.messages)).toContain(words.GUARD_WORDS);
+      expect(JSON.stringify(stub.requests.at(-1)!.messages)).toContain(words.guardWords(true));
 
       reply = toolReplyFor("echo ok-from-the-shell");
       const ordinary = await runOnce(["-p", "say it", ...STUB_ARGS, "--no-session"], sandbox, env());
       expect(ordinary.code, ordinary.stderr).toBe(0);
       const sent = JSON.stringify(stub.requests.at(-1)!.messages);
       expect(sent).toContain("ok-from-the-shell");
-      expect(sent).not.toContain(words.GUARD_WORDS);
+      expect(sent).not.toContain("Blocked on purpose");
       expectNoTrouble();
     });
   });

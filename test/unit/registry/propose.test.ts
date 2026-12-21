@@ -288,13 +288,14 @@ describe("prepareChange and openChange against a registry", () => {
   });
 
   describe("openChange", () => {
-    it("names the pushed branch when only the pull request fails", async () => {
+    it("names the pushed branch when only the pull request fails, and what to do before why", async () => {
       const ready = await prepared();
-      pullOutcome = { status: 422, body: JSON.stringify({ message: "Validation Failed" }) };
+      pullOutcome = { status: 401, body: JSON.stringify({ message: "Bad credentials" }) };
       const opened = await openChange(ready, env());
       if (opened.ok) throw new Error("expected a failure");
-      expect(opened.text).toContain(ready.branch);
-      expect(opened.text).toMatch(/was pushed/);
+      expect(opened.text).toBe(
+        `the branch ${ready.branch} was pushed to example/registry, but the pull request couldn't be opened; open one from that branch by hand. Why it failed: GitHub didn't accept your sign-in. Run "gh auth login" in a terminal, then try again`,
+      );
       expect(source.branches()).toContain(ready.branch);
     });
 

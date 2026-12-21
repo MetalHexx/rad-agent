@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRepoName, repoFromAddress } from "../../../src/github/address.js";
+import { isRepoName, repoFromAddress, sameLogin } from "../../../src/github/address.js";
 
 describe("repoFromAddress", () => {
   it.each([
@@ -24,5 +24,12 @@ describe("isRepoName", () => {
   it("accepts owner/name and nothing else", () => {
     expect(isRepoName("Acme/widgets.v2_x")).toBe(true);
     for (const text of ["widgets", "a/b/c", "a/..", "a/.", "a b/c", "https://github.com/a/b", ""]) expect(isRepoName(text)).toBe(false);
+  });
+});
+
+describe("sameLogin", () => {
+  it("takes two spellings of one account for the same, and nothing else", () => {
+    expect(sameLogin("Dana-Reyes", "dana-reyes")).toBe(true);
+    expect(sameLogin("dana-reyes", "dana")).toBe(false);
   });
 });

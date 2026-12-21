@@ -300,7 +300,7 @@ export async function openChange(prepared: Prepared, o: ProposeEnv, reason?: str
     } catch (error) {
       return fail(
         "pull-request",
-        `the branch ${prepared.branch} was pushed to ${sanitizeRegistryText(o.registry, 140)}, but the pull request couldn't be opened (${fetchErrorWords(error)}); open one from that branch by hand`,
+        `the branch ${prepared.branch} was pushed to ${sanitizeRegistryText(o.registry, 140)}, but the pull request couldn't be opened; open one from that branch by hand. Why it failed: ${fetchErrorWords(error)}`,
       );
     }
   } finally {

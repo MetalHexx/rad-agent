@@ -1,3 +1,4 @@
+import { sameLogin } from "../github/address.js";
 import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { MergeMethod } from "../github/repos.js";
 import type { TeamNow } from "../team/shared.js";
@@ -6,7 +7,7 @@ import { MAX_HISTORY_TEXT, findDeclineComment, historyOf, type HistoryEntry } fr
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
-import { itemOf, latestOf, ownersOf, peopleOf, pickPull, sameLogin, standingRequests, stateOf, type ActionId, type WorkState } from "./state.js";
+import { itemOf, latestOf, ownersOf, peopleOf, pickPull, standingRequests, stateOf, type ActionId, type WorkState } from "./state.js";
 import { cleanBlock, titleWords } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 

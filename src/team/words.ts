@@ -1,19 +1,24 @@
 /**
  * Every sentence a person or the agent can read about a team: ASCII, fixed, and never holding a token. Text that came
- * from GitHub or a file goes through `sanitizeText` on its way in.
+ * from GitHub or a file goes through `sanitizeText` on its way in. The words about one change to who is on the team are
+ * in `change-words.ts`.
  */
 import { sanitizeText } from "../github/text.js";
 
 const MAX_NAME = 100;
-const clean = (text: string): string => sanitizeText(text, MAX_NAME);
+/** A name, a role or another short value, for a sentence: one clean line. */
+export const clean = (text: string): string => sanitizeText(text, MAX_NAME);
 
-export const NO_SIGN_IN = "no GitHub sign-in: set GH_TOKEN or run gh auth login";
+/** Reads on after "Couldn't <doing>: ", like the words for a sign-in GitHub refused (`fetchErrorWords`). */
+export const NO_SIGN_IN = "you're not signed in to GitHub. Run \"gh auth login\" in a terminal, then try again";
 
 /** `Couldn't <doing>: <why>.` */
 export const failedTo = (doing: string, why: string): string => `Couldn't ${doing}: ${why}.`;
 
-/** What a person sees when the agent is stopped from deciding something. */
-export const GUARD_WORDS = "A person decides this, in /work or /team. Nothing was run.";
+/** What the agent reads when it is stopped from deciding something. `inWork`: whether the person has `/work` to do it in. */
+export const guardWords = (inWork: boolean): string =>
+  "Blocked on purpose. Accepting, declining and merging the team's work is for a person. Do not retry this or look for another way. " +
+  `Tell the person what you were trying to do, and that they can do it ${inWork ? "in /work or on GitHub" : "on GitHub"}.`;
 
 // ---- the team file ---------------------------------------------------------------------------------------------------
 
@@ -29,7 +34,9 @@ export const INSTRUCTIONS_LAST_LINES =
 
 // ---- proposing and merging a change ---------------------------------------------------------------------------------
 
-export const pullBody = (what: string): string => `${clean(what)}\n\nProposed through the team's tools. A product owner reviews it before it is merged.`;
+/** Room for a sentence that holds a long name, a GitHub name and what changes. */
+const MAX_WHAT = 300;
+export const pullBody = (what: string): string => `${sanitizeText(what, MAX_WHAT)}\n\nProposed through the team's tools. A product owner reviews it before it is merged.`;
 
 export function proposeWords(why: "branch-taken" | "changed" | "refused"): string {
   if (why === "branch-taken") return "a change was opened at the same moment; try again";
@@ -37,14 +44,26 @@ export function proposeWords(why: "branch-taken" | "changed" | "refused"): strin
   return "GitHub refused it";
 }
 
+export const openedTitle = (url: string): string => `The change is on GitHub for review: ${url}`;
+export const OPTION_APPROVE_NOW = "Approve it now";
+export const OPTION_LEAVE = "Leave it for review";
+
+/** `owners`: who can approve it, for someone who can't. Any one of them will do. */
+export function sentForReview(url: string, owners: readonly string[] = []): string {
+  const names = owners.map((owner) => `@${clean(owner)}`);
+  const who = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+  return `Sent for review: ${url}. It takes effect once a product owner approves it${who === "" ? "" : `: ${who}`}.`;
+}
+
 export const MERGE_WAITING = "The change is waiting for a review from another product owner.";
 export const MERGE_MOVED = "The change moved on since you looked at it, so nothing was merged. Look at it again.";
 export const mergeRefused = (status: number, quotedMessage: string): string =>
   `GitHub refused the merge (HTTP ${status})${quotedMessage === "" ? "" : `: ${quotedMessage}`}.`;
+export const mergeNotDone = (text: string, url: string): string => `${text}\nThe change is here: ${url}`;
 
 // ---- setting up ------------------------------------------------------------------------------------------------------
 
-export const CONNECT_TITLE = "Share a GitHub repo with your team?";
+export const CONNECT_TITLE = "Does your team already have a shared repo on GitHub?";
 export const OPTION_HAVE = "Yes, I have the address";
 export const OPTION_CREATE = "No, create one for us";
 export const OPTION_NOT_NOW = "Not now";
@@ -93,14 +112,25 @@ export const SEED_REFUSED = "GitHub wouldn't take the first file in the empty re
 export const replacedOwnerWords = (named: string, repo: string): string =>
   `${clean(named)} can't write to ${clean(repo)} yet, so you are the product owner for now. Once they have access, change it with /team.`;
 
-export function connectedWords(repo: string, replacedOwner?: string): string {
+/** The page on GitHub where someone is given access to the repo. */
+export const accessPage = (repo: string): string => `https://github.com/${clean(repo)}/settings/access`;
+
+/** For the person who set the team up: the others still have to be told. */
+export function setUpWords(repo: string, replacedOwner?: string): string {
   const name = clean(repo);
   return [
     `Your team uses ${name}.`,
     `Share this address with your teammates: https://github.com/${name}`,
-    `They also need access to it on GitHub: https://github.com/${name}/settings/access`,
+    `They also need access to it on GitHub: ${accessPage(repo)}`,
     ...(replacedOwner === undefined ? [] : [replacedOwner]),
   ].join("\n");
+}
+
+/** For someone who connected to a team that was already there: how it lists them, or how they get on it. */
+export function joinedWords(repo: string, me: { listed: boolean; productOwner: boolean; newer: boolean }): string {
+  const connected = `Connected to ${clean(repo)}.`;
+  if (me.listed) return `${connected} You are on the team as a ${me.productOwner ? "product owner" : "team member"}.`;
+  return `${connected} You aren't on the team yet. ${me.newer ? NEWER_NOTE : `Choose ${OPTION_ADD_ME} in /team.`}`;
 }
 
 export const REPO_DESCRIPTION = (productName: string): string => `Shared by our team through ${clean(productName)}`;
@@ -132,8 +162,6 @@ export const OPTION_CLOSE = "Close";
 export const OPTION_SET_UP = "Set up the team here";
 export const OPTION_MEMBER = "Team member";
 export const OPTION_OWNER = "Product owner";
-export const OPTION_MERGE_NOW = "Merge it now";
-export const OPTION_LEAVE_OPEN = "Leave it open";
 
 const MAX_SHOWN = 12;
 const MAX_ROLE = 40;
@@ -143,15 +171,21 @@ export const teamFileUrl = (repo: string, branch: string): string =>
   `https://github.com/${clean(repo)}/blob/${branch.split("/").map(encodeURIComponent).join("/")}/team/team.yml`;
 
 export function rolesWords(roles: readonly string[]): string {
-  return roles.length === 0 ? "no role" : roles.map((role) => (role === "product-owner" ? "product owner" : clean(role))).join(", ");
+  return roles.length === 0 ? "team member" : roles.map((role) => (role === "product-owner" ? "product owner" : clean(role))).join(", ");
 }
 
-export function personLine(member: { name: string; github: string; roles: readonly string[] }): string {
-  const name = clean(member.name);
-  return `${name === "" ? clean(member.github) : name} (@${clean(member.github)}): ${rolesWords(member.roles)}`;
+export interface Named {
+  name: string;
+  github: string;
 }
 
-export const NEWER_NOTE = "This team file was written by a newer version, so it can't be changed from here. Update to change it.";
+/** What a person goes by in a sentence. */
+export const personName = (person: Named): string => clean(person.name) || clean(person.github);
+/** The same with their GitHub name, for where it has to be clear who is meant. */
+export const personWords = (person: Named): string => `${personName(person)} (@${clean(person.github)})`;
+export const personLine = (member: Named & { roles: readonly string[] }): string => `${personWords(member)}: ${rolesWords(member.roles)}`;
+
+const NEWER_NOTE = "This team file was written by a newer version, so it can't be changed from here. Update to change it.";
 
 /** The list's title: the repo, the team's name and each person with their role (twelve at most). */
 export function teamTitle(repo: string, team: { name?: string; newer: boolean; members: ReadonlyArray<{ name: string; github: string; roles: readonly string[] }> }): string {
@@ -177,24 +211,21 @@ export const PICK_REMOVE = "Who should leave the team?";
 export const NO_ROLE_CHANGE = "Those are the roles already. Nothing was changed.";
 export const alreadyOnTeam = (login: string): string => `${clean(login)} is already on the team. Nothing was changed.`;
 export const noOwnerReach = (login: string, repo: string): string =>
-  `${clean(login)} can't write to ${clean(repo)} on GitHub, so they can't be a product owner yet. Give them write access first: https://github.com/${clean(repo)}/settings/access`;
+  `${clean(login)} can't write to ${clean(repo)} on GitHub, so they can't be a product owner yet. Give them write access first: ${accessPage(repo)}`;
+/** The same about someone who is being added, for whom there is a way on. */
+export const cantJoinAsOwner = (login: string, repo: string): string => `${noOwnerReach(login, repo)}, or add them as a team member for now.`;
 
 export function normalizeRoles(text: string): string[] | undefined {
   const roles: string[] = [];
   for (const part of text.split(",")) {
     const role = part.trim().toLowerCase().replace(/\s+/g, "-");
-    if (role === "") continue;
+    // What someone without a role is called here is no role of its own.
+    if (role === "" || role === "team-member") continue;
     if (!new RegExp(`^[a-z0-9][a-z0-9_-]{0,${MAX_ROLE - 1}}$`).test(role)) return undefined;
     if (!roles.includes(role)) roles.push(role);
   }
   return roles;
 }
-
-export const CHANGE_TITLE = "Change the team?";
-export const changeMessage = (repo: string, before: string, after: string): string =>
-  `This opens a pull request in ${clean(repo)}.\nBefore: ${before}\nAfter: ${after}`;
-export const NOT_ON_TEAM = "not on the team";
-export const REMOVED = "removed from the team";
 
 export const CHANGED_SINCE = "The team file changed since you looked at it, so nothing was changed. Here is how it reads now.";
 export function editRefused(why: "newer" | "unreadable" | "unknown-person" | "already-there" | "last-owner"): string {
@@ -205,10 +236,4 @@ export function editRefused(why: "newer" | "unreadable" | "unknown-person" | "al
   return "A team needs at least one product owner, so nothing was changed.";
 }
 
-export const openedTitle = (url: string): string => `The change is open for review: ${url}`;
-export const leftOpen = (url: string): string => `Left open for review: ${url}`;
-export const MERGED = "Merged. The team now reads as you changed it.";
-export const needsOwner = (owners: readonly string[], url: string): string =>
-  `A product owner has to merge this: ${owners.map((owner) => `@${clean(owner)}`).join(", ")}. The change is here: ${url}`;
-export const mergeNotDone = (text: string, url: string): string => `${text}\nThe change is here: ${url}`;
 export const couldntOpenBrowser = (url: string): string => `Couldn't open a browser. The address is ${url}`;

@@ -5,11 +5,12 @@
  * in. What is put together from these for the agent is in `agent-words.ts`, and the words about its instructions are in
  * `instruction-words.ts`.
  */
+import { sameLogin } from "../github/address.js";
 import { PRODUCT } from "../product.js";
 import type { TeamNow } from "../team/shared.js";
 import { changesBetween, type ChangedLine } from "./changes.js";
 import type { Did, HistoryEntry } from "./history.js";
-import { ownersOf, sameLogin, type ActionId, type Decision, type HandedOver, type WorkState } from "./state.js";
+import { ownersOf, type ActionId, type Decision, type HandedOver, type WorkState } from "./state.js";
 import { clean, cleanBlock, titleWords } from "./text.js";
 
 /** Shown for an author, reviewer or actor GitHub no longer knows. */

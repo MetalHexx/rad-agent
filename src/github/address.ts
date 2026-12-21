@@ -11,6 +11,9 @@ export function isLogin(text: string): boolean {
   return LOGIN.test(text);
 }
 
+/** Whether two logins are one account: GitHub keeps their case and never tells them apart by it. */
+export const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
 /** Whether `text` is a GitHub repo written `owner/name`. */
 export function isRepoName(text: string): boolean {
   return REPO_NAME.test(text);

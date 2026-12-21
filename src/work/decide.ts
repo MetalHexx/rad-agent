@@ -1,4 +1,4 @@
-import { isLogin } from "../github/address.js";
+import { isLogin, sameLogin } from "../github/address.js";
 import { GitHubError, type GitHubSource } from "../github/client.js";
 import { commentOnPull, mergePull, openPull, requestReviews, submitReview, updatePull } from "../github/pulls.js";
 import { quoteText } from "../github/text.js";
@@ -6,7 +6,7 @@ import { branchOf, documentUrl, pullUrl } from "./id.js";
 import { cleanTitle } from "./intent.js";
 import { actionsFor, fetchItem, type ItemDetail } from "./item.js";
 import { bestEffort, dropBranch } from "./save.js";
-import { ownersExcept, sameLogin, type Decision } from "./state.js";
+import { ownersExcept, type Decision } from "./state.js";
 import { cleanBlock } from "./text.js";
 import {
   ASK_DRAFT,

@@ -1,9 +1,10 @@
+import { sameLogin } from "../github/address.js";
 import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { TeamNow } from "../team/shared.js";
 import { documentPathOf, parseId } from "./id.js";
 import { readIntent } from "./intent.js";
 import { fetchOpenPulls, fetchTexts, fetchWorkRefs, type PullData } from "./queries.js";
-import { itemOf, ownersOf, peopleOf, sameLogin, stateOf, type ItemPeople, type WorkState } from "./state.js";
+import { itemOf, ownersOf, peopleOf, stateOf, type ItemPeople, type WorkState } from "./state.js";
 import { titleWords } from "./text.js";
 import { SOMEONE } from "./words.js";
 

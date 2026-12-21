@@ -2,8 +2,9 @@
  * What the agent is told to do with work items: the default instructions that ship with the product, the lowest of the
  * three layers, and what goes with an item the person hands over.
  */
+import { sameLogin } from "../github/address.js";
 import { nextOnceRevised, type ItemDetail } from "./item.js";
-import { sameLogin, type HandedOver } from "./state.js";
+import type { HandedOver } from "./state.js";
 import { clean } from "./text.js";
 
 export type Topic = "interview" | "intent" | "briefing" | "request-changes";

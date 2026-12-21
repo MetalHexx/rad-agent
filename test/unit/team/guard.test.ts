@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { GUARD_WORDS, blocksCommand } from "../../../src/team/guard.js";
+import { blocksCommand } from "../../../src/team/guard.js";
 import { makeGitRepo } from "../../support/registry-fixtures.js";
 
 let root: string;
@@ -217,9 +217,5 @@ describe("blocksCommand", () => {
       expect(() => blocksCommand(command, scope)).not.toThrow();
     }
     expect(blocksCommand("gh api graphql --input -", scope)).toBe(false);
-  });
-
-  it("says who decides, in words with nothing to run", () => {
-    expect(GUARD_WORDS).toBe("A person decides this, in /work or /team. Nothing was run.");
   });
 });

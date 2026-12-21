@@ -85,7 +85,7 @@ describe("authed", () => {
 describe("fetchErrorWords", () => {
   it("gives fixed words by kind, never the error's own message", () => {
     expect(fetchErrorWords(new GitHubError("unreachable", "ECONNRESET to 10.0.0.1"))).toBe("couldn't reach GitHub");
-    expect(fetchErrorWords(new GitHubError("access", "token abc"))).toContain("GH_TOKEN");
+    expect(fetchErrorWords(new GitHubError("access", "token abc"))).toBe("GitHub didn't accept your sign-in. Run \"gh auth login\" in a terminal, then try again");
     expect(fetchErrorWords(new Error("anything"))).toBe("GitHub answered with an error");
   });
 });

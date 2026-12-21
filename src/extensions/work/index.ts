@@ -35,7 +35,7 @@ export interface WorkExtensionOptions {
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The `work` built-in: for the person who decides, one line at startup when something needs them and `/work` to see
+ * The `work` built-in: for the person who decides, one line in a new chat when something needs them and `/work` to see
  * what is waiting and to read an intent and accept, decline or submit it; for the agent, a small always-on tool that
  * loads the rest when someone starts, finds or opens work items. It reads the connected repo
  * from the team's settings and registers the same guard as `team`, so each protects the shared repo on its own.
@@ -72,8 +72,10 @@ export function createWorkExtension(o: WorkExtensionOptions): ExtensionFactory {
       epoch += 1;
       try {
         const withUI = ctx.mode === "tui" || ctx.mode === "rpc";
+        // A reload, or going back to an older chat, would only say it again.
+        const fresh = event.reason === "startup" || event.reason === "new";
         // pi sets PI_OFFLINE after the factories are built, so it is read here and not when the factory runs.
-        if (event.reason !== "startup" || !withUI || session.repo() === undefined || isOn(o.env["PI_OFFLINE"])) return;
+        if (!fresh || !withUI || session.repo() === undefined || isOn(o.env["PI_OFFLINE"])) return;
         checkBoard(session, ctx, epoch);
       } catch {}
     });

@@ -109,11 +109,14 @@ describe("work", () => {
     expectNoTrouble();
   });
 
-  it("says at startup what waits, and says nothing otherwise", async () => {
+  it("says at startup and in a new chat what waits, and says nothing otherwise", async () => {
     await seed(h, WAITING, { title: "Claim status" });
     h.world.login = "dana-reyes";
     const rpc = open();
-    await rpc.waitFor((r) => r.method === "notify" && String(r.message).includes("1 intent is waiting for you to decide"), WAIT);
+    const told = (times: number) => rpc.waitFor(() => notices(rpc).filter((text) => text === "1 intent is waiting for you to decide. Open /work to see it.").length === times, WAIT);
+    await told(1);
+    rpc.send({ type: "new_session" });
+    await told(2);
     await rpc.close();
     session = undefined;
 

@@ -1,3 +1,4 @@
+import { sameLogin } from "../github/address.js";
 import { COMMIT, type GitHubSource } from "../github/client.js";
 import { listTree } from "../github/files.js";
 import { sanitizeText } from "../github/text.js";
@@ -5,7 +6,7 @@ import { fetchBoard } from "./board.js";
 import { branchOf, documentPathOf, idOfTreePath, isDay, parseId } from "./id.js";
 import { readIntent } from "./intent.js";
 import { fetchClosedPage, fetchTexts, type TextAt } from "./queries.js";
-import { itemOf, sameLogin, stateOf, type WorkState } from "./state.js";
+import { itemOf, stateOf, type WorkState } from "./state.js";
 import { titleWords } from "./text.js";
 import { SOMEONE } from "./words.js";
 

@@ -26,8 +26,6 @@ export interface ItemOnGitHub {
   pull?: { state: "OPEN" | "CLOSED" | "MERGED"; requested: readonly string[]; reviews: readonly Reviewed[] };
 }
 
-export const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
-
 /** Who counts as a product owner, by the team file as it reads now; with no readable file, nobody does. */
 export const ownersOf =
   (team: TeamNow) =>

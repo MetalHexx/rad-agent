@@ -79,8 +79,8 @@ stub model's script next to each step.
 
 ## Notices and the network
 
-- Notices go through `ctx.ui.notify`, guarded with `try`/`catch`: the ctx throws once stale after `/new` and
-  `/reload`. They never block startup, and a handler never awaits network work.
+- Notices go through `say` (`src/extensions/dialogs.ts`), which guards `ctx.ui.notify`: the ctx throws once stale after
+  `/new` and `/reload`. They never block startup, and a handler never awaits network work.
 - Any new automatic request updates the README privacy paragraph (`templates/README.md.tmpl`, then
   `npm run render`) and honours `PI_OFFLINE`.
 

@@ -54,7 +54,7 @@ export function changeMessage(c: LayerChange, replaces: boolean): string {
   return lines.join("\n");
 }
 
-/** What the change does, for the description of the team's pull request, which takes 100 characters. */
+/** What the change does, for the description of the team's pull request. */
 export const changeSummary = (c: LayerChange): string => {
   const topic = TOPIC_WORDS[c.topic];
   return pick(c, {
@@ -63,6 +63,15 @@ export const changeSummary = (c: LayerChange): string => {
     remove: `Removes what the team added for ${topic}. Agents go back to the standard instructions.`,
   });
 };
+
+const TEAM_FOLLOWS = "Done. The team's agents follow this from the next chat they start.";
+/** How a change to the team's text reads once it is merged. */
+export const teamDone = (c: LayerChange): string =>
+  pick(c, {
+    add: TEAM_FOLLOWS,
+    change: TEAM_FOLLOWS,
+    remove: "Done. The team's agents go back to the standard instructions from the next chat they start.",
+  });
 
 export const OWN_SAVED = "Saved. Your agent will follow this from the next chat you start.";
 export const OWN_REMOVED = "Removed. Your agent will stop following it from the next chat you start.";

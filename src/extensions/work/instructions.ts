@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { mergeProposed, proposeChange, type TeamChange } from "../../team/change.js";
+import { proposeChange, type TeamChange } from "../../team/change.js";
 import {
   MAX_LAYER,
   composeInstructions,
@@ -10,14 +10,13 @@ import {
   writePersonLayer,
   type TeamLayer,
 } from "../../team/instructions.js";
-import { fetchTeam } from "../../team/shared.js";
-import { productOwners } from "../../team/team-file.js";
-import * as teamWords from "../../team/words.js";
+import { fetchTeam, withGitHub } from "../../team/shared.js";
 import { layersWords } from "../../work/agent-words.js";
 import { productAreasText, registryDomains } from "../../work/domains.js";
 import * as layerWords from "../../work/instruction-words.js";
 import { DEFAULTS, talkingTo, type Topic } from "../../work/instructions.js";
-import { NO_SCREEN, SAID_NO, stillInChat } from "../../work/words.js";
+import { NOT_CONNECTED, NO_SCREEN, SAID_NO, stillInChat } from "../../work/words.js";
+import { settleChange } from "../settle-change.js";
 import { onTeamRepo, type WorkSession } from "./session.js";
 
 /** The local folders the agent's side works with. */
@@ -122,32 +121,23 @@ function fileChange(change: layerWords.LayerChange, shown: TeamLayer | undefined
 /** Opens a pull request that changes or removes the team's text, only when the file is still the one the person was shown. */
 async function proposeTeamLayer(session: WorkSession, topic: Topic, after: string | undefined, ctx: ExtensionContext): Promise<string> {
   const failed = (text: string): string => (after === undefined ? text : stillInChat(text));
-  const looked = await onTeamRepo(session, "read the team's instructions", async (src) => ({ repo: src.repo, layer: (await fetchTeamLayers(src, [topic]))[topic] }));
+  const shared = session.shared();
+  if (shared === undefined) return failed(NOT_CONNECTED);
+  const looked = await withGitHub(shared, "read the team's instructions", async (src) => (await fetchTeamLayers(src, [topic]))[topic]);
   if (!looked.ok) return failed(looked.text);
-  const { repo, layer: shown } = looked.value;
-  const change: layerWords.LayerChange = { topic, repo, before: shown === undefined || shown.text.trim() === "" ? undefined : shown.text, after };
+  const shown = looked.value;
+  const change: layerWords.LayerChange = { topic, repo: shared.repo, before: shown === undefined || shown.text.trim() === "" ? undefined : shown.text, after };
   const file = fileChange(change, shown);
   if (file === undefined) return layerWords.nothingToRemove(change);
   if (!(await confirmed(change, shown?.replaces === true, ctx))) return SAID_NO;
 
-  const opened = await onTeamRepo(session, "open the change", async (src) => {
+  const proposed = await withGitHub(shared, "open the change", async (src) => {
     const fresh = (await fetchTeamLayers(src, [topic]))[topic];
-    if (fresh?.sha !== shown?.sha) return { kind: "stale" as const };
-    const now = await fetchTeam(src);
-    const proposed = await proposeChange(src, now, file, session.now());
-    if (!proposed.ok) return { kind: "failed" as const, text: proposed.text };
-    const owners = now.file.kind === "ok" ? productOwners(now.file.team).map((member) => member.github) : [];
-    return { kind: "opened" as const, proposed, owner: now.productOwner, owners };
+    return fresh?.sha === shown?.sha ? proposeChange(src, await fetchTeam(src), file, session.now()) : undefined;
   });
-  if (!opened.ok) return failed(opened.text);
-  const done = opened.value;
-  if (done.kind === "stale") return layerWords.changedSinceShown(topic);
-  if (done.kind === "failed") return done.text;
-  const { proposed } = done;
-  if (!done.owner) return teamWords.needsOwner(done.owners, proposed.url);
-  const choice = await ctx.ui.select(teamWords.openedTitle(proposed.url), [teamWords.OPTION_MERGE_NOW, teamWords.OPTION_LEAVE_OPEN]);
-  if (choice !== teamWords.OPTION_MERGE_NOW) return teamWords.leftOpen(proposed.url);
-  const merged = await onTeamRepo(session, "merge the change", (src) => mergeProposed(src, proposed, session.sleep));
-  if (!merged.ok) return teamWords.mergeNotDone(merged.text, proposed.url);
-  return merged.value.ok ? teamWords.MERGED : teamWords.mergeNotDone(merged.value.text, proposed.url);
+  if (!proposed.ok) return failed(proposed.text);
+  const opened = proposed.value;
+  if (opened === undefined) return layerWords.changedSinceShown(topic);
+  if (!opened.ok) return opened.text;
+  return (await settleChange(ctx, opened, { done: layerWords.teamDone(change), shared, sleep: session.sleep })).text;
 }

@@ -12,12 +12,12 @@ Everything that talks to GitHub or runs a process for it, free of pi: the REST a
 - `credentials.ts`: `borrowGitHubToken`.
 - `run.ts`: `RunCommand`, the only way this project spawns a process, `neutralCwd`, `gitEnv` and `promptlessGitEnv`.
 - `browser.ts`: `openInBrowser`, for our own `https://github.com/` addresses only.
-- `text.ts`: `sanitizeText`, `quoteText`, `safeDisplayPath`: how untrusted text and paths are shown. `address.ts`: `repoFromAddress`, `isRepoName`, `isLogin` (the one check of what a GitHub login may be).
+- `text.ts`: `sanitizeText`, `quoteText`, `safeDisplayPath`: how untrusted text and paths are shown. `address.ts`: `repoFromAddress`, `isRepoName`, `isLogin` (the one check of what a GitHub login may be), `sameLogin` (the one way to compare two).
 
 ## Rules
 
 - Import nothing from pi, not even types, and no mention of `@earendil-works/` (`host-boundary.test.ts` checks the folder). Import nothing from `src/registry` or any other feature: dependencies point into this folder.
-- Network: only this folder talks to GitHub, through an injectable `fetch`. Calls and fetchers never throw anything but `GitHubError`, and its `message` is for logs and tests; a person or the agent sees `fetchErrorWords`.
+- Network: only this folder talks to GitHub, through an injectable `fetch`. Calls and fetchers never throw anything but `GitHubError`, and its `message` is for logs and tests; a person or the agent sees `fetchErrorWords`, which read on after a colon at the end of a sentence: one of them is two sentences, so never in brackets.
 - Credentials: `Authorization` goes only when `apiBase` is `GITHUB_API`, so the `<PREFIX>_GITHUB_API_URL` test seam never sees a token. A read through `get` retries a 401 once anonymously (a stale token must not break a public repo). Every other call goes through `authed`: it throws `access` without a token, sends it only to `GITHUB_API` and never retries anonymously. A token is never logged, written, or put in a notice, answer or error message. `borrowGitHubToken` caches nothing.
 - `request` returns a status in `passStatuses` as a value before it maps 401, 403 and 404 to errors. Pass only the statuses the caller reads: a refusal that is part of the answer (a taken name, a moved branch) is a value, the rest throws.
 - A call that cannot tell "someone else got there first" from "GitHub refused" by the message reads the state again (`putFile`, `deleteFile`, `commitFiles`): a different blob or head is `changed`, the same is `refused`. A file `deleteFile` finds gone is `changed` too.

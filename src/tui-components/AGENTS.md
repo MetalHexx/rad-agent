@@ -6,7 +6,7 @@ Drawing helpers and screens that know nothing of pi: the brand painter, the bann
 
 - `brand.ts`: loads `brand.json`, picks the colour mode (24-bit, 256 or none), and paints text, backgrounds and gradients by role.
 - `banner.ts`: the static "Rad Agent" art, `bannerFits` (name and width check) and `renderBanner` (gradient, indented).
-- `header.ts`: `createHeaderComponent`, the startup header, with its structural `HeaderTheme` and `HEADER_HINT`.
+- `header.ts`: `createHeaderComponent`, the startup header, with its structural `HeaderTheme`.
 - `welcome.ts`: `createWelcomeComponent`, the sign-in window, and `WELCOME_OVERLAY_OPTIONS` (where pi places it).
 - `panel/`: `createPanelComponent`, a framed window with a title, fields, perhaps a message, one scrolling body and actions; it knows nothing of intents. `content.ts` is what it shows, as data (fields and blocks with tones, no colour); `index.ts` the layout, the keys and `PANEL_OVERLAY_OPTIONS`; `look.ts` every colour, the Markdown's included; `fields.ts`, `body.ts` (blocks, and the space between them), `lines.ts`, `actions.ts` and `frame.ts` draw the parts; `scroll.ts` keeps the place; `plain.ts` is the same content as text. `text-kit.ts` is the `TextKit` the host supplies (width, cut, wrap, markdown) and the `PLAIN_KIT` fallback.
 - `title.ts`: `formatTitle`, the terminal title text.
@@ -25,10 +25,10 @@ Drawing helpers and screens that know nothing of pi: the brand painter, the bann
 
 ## Pitfalls
 
-- The welcome is centred over the header's lower rows (versions and hint) while it is up. That is expected; the header alone shows after one key.
+- The welcome is centred over the header's lower rows (the versions line too) while it is up. That is expected; the header alone shows after one key.
 - `brand.json` is read from `../../brand.json`, which resolves from both `src/tui-components` and `dist/tui-components`. Moving these files breaks one of the two; the build stages `brand.json` next to `dist`.
 - The banner is 66 columns by 6 rows, plain ASCII, in the product's name only. Regenerating it needs figlet in a scratch folder (the file header says how); update `BANNER_FOR` after a rename.
-- The banner's cyan end fades on a light terminal theme, which is accepted. Text with no panel behind it should use pi's grey, not a brand colour.
+- The banner's cyan end fades on a light terminal theme, which is accepted. Text with no panel behind it should use pi's grey, not a brand colour; notices are the exception (`say` in `src/extensions/dialogs.ts`).
 
 - pi cuts an overlay off at the bottom past the smaller of `maxHeight` and the window inside its margins. The panel is as tall as those margins allow, so any `maxHeight` under 100% loses its frame, then its buttons, in a tall window.
 - pi's `truncateToWidth` ends a cut line with a full reset, and a wrapped line can end with its bold still on. The painter opens its colours again after a reset, and `look.drawn` ends what is left on.

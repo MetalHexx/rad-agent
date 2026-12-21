@@ -6,7 +6,7 @@ import type { PullFacts } from "./state.js";
 
 /** The GraphQL GitHub is asked, and the readers that turn its answers into plain values (every shape is checked). */
 
-export const TEXTS_PER_REQUEST = 50;
+const TEXTS_PER_REQUEST = 50;
 
 /** How many of a pull request's newest reviews are read, the same for a list and for one item so the state agrees. */
 const REVIEWS = 100;
@@ -35,7 +35,7 @@ export const BOARD_PULLS = withTeam(
   }`,
 );
 
-export const BOARD_REFS = withTeam(
+const BOARD_REFS = withTeam(
   "Board",
   "",
   // The prefix stops at `refs/heads/` because GitHub counts a ref's pull requests by the name it shows, without the prefix.
@@ -67,7 +67,7 @@ export const ITEM = withTeam(
   }`,
 );
 
-export const CLOSED = `query Closed(${OWNER_AND_NAME}, $cursor: String) {
+const CLOSED = `query Closed(${OWNER_AND_NAME}, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: CLOSED, first: 100, after: $cursor, orderBy: { field: CREATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
@@ -86,7 +86,7 @@ export interface TextAt {
 }
 
 /** One alias per text, and the work folder's tree when it is wanted. Only `HEAD`, a commit or a work item's branch, and a document path, can be asked for. */
-export function textsQuery(specs: readonly TextAt[], o: { work?: boolean } = {}): string {
+function textsQuery(specs: readonly TextAt[], o: { work?: boolean } = {}): string {
   const fields = specs.map((spec, index) => {
     if (!(AT.test(spec.at) || idOfBranch(spec.at) !== undefined) || !PATH.test(spec.path)) throw new Error("not the address of a document");
     return `    t${index}: object(expression: ${JSON.stringify(`${spec.at}:${spec.path}`)}) { ... on Blob { oid text isTruncated } }`;
@@ -119,7 +119,7 @@ const nodesOf = (list: unknown, what: string): Array<Record<string, unknown>> =>
 export type BlobRead = { kind: "none" } | { kind: "truncated"; oid: string } | { kind: "text"; oid: string; text: string };
 
 /** A file read by `object(expression: ...) { ... on Blob }`: null or something that is not a file is `none`, a partial text is `truncated`. */
-export function readBlob(value: unknown): BlobRead {
+function readBlob(value: unknown): BlobRead {
   if (!isRecord(value) || typeof value.oid !== "string") return { kind: "none" };
   if (value.isTruncated === true || typeof value.text !== "string") return { kind: "truncated", oid: value.oid };
   return { kind: "text", oid: value.oid, text: value.text };

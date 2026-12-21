@@ -105,7 +105,7 @@ function commentStart(text: string): number {
 }
 
 /** `text` without a trailing comment, trimmed. */
-export function stripComment(text: string): string {
+function stripComment(text: string): string {
   const at = commentStart(text);
   return (at === -1 ? text : text.slice(0, at)).trim();
 }

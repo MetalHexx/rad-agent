@@ -60,9 +60,9 @@ A change to `settings.json` applies the next time Rad Agent starts or you run `/
 
 ### /team
 
-With nothing connected, `/team` asks whether you have your team's repo address or want one created for you, shows what it will put in the repo, and only writes after your yes. Once connected, `/team` reads the team file from GitHub each time and lists the team: the repo, the team's name and each person with their role (twelve at most, then how many more). From the list you can add yourself or someone else, change roles, remove someone, open the team file on GitHub or connect a different repo.
+With nothing connected, `/team` asks whether your team already has a shared repo or wants one created, shows what it will put in the repo, and only writes after your yes. When the repo already has a team, it tells you whether you are on it and as what. Once connected, `/team` reads the team file from GitHub each time and lists the team: the repo, the team's name and each person with their role (twelve at most, then how many more). From the list you can add yourself or someone else, change roles, remove someone, open the team file on GitHub or connect a different repo.
 
-Every change is shown as before and after, confirmed, and then opened as a pull request. A product owner is then asked whether to merge it now or leave it open. Anyone else is told which product owners can merge it. If the file changed on GitHub after you looked at it, nothing is changed and you see the new view. A person can only be made a product owner when their GitHub account exists and can write to the repo. When GitHub can't be reached, `/team` says so and shows nothing as if it were current; you can still connect a different repo.
+Every change is named and shown as it is now and after, confirmed, and then opened as a pull request. A product owner is then asked whether to approve it now, which merges it, or to leave it for review. Anyone else is told which product owners can approve it. If the file changed on GitHub after you looked at it, nothing is changed and you see the new view. A person can only be made a product owner when their GitHub account exists and can write to the repo; until then you can add them as a team member. Being on the team gives nobody access to the repo: when you add someone who can't write to it yet, `/team` says so, with the link to the page on GitHub where you give it. When GitHub can't be reached, `/team` says so and shows nothing as if it were current; you can still connect a different repo.
 
 ### Files in the folder
 
@@ -79,7 +79,7 @@ Anyone with write access to the repo can open a change to `team/team.yml` throug
 
 ### The guard
 
-While a repo is connected, Rad Agent stops the agent's shell commands (`bash` and `powershell`) that would make a person's decision in the shared repo, such as merging its pull requests or pushing to its main branch. The agent is told that a person decides this, in `/work` or `/team`, and nothing is run. It looks at each command as written, including a `cd` before it, a variable or a command substitution, so it stops the ordinary ways, but it is a safety net for an agent that is trying to help, not a defence against one that is trying to get around it, and it does not see what a script file or another program does. Branch protection on GitHub is the stronger lock. If the guard itself fails, the command is let through.
+While a repo is connected, Rad Agent stops the agent's shell commands (`bash` and `powershell`) that would make a person's decision in the shared repo, such as merging its pull requests or pushing to its main branch. Nothing is run, and the agent is told not to look for another way but to tell you what it was trying to do, and that you can do it in `/work` or on GitHub. It looks at each command as written, including a `cd` before it, a variable or a command substitution, so it stops the ordinary ways, but it is a safety net for an agent that is trying to help, not a defence against one that is trying to get around it, and it does not see what a script file or another program does. Branch protection on GitHub is the stronger lock. If the guard itself fails, the command is let through.
 
 ### Turn it off
 
@@ -99,7 +99,7 @@ A product owner can accept the intent, request changes or decline it; the person
 
 ### The startup notice
 
-At startup, in interactive and RPC sessions, with a team connected, `work` asks GitHub once, in the background, whether intents wait for you or one of yours needs revision, and says so in one line. When nothing waits, or GitHub can't be reached, it says nothing. `PI_OFFLINE=1` and `--offline` stop the request. It also remembers who you are and whether you are a product owner, in `team`'s `seen.json`. The line never reaches the agent.
+At startup and when you start a new chat with `/new`, in interactive and RPC sessions, with a team connected, `work` asks GitHub once, in the background, whether intents wait for you or one of yours needs revision, and says so in one line. When nothing waits, or GitHub can't be reached, it says nothing. `PI_OFFLINE=1` and `--offline` stop the request. It also remembers who you are and whether you are a product owner, in `team`'s `seen.json`. The line never reaches the agent.
 
 ### The agent's side
 
@@ -113,7 +113,7 @@ Ask Agent, Request changes and Revise each hand the intent to the agent in your 
 
 For each topic (`interview`, `intent`, `briefing`, `request-changes`) the agent follows, in this order: the instructions that ship with Rad Agent, then your team's (`team/instructions/<topic>.md` in the team repo; with `replaces_default: true` at the top of the file it replaces the shipped ones), then your own (`<state>/builtin/work/instructions/<topic>.md`). Each added layer is 6,000 characters at most. Where yours and the team's disagree, the team's win, and no instruction changes who decides or lets a confirmation be skipped.
 
-To change either, tell the agent: "ask me fewer questions when I write an idea up", or "make it a team instruction for intents that we always say who will test it". To take one away again: "remove my own instructions for the interview", or "remove the team's instructions for intents". That removes everything that was added for the topic, never what ships. Each time you are shown what is added, changed or removed, and asked. Your own file is changed after your yes; a change to the team's, a removal too, is opened as a pull request for the product owners.
+To change either, tell the agent: "ask me fewer questions when I write an idea up", or "make it a team instruction for intents that we always say who will test it". To take one away again: "remove my own instructions for the interview", or "remove the team's instructions for intents". That removes everything that was added for the topic, never what ships. Each time you are shown what is added, changed or removed, and asked. Your own file is changed after your yes; a change to the team's, a removal too, is opened as a pull request for the product owners, and a product owner can approve it on the spot, as in `/team`.
 
 The team's file lives in the team repo and applies to everyone. This one, `team/instructions/intent.md`, adds to what ships:
 

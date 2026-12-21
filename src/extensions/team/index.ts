@@ -3,8 +3,10 @@ import type { FetchLike } from "../../github/client.js";
 import type { RunCommand } from "../../github/run.js";
 import type { Product } from "../../product.js";
 import { builtinDir } from "../../settings/index.js";
-import { blocksCommand, GUARD_WORDS } from "../../team/guard.js";
+import { blocksCommand } from "../../team/guard.js";
 import { TEAM, loadTeamSettings, readSeen } from "../../team/settings.js";
+import { guardWords } from "../../team/words.js";
+import { WORK } from "../../work/words.js";
 import { registerTeamCommand } from "./command.js";
 
 export interface TeamExtensionOptions {
@@ -22,6 +24,15 @@ export interface TeamExtensionOptions {
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Whether the person has `/work` right now: either built-in can be switched off, and both register the guard. */
+function hasWork(pi: ExtensionAPI): boolean {
+  try {
+    return pi.getCommands().some((command) => command.source === "extension" && command.name === WORK);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Stops an agent shell command that would take a person's decision in the shared repo. The connected repo is read from
  * `settings.json` at each call, so connecting in the middle of a session counts at once. An error in here lets the
@@ -36,7 +47,7 @@ export function registerTeamGuard(pi: ExtensionAPI, dir: string): void {
       const { repo } = loadTeamSettings(dir);
       if (repo === undefined) return undefined;
       const mainBranch = readSeen(dir, repo)?.mainBranch ?? "main";
-      return blocksCommand(command, { repo, mainBranch, cwd: ctx.cwd }) ? { block: true, reason: GUARD_WORDS } : undefined;
+      return blocksCommand(command, { repo, mainBranch, cwd: ctx.cwd }) ? { block: true, reason: guardWords(hasWork(pi)) } : undefined;
     } catch {
       return undefined;
     }

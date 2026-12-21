@@ -2,9 +2,9 @@
  * The history of an intent as the panel shows it: newest first, who did something and when, then what they did and what
  * they wrote with it. What counts as one thing is `history.ts`'s to say, and the sentences are in `words.ts`.
  */
+import { sameLogin } from "../github/address.js";
 import type { Block, Line } from "../tui-components/panel/index.js";
 import type { Did, HistoryEntry } from "./history.js";
-import { sameLogin } from "./state.js";
 import { clean } from "./text.js";
 import * as words from "./words.js";
 import { asWritten, numberedLines } from "./written.js";

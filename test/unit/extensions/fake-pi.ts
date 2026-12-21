@@ -29,6 +29,8 @@ export interface FakeOptions {
   systemPrompt?: { customPrompt?: string };
   /** Whether the agent is idle. Defaults to true. */
   idle?: boolean;
+  /** pi's current theme, as `ctx.ui.theme`. Defaults to `fakeTheme`. */
+  theme?: unknown;
 }
 
 /** A minimal ExtensionAPI plus ExtensionContext whose getters throw once `invalidate()` is called, as pi's do. */
@@ -58,6 +60,7 @@ export function createFakePi(opts: FakeOptions = {}) {
   const getEditorText = vi.fn(() => guard(() => editorText));
 
   const mode = opts.mode ?? "tui";
+  const theme = opts.theme ?? fakeTheme;
   const ctx = {
     get mode() {
       return guard(() => mode);
@@ -76,7 +79,7 @@ export function createFakePi(opts: FakeOptions = {}) {
       return guard(() => opts.cwd ?? "/work/my-project");
     },
     get ui() {
-      return guard(() => ({ setTitle, setHeader, custom, notify, confirm, select, input, setEditorText, getEditorText }));
+      return guard(() => ({ theme, setTitle, setHeader, custom, notify, confirm, select, input, setEditorText, getEditorText }));
     },
   };
 
@@ -84,6 +87,7 @@ export function createFakePi(opts: FakeOptions = {}) {
   const getActiveTools = vi.fn(() => guard(() => [...activeTools]));
   const setActiveTools = vi.fn((names: string[]) => guard(() => void (activeTools = [...names])));
   const getAllTools = vi.fn(() => guard(() => [...tools.keys()].map((name) => ({ name }))));
+  const getCommands = vi.fn(() => guard(() => [...commands.keys()].map((name) => ({ name, source: "extension" }))));
   const sendMessage = vi.fn((..._args: unknown[]) => guard(() => undefined));
   const sendUserMessage = vi.fn((..._args: unknown[]) => guard(() => undefined));
 
@@ -120,6 +124,7 @@ export function createFakePi(opts: FakeOptions = {}) {
     getActiveTools,
     setActiveTools,
     getAllTools,
+    getCommands,
     sendMessage,
     sendUserMessage,
     on(name: string, handler: Handler) {
@@ -157,6 +162,7 @@ export function createFakePi(opts: FakeOptions = {}) {
     getActiveTools,
     setActiveTools,
     getAllTools,
+    getCommands,
     sendMessage,
     sendUserMessage,
   };

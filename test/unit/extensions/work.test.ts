@@ -16,7 +16,7 @@ import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { requestChanges } from "../../../src/work/decide.js";
 import { LABELS, OPTION_CLOSE, OPTION_START } from "../../../src/work/words.js";
 import { DAY, REPO, read, seed, setup, type Harness } from "../work/harness.js";
-import { createFakePi } from "./fake-pi.js";
+import { createFakePi, stripAnsi } from "./fake-pi.js";
 import { choose, terminal, until } from "./work-harness.js";
 
 const ID = "2026-12-17-claim-status";
@@ -75,7 +75,7 @@ function start(login: string, over: Options = {}) {
     return answers.confirm.shift() ?? false;
   });
   const command = fake.commands.get("work") as { handler: (args: string, ctx: unknown) => Promise<void> };
-  const notes = (): string[] => fake.notify.mock.calls.map((call) => String(call[0]));
+  const notes = (): string[] => fake.notify.mock.calls.map((call) => stripAnsi(String(call[0])));
   return { fake, session, answers, asked, confirms, notes, run: () => command.handler("", fake.ctx) };
 }
 
@@ -105,15 +105,18 @@ describe("the startup notice", () => {
     return fake;
   }
 
-  it("says what waits, once, and remembers the role", async () => {
+  const told = (fake: ReturnType<typeof extension>): string[] => fake.notify.mock.calls.map((call) => stripAnsi(call[0]));
+
+  it.each(["startup", "new"])("says what waits, once and with one request, in a chat that starts with \"%s\", and remembers the role", async (reason) => {
     await seed(h, ID, { title: "Claim status" });
     await seed(h, "2026-12-17-second", { title: "Second" });
+    const before = requests();
     const fake = extension("dana-reyes");
-    await fake.emit("session_start", { reason: "startup" });
+    await fake.emit("session_start", { reason });
     await settle();
 
-    expect(fake.notify).toHaveBeenCalledTimes(1);
-    expect(fake.notify.mock.calls[0]![0]).toBe("2 intents are waiting for you to decide. Open /work to see them.");
+    expect(told(fake)).toEqual(["2 intents are waiting for you to decide. Open /work to see them."]);
+    expect(requests()).toBe(before + 1);
     expect(readSeen(teamDir(), REPO)).toMatchObject({ login: "dana-reyes", productOwner: true });
     expect(fake.sendUserMessage).not.toHaveBeenCalled();
     expect(fake.sendMessage).not.toHaveBeenCalled();
@@ -127,7 +130,7 @@ describe("the startup notice", () => {
     const author = extension("erin-ng");
     await author.emit("session_start", { reason: "startup" });
     await settle();
-    expect(author.notify.mock.calls.map((call) => call[0])).toEqual(["1 of your intents needs revision. Open /work to see it."]);
+    expect(told(author)).toEqual(["1 of your intents needs revision. Open /work to see it."]);
   });
 
   it("says nothing when nothing waits", async () => {
@@ -142,6 +145,8 @@ describe("the startup notice", () => {
     ["offline", { env: { GH_TOKEN: "t", PI_OFFLINE: "1" } }, "startup"],
     ["a print session", { mode: "print" as const }, "startup"],
     ["a reload", {}, "reload"],
+    ["an older chat", {}, "resume"],
+    ["a fork", {}, "fork"],
   ])("makes no request for %s", async (_name, over, reason) => {
     await seed(h, ID, { title: "Claim status" });
     const before = requests();
@@ -160,10 +165,10 @@ describe("the startup notice", () => {
     expect(requests()).toBe(0);
   });
 
-  it("says nothing when GitHub fails", async () => {
+  it.each(["startup", "new"])("says nothing when GitHub fails (%s)", async (reason) => {
     await seed(h, ID, { title: "Claim status" });
     const fake = extension("dana-reyes", { fetch: async () => Promise.reject(new Error("network down")) });
-    await fake.emit("session_start", { reason: "startup" });
+    await fake.emit("session_start", { reason });
     await settle();
     expect(fake.notify).not.toHaveBeenCalled();
   });
@@ -189,7 +194,7 @@ describe("the startup notice", () => {
   it("registers the guard, so it protects the repo without the team built-in", async () => {
     const fake = extension("dana-reyes");
     const blocked = await fake.emit("tool_call", { input: { command: `gh pr merge 1 -R ${REPO}` } });
-    expect(blocked?.block).toBe(true);
+    expect(blocked).toEqual({ block: true, reason: teamWords.guardWords(true) });
   });
 });
 

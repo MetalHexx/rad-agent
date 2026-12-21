@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeMessage, changeSummary, changeTitle, changedSinceShown, nothingToRemove, type LayerChange } from "../../../src/work/instruction-words.js";
+import { changeMessage, changeSummary, changeTitle, changedSinceShown, nothingToRemove, teamDone, type LayerChange } from "../../../src/work/instruction-words.js";
 import { TOPICS } from "../../../src/work/instructions.js";
 
 const repo = "Acme/team";
@@ -49,11 +49,17 @@ describe("the question before the agent's instructions change", () => {
 });
 
 describe("the rest of what is said about a change", () => {
-  it("says on GitHub what it does, in no more than the description takes", () => {
+  it("says on GitHub what it does", () => {
     expect(changeSummary(team({ after }))).toBe("Adds to what the team's agents are told about interviewing.");
     expect(changeSummary(team({ before, after }))).toBe("Changes what the team's agents are told about interviewing.");
     expect(changeSummary(team({ before }))).toBe("Removes what the team added for interviewing. Agents go back to the standard instructions.");
-    for (const topic of TOPICS) for (const change of [{ after }, { before, after }, { before }]) expect(changeSummary({ topic, repo, ...change }).length).toBeLessThanOrEqual(100);
+  });
+
+  it("says when the team's agents follow it once it is merged", () => {
+    const follow = "Done. The team's agents follow this from the next chat they start.";
+    expect(teamDone(team({ after }))).toBe(follow);
+    expect(teamDone(team({ before, after }))).toBe(follow);
+    expect(teamDone(team({ before }))).toBe("Done. The team's agents go back to the standard instructions from the next chat they start.");
   });
 
   it("says so when there is nothing to remove, and when the team's text changed meanwhile", () => {

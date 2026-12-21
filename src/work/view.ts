@@ -3,12 +3,13 @@
  * its history. Everything the agent can read in the document, the person sees here, whether a field says it or not. The
  * words are in `words.ts`, and text from GitHub is cleaned here (`text.ts`), because the panel draws what it is given.
  */
+import { sameLogin } from "../github/address.js";
 import type { Block, Field, Line, Message, PanelContent, Tone } from "../tui-components/panel/index.js";
 import type { ChangedLine } from "./changes.js";
 import { partsOf, type Entry, type Fact } from "./facts.js";
 import { KNOWN } from "./intent.js";
 import type { ItemDetail } from "./item.js";
-import { sameLogin, type WorkState } from "./state.js";
+import type { WorkState } from "./state.js";
 import { visibleDocument } from "./text.js";
 import { historyBlocks } from "./view-history.js";
 import * as words from "./words.js";

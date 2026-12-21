@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TEAM, writeSeen } from "../../../src/team/settings.js";
-import * as teamWords from "../../../src/team/words.js";
 import { WORK_ITEM } from "../../../src/work/awareness.js";
 import * as layerWords from "../../../src/work/instruction-words.js";
 import { DEFAULTS } from "../../../src/work/instructions.js";
@@ -186,13 +185,17 @@ describe("changing the layers", () => {
       ["a change", add],
       ["a removal", remove],
     ] as const;
-    const leaveOpen = choose("Leave it open");
+    const approve = choose("Approve it now");
+    const leave = choose("Leave it for review");
+    const PULL = "https://github.com/Acme/team/pull/1";
+    const SENT = `Sent for review: ${PULL}. It takes effect once a product owner approves it.`;
 
-    it("adds through a pull request after a yes, and leaves it open when asked", async () => {
+    it("adds through a pull request after a yes, and leaves it for review when asked", async () => {
       const t = build("dana-reyes");
       t.answers.confirm.push(true);
-      t.answers.select.push(leaveOpen);
-      expect(await t.item(add)).toBe("Left open for review: https://github.com/Acme/team/pull/1");
+      t.answers.select.push(leave);
+      expect(await t.item(add)).toBe(SENT);
+      expect(t.titles).toEqual([`The change is on GitHub for review: ${PULL}`]);
       expect(t.confirms).toEqual([
         {
           title: "Add to the team's instructions for writing intents?",
@@ -205,12 +208,12 @@ describe("changing the layers", () => {
       expect(h.repo.file(teamFile("intent"))).toBeUndefined();
     });
 
-    it("lets a product owner merge a change at once, and goes on replacing the standard ones if it did", async () => {
+    it("lets a product owner approve a change at once, and goes on replacing the standard ones if it did", async () => {
       h.repo.write(teamFile("intent"), "---\nreplaces_default: true\n---\nOLD\n");
       const t = build("dana-reyes");
       t.answers.confirm.push(true);
-      t.answers.select.push(choose("Merge it now"));
-      expect(await t.item(add)).toBe(teamWords.MERGED);
+      t.answers.select.push(approve);
+      expect(await t.item(add)).toBe("Done. The team's agents follow this from the next chat they start.");
       expect(t.confirms).toEqual([
         {
           title: "Change the team's instructions for writing intents?",
@@ -225,8 +228,8 @@ describe("changing the layers", () => {
       const t = build("dana-reyes");
       expect(await t.items()).toContain("OLD");
       t.answers.confirm.push(true);
-      t.answers.select.push(choose("Merge it now"));
-      expect(await t.item(remove)).toBe(teamWords.MERGED);
+      t.answers.select.push(approve);
+      expect(await t.item(remove)).toBe("Done. The team's agents go back to the standard instructions from the next chat they start.");
       expect(t.confirms).toEqual([
         {
           title: "Remove the team's instructions for writing intents?",
@@ -244,8 +247,18 @@ describe("changing the layers", () => {
       h.repo.write(teamFile("intent"), "OLD\n");
       const t = build("dana-reyes");
       t.answers.confirm.push(true);
-      t.answers.select.push(leaveOpen);
-      expect(await t.item(params)).toContain("Left open for review");
+      t.answers.select.push(leave);
+      expect(await t.item(params)).toBe(SENT);
+      expect(h.repo.file(teamFile("intent"))).toBe("OLD\n");
+    });
+
+    it.each(EITHER)("says why %s isn't in effect when GitHub wants another review first", async (_what, params) => {
+      h.repo.approvals = 1;
+      h.repo.write(teamFile("intent"), "OLD\n");
+      const t = build("dana-reyes");
+      t.answers.confirm.push(true);
+      t.answers.select.push(approve);
+      expect(await t.item(params)).toBe(`The change is waiting for a review from another product owner.\nThe change is here: ${PULL}`);
       expect(h.repo.file(teamFile("intent"))).toBe("OLD\n");
     });
 
@@ -258,11 +271,11 @@ describe("changing the layers", () => {
       expect(repoState(h)).toBe(before);
     });
 
-    it.each(EITHER)("tells someone who isn't a product owner who has to merge %s, and offers no merge", async (_what, params) => {
+    it.each(EITHER)("tells someone who isn't a product owner who can approve %s, and doesn't ask them to", async (_what, params) => {
       h.repo.write(teamFile("intent"), "OLD\n");
       const t = build("erin-ng");
       t.answers.confirm.push(true);
-      expect(await t.item(params)).toBe(teamWords.needsOwner(["dana-reyes", "sam-ortiz"], "https://github.com/Acme/team/pull/1"));
+      expect(await t.item(params)).toBe(`Sent for review: ${PULL}. It takes effect once a product owner approves it: @dana-reyes or @sam-ortiz.`);
       expect(t.titles).toEqual([]);
       expect(h.repo.pulls[0]).toMatchObject({ state: "open", author: "erin-ng", requested: ["dana-reyes", "sam-ortiz"] });
     });

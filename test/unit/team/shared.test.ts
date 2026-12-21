@@ -14,7 +14,7 @@ describe("withGitHub", () => {
   it("says there is no sign-in instead of asking GitHub", async () => {
     const { env, world } = setup();
     const result = await withGitHub({ ...env("Acme/team"), env: {}, run: async () => ({ code: 1, stdout: "", stderr: "" }) }, "look at the team", async () => 1);
-    expect(result).toEqual({ ok: false, text: "Couldn't look at the team: no GitHub sign-in: set GH_TOKEN or run gh auth login." });
+    expect(result).toEqual({ ok: false, text: "Couldn't look at the team: you're not signed in to GitHub. Run \"gh auth login\" in a terminal, then try again." });
     expect(world.requests).toEqual([]);
   });
 
@@ -23,7 +23,7 @@ describe("withGitHub", () => {
     const result = await withGitHub(env("Acme/team"), "look", async () => {
       throw new GitHubError("access", "HTTP 401 for secret-ish detail");
     });
-    expect(result).toEqual({ ok: false, text: "Couldn't look: GitHub didn't accept your sign-in: set GH_TOKEN or run gh auth login." });
+    expect(result).toEqual({ ok: false, text: "Couldn't look: GitHub didn't accept your sign-in. Run \"gh auth login\" in a terminal, then try again." });
     const other = await withGitHub(env("Acme/team"), "look", async () => {
       throw new Error("boom with details");
     });

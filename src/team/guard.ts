@@ -3,9 +3,6 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { findGitLocation } from "../registry/location.js";
 import { remoteIdentity } from "../registry/identity.js";
-import { GUARD_WORDS } from "./words.js";
-
-export { GUARD_WORDS };
 
 export interface GuardScope {
   /** The shared repo, `owner/name`. */

@@ -1,4 +1,4 @@
-import { isLogin, isRepoName, repoFromAddress } from "../github/address.js";
+import { isLogin, isRepoName, repoFromAddress, sameLogin } from "../github/address.js";
 import type { GitHubSource } from "../github/client.js";
 import { commitFiles, putFile, readFile } from "../github/files.js";
 import { createRepo, fetchLogin, fetchOrgs, fetchReach, fetchUser } from "../github/repos.js";
@@ -58,7 +58,7 @@ async function askProductOwner(ui: Dialogs, o: ConnectEnv, login: string, repo?:
     const typed = await ui.input(words.PRODUCT_OWNER_TITLE, words.PRODUCT_OWNER_PLACEHOLDER);
     if (typed === undefined) return NOT_NOW;
     const name = typed.trim().replace(/^@/, "");
-    if (name === "" || name.toLowerCase() === login.toLowerCase()) return login;
+    if (name === "" || sameLogin(name, login)) return login;
     const checked = await gh(o, repo ?? NO_REPO, "check the product owner", async (src): Promise<{ found: string } | { why: string }> => {
       const found = isLogin(name) ? await fetchUser(src, name) : undefined;
       if (found === undefined) return { why: words.noAccount(name) };
@@ -94,7 +94,11 @@ export async function connectRepo(ui: Dialogs, o: ConnectEnv, repo: string): Pro
   if (!now.isPrivate && !(await ui.confirm(words.PUBLIC_TITLE, words.publicMessage(now.repo)))) return NOT_NOW;
 
   if (now.file.kind === "unreadable") return failed(words.unreadableFile(now.repo, now.file.line));
-  if (now.file.kind === "ok") return save(ui, o, now, { productOwner: now.productOwner, mainBranch: now.mainBranch });
+  if (now.file.kind === "ok") {
+    const { members, newer } = now.file.team;
+    const listed = members.some((member) => sameLogin(member.github, now.login));
+    return save(ui, o, now, { productOwner: now.productOwner, mainBranch: now.mainBranch }, words.joinedWords(now.repo, { listed, productOwner: now.productOwner, newer }));
+  }
 
   const owner = await askProductOwner(ui, o, now.login, now.repo);
   if (typeof owner !== "string") return owner;
@@ -165,7 +169,7 @@ async function setUp(ui: Dialogs, o: ConnectEnv, now: TeamNow, named: string, cr
   const self = now.login;
   let productOwner = self;
   let replaced: string | undefined;
-  if (named.toLowerCase() !== self.toLowerCase()) {
+  if (!sameLogin(named, self)) {
     const reach = await gh(o, now.repo, "check the product owner's access", (src) => fetchReach(src, named));
     if (!reach.ok) return failed(reach.text);
     if (reach.value === "write") productOwner = named;
@@ -215,16 +219,16 @@ async function setUp(ui: Dialogs, o: ConnectEnv, now: TeamNow, named: string, cr
     const why = done.value.why;
     return failed(why === "seed" ? words.SEED_REFUSED : why === "changed" ? words.setupChanged(now.repo) : words.setupRefused(now.repo));
   }
-  return save(ui, o, now, { productOwner: productOwner === self, mainBranch: done.value.mainBranch }, replaced);
+  return save(ui, o, now, { productOwner: productOwner === self, mainBranch: done.value.mainBranch }, words.setUpWords(now.repo, replaced));
 }
 
-/** Keeps the connection: the repo in `settings.json`, what was just seen, and the words to share. */
-function save(ui: Dialogs, o: ConnectEnv, now: TeamNow, seen: { productOwner: boolean; mainBranch: string }, replaced?: string): ConnectOutcome {
+/** Keeps the connection: the repo in `settings.json` and what was just seen. `closing` is what the person is told once it is kept. */
+function save(ui: Dialogs, o: ConnectEnv, now: TeamNow, seen: { productOwner: boolean; mainBranch: string }, closing: string): ConnectOutcome {
   const problem = updateSettingsFile(o.dir, { repo: now.repo });
   if (problem !== undefined) return failed(problem);
   const schema = ensureSchemaCopy(o.dir, settingsSchema(`${o.productName} team settings`, teamSettingsSpec));
   if (schema !== undefined) ui.notify(schema, "warning");
   writeSeen(o.dir, { repo: now.repo, login: now.login, ...seen });
-  ui.notify(words.connectedWords(now.repo, replaced), "info");
+  ui.notify(closing, "info");
   return { kind: "connected", repo: now.repo };
 }

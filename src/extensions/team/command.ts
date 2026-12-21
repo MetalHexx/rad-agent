@@ -2,17 +2,19 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import type { FetchLike } from "../../github/client.js";
 import { openInBrowser } from "../../github/browser.js";
 import type { RunCommand } from "../../github/run.js";
-import { isLogin } from "../../github/address.js";
+import { isLogin, sameLogin } from "../../github/address.js";
 import { fetchReach, fetchUser } from "../../github/repos.js";
 import { sanitizeText } from "../../github/text.js";
 import type { Product } from "../../product.js";
+import { proposeChange, type OpenedChange } from "../../team/change.js";
+import * as changeWords from "../../team/change-words.js";
 import { connectRepo, connectTeam, type ConnectEnv } from "../../team/connect.js";
 import { TEAM, loadTeamSettings, writeSeen } from "../../team/settings.js";
 import { fetchTeam, withGitHub, type SharedEnv, type TeamNow } from "../../team/shared.js";
-import { proposeChange, mergeProposed } from "../../team/change.js";
-import { PRODUCT_OWNER, editTeamFile, productOwners, type Member, type TeamEdit, type TeamFile } from "../../team/team-file.js";
+import { PRODUCT_OWNER, editTeamFile, type Member, type TeamEdit, type TeamFile } from "../../team/team-file.js";
 import * as words from "../../team/words.js";
 import { dialogsOf, say } from "../dialogs.js";
+import { settleChange } from "../settle-change.js";
 
 export interface TeamCommandOptions {
   product: Product;
@@ -30,11 +32,7 @@ type Ctx = ExtensionCommandContext;
 type Looked = { ok: true; value: TeamNow } | { ok: false; text: string };
 /** `again`: look at the team afresh and show it. `done`: the command is over. */
 type Next = "again" | "done";
-interface Planned {
-  edit: TeamEdit;
-  before: string;
-  after: string;
-}
+type PersonChange = changeWords.PersonChange;
 
 const TEAM_PATH = "team/team.yml";
 
@@ -134,8 +132,8 @@ async function show(o: TeamCommandOptions, ctx: Ctx, now: TeamNow): Promise<Next
   }
   if (!team || !canEdit || choice === undefined) return "done";
 
-  let planned: Planned | undefined;
-  if (choice === words.OPTION_ADD_ME) planned = planAddMe(now);
+  let planned: PersonChange | undefined;
+  if (choice === words.OPTION_ADD_ME) planned = { name: now.login, github: now.login, after: [] };
   else if (choice === words.OPTION_ADD) planned = await planAdd(o, ctx, now, team);
   else if (choice === words.OPTION_ROLES) planned = await planRoles(o, ctx, now, team);
   else if (choice === words.OPTION_REMOVE) planned = await planRemove(ctx, team);
@@ -143,14 +141,7 @@ async function show(o: TeamCommandOptions, ctx: Ctx, now: TeamNow): Promise<Next
   return applyChange(o, ctx, now, planned);
 }
 
-const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
-
-function planAddMe(now: TeamNow): Planned {
-  const member: Member = { name: now.login, github: now.login, roles: [] };
-  return { edit: { kind: "add", member }, before: words.NOT_ON_TEAM, after: words.personLine(member) };
-}
-
-async function planAdd(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: TeamFile): Promise<Planned | undefined> {
+async function planAdd(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: TeamFile): Promise<PersonChange | undefined> {
   const typed = (await ctx.ui.input(words.ASK_LOGIN, "octocat"))?.trim().replace(/^@/, "");
   if (typed === undefined || typed === "") return undefined;
   const account = isLogin(typed) ? await withGitHub(shared(o, now.repo), "look up that account", (src) => fetchUser(src, typed)) : { ok: true as const, value: undefined };
@@ -169,12 +160,21 @@ async function planAdd(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: Team
   }
   const named = await ctx.ui.input(words.ASK_NAME, login);
   if (named === undefined) return undefined;
-  const role = await ctx.ui.select(words.ASK_ROLE, [words.OPTION_MEMBER, words.OPTION_OWNER]);
-  if (role === undefined) return undefined;
-  const owner = role === words.OPTION_OWNER;
-  if (owner && !(await mayOwn(o, ctx, now, login))) return undefined;
-  const member: Member = { name: sanitizeText(named.trim(), 100) || login, github: login, roles: owner ? [PRODUCT_OWNER] : [] };
-  return { edit: { kind: "add", member }, before: words.NOT_ON_TEAM, after: words.personLine(member) };
+  const roles = await askRole(o, ctx, now, login);
+  return roles && { name: sanitizeText(named.trim(), 100) || login, github: login, after: roles };
+}
+
+/** The roles of someone who is being added. Asked again when they can't be a product owner yet, so they can still be a team member. */
+async function askRole(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, login: string): Promise<string[] | undefined> {
+  for (;;) {
+    const role = await ctx.ui.select(words.ASK_ROLE, [words.OPTION_MEMBER, words.OPTION_OWNER]);
+    if (role === undefined) return undefined;
+    if (role === words.OPTION_MEMBER) return [];
+    const may = await mayOwn(o, ctx, now, login);
+    if (may === "yes") return [PRODUCT_OWNER];
+    if (may === "unknown") return undefined;
+    say(ctx, words.cantJoinAsOwner(login, now.repo), "warning");
+  }
 }
 
 async function pickMember(ctx: Ctx, team: TeamFile, title: string): Promise<Member | undefined> {
@@ -183,7 +183,7 @@ async function pickMember(ctx: Ctx, team: TeamFile, title: string): Promise<Memb
   return choice === undefined ? undefined : team.members[labels.indexOf(choice)];
 }
 
-async function planRoles(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: TeamFile): Promise<Planned | undefined> {
+async function planRoles(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: TeamFile): Promise<PersonChange | undefined> {
   const member = await pickMember(ctx, team, words.PICK_ROLES);
   if (!member) return undefined;
   const typed = await ctx.ui.input(words.askRoles(member.name, member.roles), member.roles.join(", "));
@@ -198,55 +198,63 @@ async function planRoles(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, team: Te
     return undefined;
   }
   const becomesOwner = roles.includes(PRODUCT_OWNER) && !member.roles.includes(PRODUCT_OWNER);
-  if (becomesOwner && !(await mayOwn(o, ctx, now, member.github))) return undefined;
-  return { edit: { kind: "roles", github: member.github, roles }, before: words.personLine(member), after: words.personLine({ ...member, roles }) };
+  const may = becomesOwner ? await mayOwn(o, ctx, now, member.github) : "yes";
+  if (may === "no-write") say(ctx, words.noOwnerReach(member.github, now.repo), "warning");
+  return may === "yes" ? { name: member.name, github: member.github, before: member.roles, after: roles } : undefined;
 }
 
-async function planRemove(ctx: Ctx, team: TeamFile): Promise<Planned | undefined> {
+async function planRemove(ctx: Ctx, team: TeamFile): Promise<PersonChange | undefined> {
   const member = await pickMember(ctx, team, words.PICK_REMOVE);
-  if (!member) return undefined;
-  return { edit: { kind: "remove", github: member.github }, before: words.personLine(member), after: words.REMOVED };
+  return member && { name: member.name, github: member.github, before: member.roles };
 }
 
-/** A product owner must have an account and write reach to the shared repo; says why not when they don't. */
-async function mayOwn(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, login: string): Promise<boolean> {
+/**
+ * Whether someone can be a product owner, which takes an account that can write to the shared repo. What to do about
+ * `no-write` is for the caller to say; `unknown` has been said here.
+ */
+async function mayOwn(o: TeamCommandOptions, ctx: Ctx, now: TeamNow, login: string): Promise<"yes" | "no-write" | "unknown"> {
   const checked = await withGitHub(shared(o, now.repo), "check their access", async (src) => {
     const found = await fetchUser(src, login);
-    return found === undefined ? ("no-account" as const) : (await fetchReach(src, found)) === "write" ? ("ok" as const) : ("no-write" as const);
+    return found === undefined ? "no-account" : (await fetchReach(src, found)) === "write" ? "yes" : "no-write";
   });
-  if (!checked.ok) say(ctx, checked.text, "error");
-  else if (checked.value === "no-account") say(ctx, words.noAccount(login), "warning");
-  else if (checked.value === "no-write") say(ctx, words.noOwnerReach(login, now.repo), "warning");
-  return checked.ok && checked.value === "ok";
+  if (checked.ok && checked.value !== "no-account") return checked.value;
+  if (checked.ok) say(ctx, words.noAccount(login), "warning");
+  else say(ctx, checked.text, "error");
+  return "unknown";
+}
+
+function editOf({ name, github, before, after }: PersonChange): TeamEdit {
+  if (after === undefined) return { kind: "remove", github };
+  return before === undefined ? { kind: "add", member: { name, github, roles: [...after] } } : { kind: "roles", github, roles: [...after] };
 }
 
 type Proposed =
   | { kind: "stale" }
   | { kind: "refused"; why: Parameters<typeof words.editRefused>[0] }
   | { kind: "failed"; text: string }
-  | { kind: "opened"; number: number; url: string; head: string; branch: string; owner: boolean; owners: string[] };
+  | { kind: "opened"; change: OpenedChange };
 
 /** After a yes, reads the file again, and only if it is the blob that was shown does it open the pull request. */
-async function applyChange(o: TeamCommandOptions, ctx: Ctx, shown: TeamNow, planned: Planned): Promise<Next> {
+async function applyChange(o: TeamCommandOptions, ctx: Ctx, shown: TeamNow, planned: PersonChange): Promise<Next> {
   if (shown.file.kind !== "ok") return "done";
   // A change the file can't take is refused now, not after the person has said yes to it.
-  const possible = editTeamFile(shown.file.text, planned.edit);
+  const edit = editOf(planned);
+  const possible = editTeamFile(shown.file.text, edit);
   if (!possible.ok) {
     say(ctx, words.editRefused(possible.why), "warning");
     return "done";
   }
-  if (!(await ctx.ui.confirm(words.CHANGE_TITLE, words.changeMessage(shown.repo, planned.before, planned.after)))) return "done";
+  if (!(await ctx.ui.confirm(changeWords.changeQuestion(planned, shown.login), changeWords.changeMessage(planned, shown.repo)))) return "done";
 
   const seen = shown.file.sha;
   const result = await withGitHub<Proposed>(shared(o, shown.repo), "open the change", async (src) => {
     const fresh = await fetchTeam(src);
     if (fresh.file.kind !== "ok" || fresh.file.sha !== seen) return { kind: "stale" };
-    const edited = editTeamFile(fresh.file.text, planned.edit);
+    const edited = editTeamFile(fresh.file.text, edit);
     if (!edited.ok) return { kind: "refused", why: edited.why };
-    const opened = await proposeChange(src, fresh, { path: TEAM_PATH, text: edited.text, sha: seen, title: "Change the team", what: `${planned.before} -> ${planned.after}` }, o.now());
-    if (!opened.ok) return { kind: "failed", text: opened.text };
-    const owners = productOwners(fresh.file.team).map((member) => member.github);
-    return { ...opened, kind: "opened", owner: fresh.productOwner, owners };
+    const change = { path: TEAM_PATH, text: edited.text, sha: seen, title: changeWords.changeTitle(planned), what: changeWords.changeSummary(planned) };
+    const opened = await proposeChange(src, fresh, change, o.now());
+    return opened.ok ? { kind: "opened", change: opened } : { kind: "failed", text: opened.text };
   });
   if (!result.ok) {
     say(ctx, result.text, "error");
@@ -266,18 +274,20 @@ async function applyChange(o: TeamCommandOptions, ctx: Ctx, shown: TeamNow, plan
     return "done";
   }
 
-  if (!done.owner) {
-    say(ctx, words.needsOwner(done.owners, done.url));
-    return "done";
-  }
-  const choice = await ctx.ui.select(words.openedTitle(done.url), [words.OPTION_MERGE_NOW, words.OPTION_LEAVE_OPEN]);
-  if (choice !== words.OPTION_MERGE_NOW) {
-    say(ctx, words.leftOpen(done.url));
-    return "done";
-  }
-  const merged = await withGitHub(shared(o, shown.repo), "merge the change", (src) => mergeProposed(src, done, o.sleep));
-  if (!merged.ok) say(ctx, words.mergeNotDone(merged.text, done.url), "error");
-  else if (!merged.value.ok) say(ctx, words.mergeNotDone(merged.value.text, done.url), "warning");
-  else say(ctx, words.MERGED);
+  const settled = await settleChange(ctx, done.change, { done: changeWords.changeDone(planned), shared: shared(o, shown.repo), sleep: o.sleep });
+  if (!settled.ok) say(ctx, settled.text, settled.level);
+  else say(ctx, [settled.text, ...(await stillNeeded(o, shown, planned))].join("\n"));
   return "done";
+}
+
+/**
+ * The line for a new team member who can't write to the repo yet, which being on the team doesn't change. It is part of
+ * the notice on the change, because pi replaces a notice when another follows at once. None when it can't be found out.
+ */
+async function stillNeeded(o: TeamCommandOptions, now: TeamNow, change: PersonChange): Promise<string[]> {
+  const added = change.before === undefined && !sameLogin(change.github, now.login);
+  // A product owner was only offered with access.
+  if (!added || change.after?.includes(PRODUCT_OWNER)) return [];
+  const reach = await withGitHub(shared(o, now.repo), "check their access", (src) => fetchReach(src, change.github));
+  return reach.ok && reach.value !== "write" ? [changeWords.needsAccess(change.github, now.repo)] : [];
 }

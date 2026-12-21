@@ -33,7 +33,7 @@ export class GitHubError extends Error {
 
 const FETCH_WORDS: Record<GitHubErrorKind, string> = {
   unreachable: "couldn't reach GitHub",
-  access: "GitHub didn't accept your sign-in: set GH_TOKEN or run gh auth login",
+  access: "GitHub didn't accept your sign-in. Run \"gh auth login\" in a terminal, then try again",
   "not-found": "not found, or no access to it",
   "too-large": "GitHub answered with an error",
   "bad-response": "GitHub answered with an error",

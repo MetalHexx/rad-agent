@@ -75,7 +75,7 @@ describe("the first question", () => {
   it("offers the three ways in, and does nothing on not now", async () => {
     const { ui, seen, writes } = person(world, { select: [words.OPTION_NOT_NOW] });
     expect(await run(ui)).toEqual({ kind: "not-now" });
-    expect(seen.selects[0]!.options).toEqual([words.OPTION_HAVE, words.OPTION_CREATE, words.OPTION_NOT_NOW]);
+    expect(seen.selects).toEqual([{ title: "Does your team already have a shared repo on GitHub?", options: ["Yes, I have the address", "No, create one for us", "Not now"] }]);
     expect([writes(), world.requests.length, savedRepo()]).toEqual([0, 0, undefined]);
   });
 
@@ -89,15 +89,26 @@ describe("connecting to a repo the team has", () => {
 
   it("saves a repo that already has a team file, without writing to GitHub", async () => {
     world.addRepo("Acme/team", { files: { "team/team.yml": TEAM_YML }, access: WRITER });
-    const { ui, seen, writes } = person(world, { select: [words.OPTION_HAVE], input: ["https://github.com/acme/TEAM.git"] });
+    const { ui, writes } = person(world, { select: [words.OPTION_HAVE], input: ["https://github.com/acme/TEAM.git"] });
     expect(await run(ui)).toEqual({ kind: "connected", repo: "Acme/team" });
     expect(savedRepo()).toBe("Acme/team");
     expect(readSeen(dir, "Acme/team")).toEqual({ repo: "Acme/team", login: "casey", productOwner: false, mainBranch: "main" });
     expect(existsSync(join(dir, "settings.schema.json"))).toBe(true);
     expect(writes()).toBe(0);
-    const closing = seen.notes.map((n) => n.message).join("\n");
-    expect(closing).toContain("https://github.com/Acme/team");
-    expect(closing).toContain("https://github.com/Acme/team/settings/access");
+  });
+
+  it.each([
+    ["a team member", "sam-ortiz", TEAM_YML, "Connected to Acme/team. You are on the team as a team member."],
+    ["a team member with a role of the team's own", "sam-ortiz", TEAM_YML.replace("roles: []", "roles: [qa]"), "Connected to Acme/team. You are on the team as a team member."],
+    ["a product owner", "dana-reyes", TEAM_YML, "Connected to Acme/team. You are on the team as a product owner."],
+    ["not on the team", "casey", TEAM_YML, "Connected to Acme/team. You aren't on the team yet. Choose Add me in /team."],
+    ["not on a team this version can't change", "casey", TEAM_YML.replace("version: 1", "version: 2"), "Connected to Acme/team. You aren't on the team yet. This team file was written by a newer version, so it can't be changed from here. Update to change it."],
+  ])("tells someone who joins where they stand and nothing about sharing the address: %s", async (_who, login, file, said) => {
+    world.login = login;
+    world.addRepo("Acme/team", { files: { "team/team.yml": file }, access: { [login]: "write" } });
+    const { ui, seen } = person(world, { select: [words.OPTION_HAVE], input: ["Acme/team"] });
+    expect(await run(ui)).toEqual({ kind: "connected", repo: "Acme/team" });
+    expect(seen.notes).toEqual([{ message: said, type: "info" }]);
   });
 
   it("remembers that this person is a product owner", async () => {
@@ -151,7 +162,7 @@ describe("connecting to a repo the team has", () => {
 
   it("says there is no sign-in", async () => {
     const outcome = await run(person(world, { select: [words.OPTION_HAVE], input: ["Acme/team"] }).ui, { env: {}, run: async () => ({ code: 1, stdout: "", stderr: "" }) });
-    expect(outcome).toMatchObject({ kind: "failed", text: expect.stringContaining("no GitHub sign-in") });
+    expect(outcome).toMatchObject({ kind: "failed", text: "Couldn't look at the team's repo: you're not signed in to GitHub. Run \"gh auth login\" in a terminal, then try again." });
   });
 });
 
@@ -170,6 +181,14 @@ describe("setting up a repo that has no team file", () => {
     expect(teamOf(repo.file("team/team.yml")).members).toEqual([{ name: "casey", github: "casey", roles: [PRODUCT_OWNER] }]);
     expect(readSeen(dir, "Acme/team")).toMatchObject({ productOwner: true, mainBranch: "main" });
     expect(savedRepo()).toBe("Acme/team");
+    // Whoever sets the team up is the one with an address to share.
+    expect(seen.notes).toEqual([
+      {
+        message:
+          "Your team uses Acme/team.\nShare this address with your teammates: https://github.com/Acme/team\nThey also need access to it on GitHub: https://github.com/Acme/team/settings/access",
+        type: "info",
+      },
+    ]);
   });
 
   it("adds a README when the repo has none", async () => {

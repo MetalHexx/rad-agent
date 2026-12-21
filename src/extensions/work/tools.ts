@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { sameLogin } from "../../github/address.js";
 import type { GitHubSource } from "../../github/client.js";
 import { membersCalled } from "../../team/team-file.js";
 import { foundWords, itemForAgent, openedForAgent, savedForAgent } from "../../work/agent-words.js";
@@ -11,7 +12,7 @@ import { TEXT_OR_REMOVE, unknownTopic } from "../../work/instruction-words.js";
 import { TOPICS, isTopic } from "../../work/instructions.js";
 import { actionsFor, fetchItem, type ItemDetail } from "../../work/item.js";
 import { saveWork, startWork, type DraftText } from "../../work/save.js";
-import { sameLogin, type WorkState } from "../../work/state.js";
+import type { WorkState } from "../../work/state.js";
 import * as words from "../../work/words.js";
 import { dialogsOf } from "../dialogs.js";
 import { changeLayer, instructionsToStart, readLayers, type WorkFolders } from "./instructions.js";

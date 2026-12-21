@@ -1,3 +1,4 @@
+import { sameLogin } from "../github/address.js";
 import { GitHubError, type GitHubSource } from "../github/client.js";
 import { createBranch, deleteFile, putFile } from "../github/files.js";
 import { deleteBranch, mergePull, openPull, requestReviews } from "../github/pulls.js";
@@ -18,6 +19,19 @@ export type TeamChange = {
   /** One plain sentence on what the change does, for the pull request's description. */
   what: string;
 } & ({ text: string; sha?: string; remove?: never } | { remove: true; sha: string; text?: never });
+
+/** A change that is open as a pull request, and who can take it in. */
+export interface OpenedChange {
+  number: number;
+  url: string;
+  /** The commit it must still be at to be merged. */
+  head: string;
+  branch: string;
+  /** Whether the person who opened it is a product owner, and so can approve it on the spot. */
+  byOwner: boolean;
+  /** The product owners' GitHub names; none when the team file can't be read. */
+  owners: string[];
+}
 
 const RETRIES = 3;
 const RETRY_MS = 1000;
@@ -41,14 +55,14 @@ async function dropBranch(src: GitHubSource, branch: string): Promise<void> {
 /**
  * Puts `change` on a new branch of the shared repo as one commit, opens a pull request into the main branch and asks
  * the other product owners to review it. A GitHub failure throws; a refusal that is part of the answer comes back as
- * words, and the branch is removed again. `head` is the commit the pull request must still be at to be merged.
+ * words, and the branch is removed again.
  */
 export async function proposeChange(
   src: GitHubSource,
   now: TeamNow,
   change: TeamChange,
   at: Date,
-): Promise<{ ok: true; number: number; url: string; head: string; branch: string } | Failure> {
+): Promise<({ ok: true } & OpenedChange) | Failure> {
   const branch = `${PRODUCT.command}/team-${stampOf(at)}`;
   const fail = (why: Parameters<typeof proposeWords>[0]): Failure => ({ ok: false, text: failedTo("open the change", proposeWords(why)) });
   if ((await createBranch(src, branch, now.mainBranch)) === "exists") return fail("branch-taken");
@@ -62,17 +76,13 @@ export async function proposeChange(
       return fail(saved.why);
     }
     const number = await openPull(src, { title: change.title, body: pullBody(change.what), head: branch, base: now.mainBranch });
-    if (now.file.kind === "ok") {
-      const others = productOwners(now.file.team)
-        .map((member) => member.github)
-        .filter((login) => login.toLowerCase() !== now.login.toLowerCase());
-      try {
-        await requestReviews(src, number, others);
-      } catch (error) {
-        if (!(error instanceof GitHubError)) throw error;
-      }
+    const owners = now.file.kind === "ok" ? productOwners(now.file.team).map((member) => member.github) : [];
+    try {
+      await requestReviews(src, number, owners.filter((login) => !sameLogin(login, now.login)));
+    } catch (error) {
+      if (!(error instanceof GitHubError)) throw error;
     }
-    return { ok: true, number, url: `https://github.com/${now.repo}/pull/${number}`, head: saved.commit, branch };
+    return { ok: true, number, url: `https://github.com/${now.repo}/pull/${number}`, head: saved.commit, branch, byOwner: now.productOwner, owners };
   } catch (error) {
     await dropBranch(src, branch);
     throw error;

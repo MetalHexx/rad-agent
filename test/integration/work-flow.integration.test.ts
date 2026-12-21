@@ -313,7 +313,7 @@ describe("work, from the idea to the decision", () => {
 
       const sent = JSON.stringify(stub.requests.at(-1)!.messages);
       expect(sent).toContain(UNKNOWN_ACTION);
-      expect(sent).toContain(teamWords.GUARD_WORDS);
+      expect(sent).toContain(teamWords.guardWords(true));
       expect(h.repo.pulls[0]).toMatchObject({ merged: false, state: "open" });
       expect((await fetchItem(h.src, WAITING))!.state).toBe("waiting");
       expectNoTrouble();
@@ -336,11 +336,12 @@ describe("work, from the idea to the decision", () => {
       }
     }
 
-    async function mergeIsBlocked(): Promise<void> {
+    /** `inWork`: whether the agent is told that the person can do it in `/work`. */
+    async function expectMergeBlocked(inWork: boolean): Promise<void> {
       script = (request) => ((request.messages.at(-1) as { role?: string }).role === "tool" ? { text: "finished" } : toolCall("bash", { command: `gh pr merge 1 -R ${REPO}` }));
       const ran = await runOnce(["-p", "merge it", ...STUB_ARGS, "--no-session"], sandbox, offline());
       expect(ran.code, ran.stderr).toBe(0);
-      expect(JSON.stringify(stub.requests.at(-1)!.messages)).toContain(teamWords.GUARD_WORDS);
+      expect(JSON.stringify(stub.requests.at(-1)!.messages)).toContain(teamWords.guardWords(inWork));
     }
 
     beforeEach(async () => {
@@ -350,12 +351,12 @@ describe("work, from the idea to the decision", () => {
 
     const switchOff = (name: string): Promise<void> => writeFile(join(sandbox.stateDir, "agent", "settings.json"), JSON.stringify({ extensions: [`-builtin:${name}`] }));
 
-    it("without work, /team stays and a merge is still blocked", async () => {
+    it("without work, /team stays and a merge is still blocked, with GitHub as the place to do it", async () => {
       await switchOff("work");
       const names = await commandNames();
       expect(names).toContain("team");
       expect(names).not.toContain("work");
-      await mergeIsBlocked();
+      await expectMergeBlocked(false);
     });
 
     it("without team, /work stays and a merge is still blocked", async () => {
@@ -363,7 +364,7 @@ describe("work, from the idea to the decision", () => {
       const names = await commandNames();
       expect(names).toContain("work");
       expect(names).not.toContain("team");
-      await mergeIsBlocked();
+      await expectMergeBlocked(true);
     });
   });
 });

@@ -1,10 +1,10 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BANNER } from "../../src/tui-components/banner.js";
-import { HEADER_HINT } from "../../src/tui-components/header.js";
+import { VERSION } from "../../src/version.js";
 import { proxyEnv, reachedPiDev, startCaptureProxy, type CaptureProxy } from "../support/capture-proxy.js";
-import { mergeEnv, piBundledCli, radAgentCommand } from "../support/rad-agent-process.js";
+import { mergeEnv, piBundledCli, piPackageDir, radAgentCommand } from "../support/rad-agent-process.js";
 import { ptyAvailable, startPty, type PtySession } from "../support/pty.js";
 import { createSandbox, type Sandbox } from "../support/sandbox.js";
 import { startStubModel, writeStubModelsJson, type StubModel } from "../support/stub-model-server.js";
@@ -21,6 +21,12 @@ const WELCOME_INTRO = "is a coding agent for the whole team";
 const TYPED = "typed-after-welcome";
 /** What pi prints when it cannot find rg or fd and goes to fetch them. */
 const DOWNLOAD_NOTICE = /(?:fd|ripgrep|rg) not found|Downloading/i;
+
+/** The header's line of versions. The terminal title doesn't carry it, so it proves that the header itself was drawn. */
+async function versionsLine(): Promise<string> {
+  const pi = JSON.parse(await readFile(join(piPackageDir(), "package.json"), "utf8")) as { version: string };
+  return `v${VERSION}  (pi ${pi.version})`;
+}
 
 /** Lets the interactive session run past init, then quits the way a user does: Ctrl+C twice. */
 async function quit(pty: PtySession): Promise<void> {
@@ -58,7 +64,7 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     await pty.waitForOutput(WELCOME_PROMPT, 60_000);
     // The welcome's own words, since the header's banner is on screen too and the art alone would not prove the window drew.
     expect(pty.output()).toContain(WELCOME_INTRO);
-    // The window is centred and covers the header's lower rows (the versions and the hint), so a banner row is what
+    // The window is centred and covers the header's lower rows (the versions among them), so a banner row is what
     // stays visible. The header on its own is checked on the second launch.
     expect(pty.output()).toContain(BANNER[0]!.trimEnd());
 
@@ -76,7 +82,7 @@ describe.skipIf(!runnable)(`tui smoke${runnable ? "" : ` (skipped: ${SKIP_REASON
     // A second launch with a usable provider shows the header, and no welcome.
     await writeStubModelsJson(join(sandbox.stateDir, "agent"), stub.port);
     pty = startPty([...radAgentCommand(), ...STUB_ARGS], env, sandbox.cwd);
-    await pty.waitForOutput(HEADER_HINT, 60_000);
+    await pty.waitForOutput(await versionsLine(), 60_000);
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await quit(pty);
     expect(pty.output()).not.toContain(WELCOME_PROMPT);

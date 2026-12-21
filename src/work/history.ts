@@ -1,5 +1,6 @@
+import { sameLogin } from "../github/address.js";
 import type { AskData, CommentData, PullData, ReviewData } from "./queries.js";
-import { sameLogin, standingRequests } from "./state.js";
+import { standingRequests } from "./state.js";
 import { cleanBlock } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 

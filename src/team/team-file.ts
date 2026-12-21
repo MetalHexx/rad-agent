@@ -1,4 +1,4 @@
-import { isLogin } from "../github/address.js";
+import { isLogin, sameLogin } from "../github/address.js";
 import { yamlScalar } from "../registry/fragment.js";
 import {
   commentOf,
@@ -46,7 +46,6 @@ interface Parsed {
 }
 
 const plain = (m: Member): Member => ({ name: m.name, github: m.github, roles: [...m.roles] });
-const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 function readRoles(lines: readonly string[], key: Key | undefined): string[] | undefined {
   if (!key || (key.rest === "" && key.end === key.line + 1)) return [];
