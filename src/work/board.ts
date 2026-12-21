@@ -21,7 +21,7 @@ export interface WorkItem {
 
 export interface Board {
   team: TeamNow;
-  /** Oldest first: for a product owner everything waiting, for anyone their own that were sent back. */
+  /** Oldest first: for a product owner everything waiting, for anyone their own that need revision. */
   waitingForMe: WorkItem[];
   /** Newest change first: the other open ones, and the person's own drafts. */
   active: WorkItem[];
@@ -89,7 +89,7 @@ export async function fetchBoard(src: GitHubSource, o: { drafts?: boolean } = {}
   }
 
   const mine = (item: WorkItem): boolean =>
-    (team.productOwner && item.state === "waiting") || (item.state === "sent-back" && sameLogin(item.author, team.login));
+    (team.productOwner && item.state === "waiting") || (item.state === "needs-revision" && sameLogin(item.author, team.login));
   return {
     team,
     waitingForMe: items.filter(mine).sort(byCreated),

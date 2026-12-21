@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-w
 import type { GitHubSource } from "../../github/client.js";
 import { membersCalled } from "../../team/team-file.js";
 import { WORK_ITEM, WORK_ITEMS, WORK_ITEMS_DESCRIPTION, WORK_ITEMS_LABEL, WORK_ITEMS_PARAMETERS, awarenessText } from "../../work/awareness.js";
-import { askToLook, sendBack } from "../../work/decide.js";
+import { askToLook, requestChanges } from "../../work/decide.js";
 import { checkDomains, registryDomains } from "../../work/domains.js";
 import { createFinder, type FindInput } from "../../work/find.js";
 import { parseId } from "../../work/id.js";
@@ -16,8 +16,8 @@ import { changeLayer, instructionsWithAreas, readLayers, type WorkFolders } from
 import { openItem } from "./open.js";
 import { onTeamRepo, type WorkSession } from "./session.js";
 
-const STATES: readonly string[] = ["draft", "waiting", "sent-back", "accepted", "declined"];
-const ACTIONS = "save, read, show, find, send_back, look or instructions";
+const STATES: readonly string[] = ["draft", "waiting", "needs-revision", "accepted", "declined"];
+const ACTIONS = "save, read, show, find, request_changes, look or instructions";
 
 /** Fixed text: nothing in it is a count, a date or a name. */
 const WORK_ITEM_PARAMETERS = {
@@ -33,10 +33,10 @@ const WORK_ITEM_PARAMETERS = {
     from: { type: "string", description: "find: first day, yyyy-mm-dd." },
     to: { type: "string", description: "find: last day, yyyy-mm-dd." },
     domain: { type: "string", description: "find: a product area." },
-    state: { type: "string", description: "find: draft, waiting, sent-back, accepted or declined." },
+    state: { type: "string", description: "find: draft, waiting, needs-revision, accepted or declined." },
     page: { type: "integer", minimum: 1, description: "find: from 1." },
-    points: { type: "array", items: { type: "string" }, description: "send_back: what to change, one point each." },
-    topic: { type: "string", description: "instructions: interview, intent, briefing or send-back." },
+    changes: { type: "array", items: { type: "string" }, description: "request_changes: one change each." },
+    topic: { type: "string", description: "instructions: interview, intent, briefing or request-changes." },
     layer: { type: "string", description: "instructions: person (default) or team." },
   },
   required: ["action"],
@@ -98,7 +98,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     name: WORK_ITEM,
     label: "Work item",
     description:
-      "Write up, read, show and find the team's work items, send one back with points, ask a teammate to take a look, and read or change the instructions you follow for them. Get the person's agreement in the chat before saving an intent; sending back, asking and changing instructions ask them on screen. Accepting, declining and putting up are the person's, in /work.",
+      "Write up, read, show and find the team's work items, request changes to one, ask a teammate to take a look, and read or change the instructions you follow for them. Get the person's agreement in the chat before saving an intent; requesting changes, asking and changing instructions ask them on screen. Accepting, declining and submitting are the person's, in /work.",
     parameters: WORK_ITEM_PARAMETERS,
     defaultActive: false,
     executionMode: "sequential",
@@ -116,7 +116,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
 
   const github = <T>(doing: string, fn: (src: GitHubSource) => Promise<T>) => onTeamRepo(session, doing, fn);
 
-  /** The agent is given this text, so a later save or send back may rest on it. */
+  /** The agent is given this text, so a later save or request for changes may rest on it. */
   function given(item: ItemDetail): string {
     if (item.unreadable !== true) session.read.set(item.id, item.blob);
     return words.itemForAgent(item);
@@ -145,7 +145,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
         return save(p, id, ctx);
       case "read":
       case "show":
-      case "send_back":
+      case "request_changes":
       case "look": {
         if (id === undefined) return words.NEEDS_ID;
         if (parseId(id) === undefined) return words.GONE;
@@ -154,7 +154,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
           const got = await fetched(id);
           return "stop" in got ? got.stop : given(got.item);
         }
-        return action === "send_back" ? sendBackAction(id, list(p["points"]), ctx) : lookAction(id, text(p["person"]), text(p["text"]), ctx);
+        return action === "request_changes" ? requestChangesAction(id, list(p["changes"]), ctx) : lookAction(id, text(p["person"]), text(p["text"]), ctx);
       }
       case "find":
         return findAction(p);
@@ -207,18 +207,18 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     return words.savedWords({ started: over === undefined, title: result.item.title, id: result.item.id, chose: opened.text, ...(note !== undefined ? { note } : {}) });
   }
 
-  async function sendBackAction(id: string, points: string[], ctx: ExtensionContext): Promise<string> {
+  async function requestChangesAction(id: string, changes: string[], ctx: ExtensionContext): Promise<string> {
     if (!ctx.hasUI) return words.NO_SCREEN;
-    const kept = points.map((point) => point.trim()).filter((point) => point !== "");
-    if (kept.length === 0) return words.NO_POINTS;
+    const kept = changes.map((change) => change.trim()).filter((change) => change !== "");
+    if (kept.length === 0) return words.NO_CHANGES_GIVEN;
     const got = await fetched(id);
     if ("stop" in got) return got.stop;
     const { item } = got;
     const behind = stale(item);
     if (behind !== undefined) return behind;
-    if (!actionsFor(item).includes("send-back")) return words.noLonger("send-back");
-    if (!(await ctx.ui.confirm(words.SEND_BACK_TITLE, words.sendBackMessage(item.title, item.author, kept)))) return words.SAID_NO;
-    const sent = await github("send it back", (src) => sendBack(item, kept, { src, sleep: session.sleep }));
+    if (!actionsFor(item).includes("request-changes")) return words.noLonger("request-changes");
+    if (!(await ctx.ui.confirm(words.requestChangesTitle(item.author), words.requestChangesMessage(item.title, kept)))) return words.SAID_NO;
+    const sent = await github("request the changes", (src) => requestChanges(item, kept, { src, sleep: session.sleep }));
     if (!sent.ok) return words.stillInChat(sent.text);
     if (sent.value.ok) return sent.value.text;
     return sent.value.changed === undefined ? sent.value.text : `${sent.value.text}\n\n${given(sent.value.changed)}`;

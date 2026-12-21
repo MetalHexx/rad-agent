@@ -75,15 +75,15 @@ export async function read(h: Harness, id: string): Promise<ItemDetail> {
   return item;
 }
 
-/** A work item put straight into the world, as `author`: a branch with its document, and a pull request when `up`. */
-export async function seed(h: Harness, id: string, o: { title?: string; author?: string; up?: boolean; body?: string } = {}): Promise<number | undefined> {
+/** A work item put straight into the world, as `author`: a branch with its document, and a pull request unless `submitted` is false. */
+export async function seed(h: Harness, id: string, o: { title?: string; author?: string; submitted?: boolean; body?: string } = {}): Promise<number | undefined> {
   const author = o.author ?? "erin-ng";
   const was = h.world.login;
   h.world.login = author;
   await createBranch(h.src, branchOf(id), "main");
   const text = writeIntent({ version: 1, title: o.title ?? id, askedBy: author, date: id.slice(0, 10), domains: [], body: o.body ?? `# ${o.title ?? id}\n` });
   h.repo.write(documentPathOf(id), text, branchOf(id));
-  const number = o.up === false ? undefined : await openPull(h.src, { title: o.title ?? id, body: "", head: branchOf(id), base: "main" });
+  const number = o.submitted === false ? undefined : await openPull(h.src, { title: o.title ?? id, body: "", head: branchOf(id), base: "main" });
   h.world.login = was;
   return number;
 }

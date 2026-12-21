@@ -1,18 +1,18 @@
 # src/work
 
-The pi-free logic of a team's work items, read live from GitHub: where one lives, what state it is in, who it waits for, and how it is saved, searched, put up, accepted, sent back and declined. No screen: `/work` and the agent's tools sit over it. The GitHub calls are in [src/github](../github/AGENTS.md); the team and its product owners are in [src/team](../team/AGENTS.md).
+The pi-free logic of a team's work items, read live from GitHub: where one lives, what state it is in, who it waits for, and how it is saved, searched, submitted, revised, accepted and declined. No screen: `/work` and the agent's tools sit over it. The GitHub calls are in [src/github](../github/AGENTS.md); the team and its product owners are in [src/team](../team/AGENTS.md).
 
 ## Owns
 
 - `id.ts`: the id `<yyyy-mm-dd>-<short-title>` and everything that follows from it: folder `work/<yyyy>/<id>/`, document `intent.md`, branch `work/<id>`. `intent.ts`: the document (facts between `---` lines, read with `src/team/fields.ts`).
 - `state.ts`: `stateOf`, the one place that says where an item stands, who counts as a product owner (`ownersOf`) and which pull request counts (`itemOf`, `pickPull`). `queries.ts`: the GraphQL (`Board`, `Item`, `Closed`, `Texts`) and the readers of its answers.
-- `board.ts`, `item.ts`: what is waiting, and one item whole (`fetchItem`, `actionsFor`). `history.ts`: what happened to it (`trailOf`, `declineComment`). `save.ts`: `startWork`, `saveWork`. `decide.ts`: `putUp`, `accept`, `sendBack`, `decline`, `askToLook`. `find.ts`: `createFinder`.
-- `awareness.ts`: the always-on tool and prompt text. `instructions.ts`: the four default instructions (`interview`, `intent`, `briefing`, `send-back`, 1,200 characters at most) and what the agent is told when an item is handed over. `briefing.ts`: what the briefing asks and how the answer is read. `domains.ts`: product areas from the registry's local copy (read, never fetched) and the check of a save's domains.
+- `board.ts`, `item.ts`: what is waiting, and one item whole (`fetchItem`, `actionsFor`, `nextOnceRevised`). `history.ts`: what happened to it (`historyOf`, `findDeclineComment`). `save.ts`: `startWork`, `saveWork`. `decide.ts`: `submit`, `accept`, `requestChanges`, `decline`, `askToLook`. `find.ts`: `createFinder`.
+- `awareness.ts`: the always-on tool and prompt text. `instructions.ts`: the four default instructions (`interview`, `intent`, `briefing`, `request-changes`, 1,200 characters at most) and what the agent is told when an item is handed over. `briefing.ts`: what the briefing asks and how the answer is read. `domains.ts`: product areas from the registry's local copy (read, never fetched) and the check of a save's domains.
 - `words.ts`: every sentence, and what is put together from them for the screen (`panelDocument`) and the agent (`itemForAgent`, `foundWords`, `layersWords`). `text.ts`: the cleaners of text from GitHub: `titleWords`, `cleanBlock`, `visibleDocument` for the screen, `agentDocument` and `dataBlock` for the agent.
 
 ## Rules
 
-- Import nothing from pi, not even types (`host-boundary.test.ts` checks the folder). Words are ASCII and live in `words.ts`; screen words are intent, work item, accept, send back, put up, and branch, merge and pull request appear only beside a GitHub link.
+- Import nothing from pi, not even types (`host-boundary.test.ts` checks the folder). Words are ASCII and live in `words.ts`; screen words are intent, work item, draft, submit, accept, request changes, needs revision, revise and decline, and branch, merge and pull request appear only beside a GitHub link. Actions, states, functions and the tool's names use the same words, because the agent repeats what it reads.
 - `intent.ts` writes its facts with the registry's `yamlScalar` (`../registry/fragment.js`); a change to that escaping changes what lands in the shared repo, so change it with care.
 - GitHub is the only store: nothing is cached except the finder's texts by blob id and its file list by tree id. A function reads the item again before it writes, and writes pinned to what it read (blob for a save, head for a review or merge).
 - An id from GitHub is used only when `parseId` accepts it; a pull request counts only when `itemOf` says it is a work item's (same repo, a `work/<id>` branch, into the main branch).
@@ -24,7 +24,7 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 
 - With `refPrefix: "refs/heads/work/"` a ref's `name` has no prefix, while `headRefName` does, so GitHub counts no `associatedPullRequests` on it, ever: the board leaves an open pull request's branch out of the drafts because it read that pull request, not because of the count. `requestedReviewer` is `{}` for a team; an `author` can be null (shown as someone).
 - A reader may require only what every query that feeds it selects: the Board asks for a pull request's comment count and not its comments, so `commentList` is empty there.
-- `reviewDecision` stays `CHANGES_REQUESTED` until the person who asked for changes approves, so an owner accepting after a send-back approves first.
+- `reviewDecision` stays `CHANGES_REQUESTED` until the person who asked for changes approves, so an owner accepting after requesting changes approves first.
 - A new pull request can list no files for a moment, and a merge just after one opens can answer 405: both are looked at again, never merged blind.
 - A truncated blob has no usable text: the item is `unreadable` and only linked to.
 - `Board.more` (and the finder's `of`) count open pull requests the limit left out and, at most, work branches it left out that cannot be an open one's, so branches kept after a decision can add to it.

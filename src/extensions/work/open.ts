@@ -4,9 +4,9 @@ import type { GitHubSource } from "../../github/client.js";
 import { withGitHub } from "../../team/shared.js";
 import { couldntOpenBrowser } from "../../team/words.js";
 import type { PanelAction } from "../../tui-components/panel/index.js";
-import { accept, decline, putUp, type Outcome } from "../../work/decide.js";
-import { actionsFor, fetchItem, type ActionId, type ItemDetail } from "../../work/item.js";
-import { sameLogin } from "../../work/state.js";
+import { accept, decline, submit, type Outcome } from "../../work/decide.js";
+import { actionsFor, fetchItem, nextOnceRevised, type ActionId, type ItemDetail } from "../../work/item.js";
+import { sameLogin, type HandedOver } from "../../work/state.js";
 import { ACCEPT_TITLE, CLOSED, COULDNT_SHOW, DECLINE_REASON_TITLE, DECLINE_TITLE, GONE, LABELS, NOT_CONNECTED, acceptMessage, declineMessage, handedOverWords } from "../../work/words.js";
 import { say } from "../dialogs.js";
 import { showItem } from "./screen.js";
@@ -17,11 +17,12 @@ export interface OpenResult {
   text: string;
 }
 
-const HANDED_OVER: ReadonlySet<ActionId> = new Set<ActionId>(["ask", "send-back", "revise"]);
+const HANDED_OVER: ReadonlySet<ActionId> = new Set<HandedOver>(["ask", "request-changes", "revise"]);
+const isHandedOver = (action: ActionId): action is HandedOver => HANDED_OVER.has(action);
 
 /**
  * The one way an item gets on screen, from `/work` and from the agent's tool. It shows the item, acts on the choice
- * (accept and decline after their questions, put up at once, the rest handed to the agent), and ends with one notice
+ * (accept and decline after their questions, submit at once, the rest handed to the agent), and ends with one notice
  * saying what happened. A no returns to the panel; a changed item shows its new version. Never throws.
  */
 export async function openItem(session: WorkSession, id: string, ctx: ExtensionContext): Promise<OpenResult> {
@@ -34,7 +35,7 @@ export async function openItem(session: WorkSession, id: string, ctx: ExtensionC
 
 const offered = (session: WorkSession, item: ItemDetail): PanelAction[] =>
   actionsFor(item)
-    .filter((action) => session.agent !== undefined || !HANDED_OVER.has(action))
+    .filter((action) => session.agent !== undefined || !isHandedOver(action))
     .map((action) => ({ id: action, label: LABELS[action], ...(action === "github" ? { stays: true } : {}) }));
 
 /** A decision made through GitHub, with a sign-in borrowed for this call; a failure comes back as words. */
@@ -68,7 +69,7 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
     const wantsBriefing =
       agent !== undefined &&
       ctx.mode === "tui" &&
-      actions.some((action) => action.id === "accept" || action.id === "send-back") &&
+      actions.some((action) => action.id === "accept" || action.id === "request-changes") &&
       !sameLogin(current.author, current.team.login);
     const shown = await showItem(session, current, ctx, {
       actions,
@@ -92,9 +93,9 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
     if (shown.kind === "closed" || shown.id === "close") return { text: CLOSED };
     const action = shown.id as ActionId;
 
-    if (HANDED_OVER.has(action) && session.agent !== undefined) {
-      await session.agent.handOver(action as "ask" | "send-back" | "revise", current, ctx);
-      const text = handedOverWords(action as "ask" | "send-back" | "revise");
+    if (isHandedOver(action) && session.agent !== undefined) {
+      await session.agent.handOver(action, current, ctx);
+      const text = handedOverWords(action, { author: current.author, next: nextOnceRevised(current) });
       say(ctx, text);
       return { text };
     }
@@ -110,8 +111,8 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext): Pro
       if (!(await ctx.ui.confirm(DECLINE_TITLE, declineMessage(current.title, typed)))) continue;
       reason = typed;
       outcome = await decide(session, "decline it", (src) => decline(current, typed, { src, sleep: session.sleep }));
-    } else if (action === "put-up") {
-      outcome = await decide(session, "put it up", (src) => putUp(current, { src, sleep: session.sleep }));
+    } else if (action === "submit") {
+      outcome = await decide(session, "submit it", (src) => submit(current, { src, sleep: session.sleep }));
     } else {
       continue;
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createBranch } from "../../../src/github/files.js";
 import { deleteBranch, mergePull, openPull, updatePull } from "../../../src/github/pulls.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
-import { actionsFor, fetchItem, straysOf, type ActionId, type ItemDetail } from "../../../src/work/item.js";
+import { actionsFor, fetchItem, nextOnceRevised, straysOf, type ActionId, type ItemDetail } from "../../../src/work/item.js";
 import type { WorkState } from "../../../src/work/state.js";
 import { read, seed, setup } from "./harness.js";
 
@@ -18,7 +18,7 @@ describe("fetchItem", () => {
 
   it("reads a draft: a branch and nothing else", async () => {
     const h = setup();
-    await seed(h, ID, { title: "Claim status", up: false });
+    await seed(h, ID, { title: "Claim status", submitted: false });
     h.as("erin-ng");
     const item = await read(h, ID);
     expect(item).toMatchObject({ id: ID, title: "Claim status", author: "erin-ng", state: "draft", comments: 0, revised: false, needsApproval: false, strays: true, mergeMethod: "squash" });
@@ -43,7 +43,7 @@ describe("fetchItem", () => {
 
   it("prefers squash, then merge, then rebase", async () => {
     const h = setup();
-    await seed(h, ID, { up: false });
+    await seed(h, ID, { submitted: false });
     h.repo.allow = { squash: false, merge: true, rebase: true };
     expect((await read(h, ID)).mergeMethod).toBe("merge");
     h.repo.allow = { squash: false, merge: false, rebase: true };
@@ -57,7 +57,7 @@ describe("fetchItem", () => {
     expect(await read(h, ID)).toMatchObject({ state: "draft" });
 
     const other = setup();
-    await seed(other, ID, { up: false });
+    await seed(other, ID, { submitted: false });
     await createBranch(other.src, "develop", "main");
     other.repo.write("x.txt", "x", "develop");
     other.as("erin-ng");
@@ -73,8 +73,8 @@ describe("fetchItem", () => {
     h.as("dana-reyes");
     const item = await read(h, ID);
     expect(item.author).toBe("someone");
-    expect(item.trail[0]).toMatchObject({ who: "someone", what: "asked" });
-    expect(actionsFor(item)).toContain("send-back");
+    expect(item.history[0]).toMatchObject({ who: "someone", what: "asked" });
+    expect(actionsFor(item)).toContain("request-changes");
   });
 
   it("is unreadable, never an error, when the document is too large for GitHub to send", async () => {
@@ -103,7 +103,7 @@ describe("fetchItem", () => {
     expect(await mergePull(h.src, 1, "squash", item.head!)).toEqual({ ok: true });
     const merged = await read(h, ID);
     expect(merged).toMatchObject({ state: "accepted", decided: { by: "erin-ng", productOwner: false } });
-    expect(merged.trail.at(-1)).toMatchObject({ who: "erin-ng", what: "accepted" });
+    expect(merged.history.at(-1)).toMatchObject({ who: "erin-ng", what: "accepted" });
   });
 });
 
@@ -153,30 +153,32 @@ describe("straysOf", () => {
   for (const [name, pull, expected] of table) it(`${name}: ${expected ? "strays" : "does not"}`, () => expect(straysOf(pull, ID)).toBe(expected));
 });
 
+/** Just what the actions depend on. */
+function item(o: { state: WorkState; owner: boolean; mine: boolean; revised?: boolean; unreadable?: boolean }): ItemDetail {
+  return {
+    state: o.state,
+    author: o.mine ? "me" : "them",
+    revised: o.revised ?? false,
+    team: { login: "me", productOwner: o.owner },
+    ...(o.unreadable ? { unreadable: true } : {}),
+  } as ItemDetail;
+}
+
 describe("actionsFor", () => {
-  function item(o: { state: WorkState; owner: boolean; mine: boolean; revised?: boolean; unreadable?: boolean }): ItemDetail {
-    return {
-      state: o.state,
-      author: o.mine ? "me" : "them",
-      revised: o.revised ?? false,
-      team: { login: "me", productOwner: o.owner },
-      ...(o.unreadable ? { unreadable: true } : {}),
-    } as ItemDetail;
-  }
   const tail: ActionId[] = ["github", "close"];
   const cases: Array<[string, Parameters<typeof item>[0], ActionId[]]> = [
     ["a product owner's own draft", { state: "draft", owner: true, mine: true }, ["accept", "revise", ...tail]],
-    ["anyone else's own draft", { state: "draft", owner: false, mine: true }, ["put-up", "revise", ...tail]],
+    ["anyone else's own draft", { state: "draft", owner: false, mine: true }, ["submit", "revise", ...tail]],
     ["a draft of someone else's, to an owner", { state: "draft", owner: true, mine: false }, ["ask", "revise", ...tail]],
     ["a draft of someone else's, to anyone", { state: "draft", owner: false, mine: false }, ["ask", "revise", ...tail]],
-    ["waiting, to an owner", { state: "waiting", owner: true, mine: false }, ["accept", "send-back", "ask", "decline", ...tail]],
+    ["waiting, to an owner", { state: "waiting", owner: true, mine: false }, ["accept", "request-changes", "ask", "decline", ...tail]],
     ["waiting, an owner's own", { state: "waiting", owner: true, mine: true }, ["accept", "ask", "decline", ...tail]],
     ["waiting, to anyone else", { state: "waiting", owner: false, mine: false }, ["ask", ...tail]],
     ["waiting, their own, to anyone else", { state: "waiting", owner: false, mine: true }, ["ask", ...tail]],
-    ["sent back, to an owner", { state: "sent-back", owner: true, mine: false }, ["revise", "ask", "decline", ...tail]],
-    ["sent back, to anyone else", { state: "sent-back", owner: false, mine: true }, ["revise", "ask", ...tail]],
-    ["sent back and revised, to an owner", { state: "sent-back", owner: true, mine: false, revised: true }, ["put-up", "revise", "ask", "decline", ...tail]],
-    ["sent back and revised, to anyone else", { state: "sent-back", owner: false, mine: true, revised: true }, ["put-up", "revise", "ask", ...tail]],
+    ["needing revision, to an owner", { state: "needs-revision", owner: true, mine: false }, ["revise", "ask", "decline", ...tail]],
+    ["needing revision, to anyone else", { state: "needs-revision", owner: false, mine: true }, ["revise", "ask", ...tail]],
+    ["revised, to an owner", { state: "needs-revision", owner: true, mine: false, revised: true }, ["submit", "revise", "ask", "decline", ...tail]],
+    ["revised, to anyone else", { state: "needs-revision", owner: false, mine: true, revised: true }, ["submit", "revise", "ask", ...tail]],
     ["accepted", { state: "accepted", owner: true, mine: false }, ["ask", ...tail]],
     ["declined", { state: "declined", owner: false, mine: true }, ["ask", ...tail]],
     ["one that cannot be read", { state: "waiting", owner: true, mine: false, unreadable: true }, tail],
@@ -185,6 +187,15 @@ describe("actionsFor", () => {
 
   it("compares names whatever the case", () => {
     const own = { ...item({ state: "draft", owner: false, mine: false }), author: "ME" } as ItemDetail;
-    expect(actionsFor(own)[0]).toBe("put-up");
+    expect(actionsFor(own)[0]).toBe("submit");
   });
+});
+
+describe("nextOnceRevised", () => {
+  it.each([
+    ["their own draft", { state: "draft", owner: false, mine: true }, "submit"],
+    ["a product owner's own draft", { state: "draft", owner: true, mine: true }, "accept"],
+    ["someone else's draft", { state: "draft", owner: false, mine: false }, undefined],
+    ["one that needs revision and isn't revised yet", { state: "needs-revision", owner: false, mine: true }, "submit"],
+  ] as const)("for %s", (_name, o, expected) => expect(nextOnceRevised(item(o))).toBe(expected));
 });

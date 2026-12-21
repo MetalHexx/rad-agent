@@ -100,7 +100,7 @@ describe("find", () => {
     const h = setup({ files: accepted(3) });
     await seed(h, "2026-12-10-open-one", { author: "erin-ng", title: "Open one", body: "# Open one\n\nrefunds\n" });
     await seed(h, "2026-12-11-open-two", { author: "sam-ortiz", title: "Open two" });
-    await seed(h, "2026-12-12-draft-one", { author: "dana-reyes", title: "Draft one", up: false });
+    await seed(h, "2026-12-12-draft-one", { author: "dana-reyes", title: "Draft one", submitted: false });
     await seed(h, "2026-12-09-turned-down", { author: "erin-ng", title: "Turned down" });
     h.as("dana-reyes");
     await decline(await read(h, "2026-12-09-turned-down"), "No", h.env());
@@ -144,7 +144,7 @@ describe("find", () => {
   it("calls a branch whose document is already on main accepted, not a draft", async () => {
     const h = setup({ files: accepted(1) });
     const id = "2026-12-09-pushed-by-hand";
-    await seed(h, id, { author: "dana-reyes", title: "Pushed by hand", up: false });
+    await seed(h, id, { author: "dana-reyes", title: "Pushed by hand", submitted: false });
     h.repo.write(documentPathOf(id), h.repo.file(documentPathOf(id), branchOf(id))!);
     const find = createFinder();
 

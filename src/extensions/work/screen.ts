@@ -26,7 +26,7 @@ export function panelContent(item: ItemDetail, actions: PanelAction[], now: Date
       state: item.state,
       url: item.url,
       ...(item.unreadable ? { unreadable: true } : {}),
-      ...(item.sentBack ? { sentBack: item.sentBack } : {}),
+      ...(item.requestedChanges ? { requestedChanges: item.requestedChanges } : {}),
     }),
     actions,
   };

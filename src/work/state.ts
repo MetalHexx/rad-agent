@@ -2,13 +2,16 @@ import type { TeamNow } from "../team/shared.js";
 import { isProductOwner as listedAsOwner } from "../team/team-file.js";
 import { idOfBranch } from "./id.js";
 
-export type WorkState = "draft" | "waiting" | "sent-back" | "accepted" | "declined";
+export type WorkState = "draft" | "waiting" | "needs-revision" | "accepted" | "declined";
 
 /** What a person can do with a work item. */
-export type ActionId = "accept" | "put-up" | "send-back" | "ask" | "decline" | "revise" | "github" | "close";
+export type ActionId = "accept" | "submit" | "request-changes" | "ask" | "decline" | "revise" | "github" | "close";
+
+/** The actions the agent takes on with the person, once they chose them. */
+export type HandedOver = Extract<ActionId, "ask" | "request-changes" | "revise">;
 
 /** What GitHub shows of one work item: whether its document is on the main branch, and its pull request if it has one. */
-export interface Trail {
+export interface ItemOnGitHub {
   onMain: boolean;
   pull?: { state: "OPEN" | "CLOSED" | "MERGED"; requested: string[]; reviews: Array<{ login: string; state: string; at: string }> };
 }
@@ -41,14 +44,14 @@ export function standingRequests<T extends { login: string; state: string; at: s
 }
 
 /**
- * Where a work item stands, decided in this one place. An open pull request is `sent-back` while a request for
+ * Where a work item stands, decided in this one place. An open pull request is `needs-revision` while a request for
  * changes stands (see `standingRequests`), otherwise `waiting`. A merged one, or a document on the main branch with
  * no open pull request, is `accepted`; a closed one `declined`; only a branch, `draft`.
  */
-export function stateOf(t: Trail, isProductOwner: (login: string) => boolean): WorkState {
-  const pull = t.pull;
-  if (pull?.state === "OPEN") return standingRequests(pull, isProductOwner).length > 0 ? "sent-back" : "waiting";
-  if (pull?.state === "MERGED" || t.onMain) return "accepted";
+export function stateOf(item: ItemOnGitHub, isProductOwner: (login: string) => boolean): WorkState {
+  const pull = item.pull;
+  if (pull?.state === "OPEN") return standingRequests(pull, isProductOwner).length > 0 ? "needs-revision" : "waiting";
+  if (pull?.state === "MERGED" || item.onMain) return "accepted";
   if (pull?.state === "CLOSED") return "declined";
   return "draft";
 }

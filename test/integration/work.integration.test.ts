@@ -105,7 +105,7 @@ describe("work", () => {
     await work(rpc, [select("Claim status"), select("Close")]);
 
     const panel = rpc.records.filter((r) => r.method === "select")[1]!;
-    expect(panel.options).toEqual(["Ask", "GitHub", "Close"]);
+    expect(panel.options).toEqual(["Ask Agent", "Open on GitHub", "Close"]);
     expectNoTrouble();
   });
 

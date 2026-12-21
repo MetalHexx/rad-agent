@@ -13,7 +13,7 @@ import { readSeen } from "../../../src/team/settings.js";
 import * as teamWords from "../../../src/team/words.js";
 import type { TextKit } from "../../../src/tui-components/panel/index.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
-import { sendBack } from "../../../src/work/decide.js";
+import { requestChanges } from "../../../src/work/decide.js";
 import { CHANGED, LABELS, OPTION_CLOSE, OPTION_START } from "../../../src/work/words.js";
 import { DAY, REPO, read, seed, setup, type Harness } from "../work/harness.js";
 import { createFakePi, fakeTheme, stripAnsi } from "./fake-pi.js";
@@ -118,15 +118,15 @@ describe("the startup notice", () => {
     expect(fake.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("tells the person whose intent was sent back", async () => {
+  it("tells the person whose intent needs revision", async () => {
     await seed(h, ID, { title: "Claim status", author: "erin-ng" });
     h.as("dana-reyes");
-    const sent = await sendBack(await read(h, ID), ["Name an owner"], h.env());
-    expect(sent.ok).toBe(true);
-    const sentBack = extension("erin-ng");
-    await sentBack.emit("session_start", { reason: "startup" });
+    const requested = await requestChanges(await read(h, ID), ["Name an owner"], h.env());
+    expect(requested.ok).toBe(true);
+    const author = extension("erin-ng");
+    await author.emit("session_start", { reason: "startup" });
     await settle();
-    expect(sentBack.notify.mock.calls.map((call) => call[0])).toEqual(["1 of your intents was sent back. Open /work to see it."]);
+    expect(author.notify.mock.calls.map((call) => call[0])).toEqual(["1 of your intents needs revision. Open /work to see it."]);
   });
 
   it("says nothing when nothing waits", async () => {
@@ -196,7 +196,7 @@ describe("/work", () => {
   it("lists what waits first, oldest first, then what else is open, with the person's options last", async () => {
     await seed(h, "2026-12-16-older", { title: "Older" });
     await seed(h, ID, { title: "Claim status" });
-    await seed(h, "2026-12-17-mine", { title: "My draft", author: "dana-reyes", up: false });
+    await seed(h, "2026-12-17-mine", { title: "My draft", author: "dana-reyes", submitted: false });
     const t = start("dana-reyes");
     t.answers.select.push(undefined);
     await t.run();
@@ -208,7 +208,7 @@ describe("/work", () => {
     expect(title).toContain("1 more is open");
   });
 
-  it("offers Start something new only when the agent can take it, and hands the idea over", async () => {
+  it("offers New Intent only when the agent can take it, and hands the idea over", async () => {
     const agent: AgentSide = { start: vi.fn(async () => {}), handOver: vi.fn(async () => {}), brief: vi.fn(async () => undefined) };
     const plain = start("dana-reyes");
     plain.answers.select.push(undefined);
@@ -270,7 +270,7 @@ describe("an item over RPC", () => {
     expect(shown.title).toContain("Show where a claim stands.");
     expect(shown.title).toContain("Waiting for a product owner to decide. Asked by erin-ng");
     expect(shown.title).toContain(`https://github.com/${REPO}/pull/`);
-    expect(shown.options).toEqual(["Accept", "Decline", "GitHub", "Close"]);
+    expect(shown.options).toEqual(["Accept", "Decline", "Open on GitHub", "Close"]);
     expect(t.confirms).toHaveLength(1);
     expect(t.confirms[0]!.message).toContain("Claim status");
     expect(merges()).toBe(1);
@@ -306,18 +306,18 @@ describe("an item over RPC", () => {
     expect(h.repo.pulls[0]!.state).toBe("open");
   });
 
-  it("is put up without a question", async () => {
-    await seed(h, ID, { title: "Claim status", author: "erin-ng", up: false });
+  it("is submitted without a question", async () => {
+    await seed(h, ID, { title: "Claim status", author: "erin-ng", submitted: false });
     const t = start("erin-ng");
-    t.answers.select.push(label("put-up") as never);
+    t.answers.select.push(label("submit") as never);
     await opens(t, "Claim status");
 
     expect(t.confirms).toHaveLength(0);
     expect(h.repo.pulls).toHaveLength(1);
-    expect(t.notes().at(-1)).toMatch(/^Put up\./);
+    expect(t.notes().at(-1)).toMatch(/^Submitted to dana-reyes and sam-ortiz\./);
   });
 
-  it("never offers Accept, Send back or Decline to someone who isn't a product owner", async () => {
+  it("never offers Accept, Request changes or Decline to someone who isn't a product owner", async () => {
     await seed(h, ID, { title: "Claim status", author: "sam-ortiz" });
     const agent: AgentSide = { start: vi.fn(), handOver: vi.fn(), brief: vi.fn(async () => undefined) };
     for (const over of [{}, { agent }]) {
@@ -326,9 +326,9 @@ describe("an item over RPC", () => {
       await opens(t, "Claim status");
       const options = t.asked[1]!.options;
       expect(options).not.toContain("Accept");
-      expect(options).not.toContain("Send back");
+      expect(options).not.toContain("Request changes");
       expect(options).not.toContain("Decline");
-      expect(options.includes("Ask")).toBe(over.agent !== undefined);
+      expect(options.includes("Ask Agent")).toBe(over.agent !== undefined);
     }
   });
 
@@ -382,15 +382,27 @@ describe("an item over RPC", () => {
     expect(t.notes().at(-1)).toMatch(/^Couldn't open a browser\. The address is https:\/\/github\.com\//);
   });
 
-  it("hands Ask, Send back and Revise to the agent without touching what the agent has read", async () => {
+  it("hands Ask Agent, Request changes and Revise to the agent without touching what the agent has read", async () => {
     await seed(h, ID, { title: "Claim status" });
     const agent: AgentSide = { start: vi.fn(), handOver: vi.fn(async () => {}), brief: vi.fn(async () => undefined) };
     const t = start("dana-reyes", { agent });
-    t.answers.select.push(label("send-back") as never);
+    t.answers.select.push(label("request-changes") as never);
     await opens(t, "Claim status");
-    expect(agent.handOver).toHaveBeenCalledWith("send-back", expect.objectContaining({ id: ID }), t.fake.ctx);
+    expect(agent.handOver).toHaveBeenCalledWith("request-changes", expect.objectContaining({ id: ID }), t.fake.ctx);
+    expect(t.notes().at(-1)).toBe("Tell the agent what needs to change. It will write the changes up and show you before anything is sent to erin-ng.");
     expect(t.session.read.size).toBe(0);
     expect(merges()).toBe(0);
+  });
+
+  it.each([
+    ["erin-ng", "Nothing is submitted until you choose Submit."],
+    ["dana-reyes", "Nothing is accepted until you choose Accept."],
+  ])("says which button takes %s's own draft further when they revise it", async (login, until) => {
+    await seed(h, ID, { title: "Claim status", author: login, submitted: false });
+    const t = start(login, { agent: { start: vi.fn(), handOver: vi.fn(async () => {}), brief: vi.fn(async () => undefined) } });
+    t.answers.select.push(label("revise") as never);
+    await opens(t, "Claim status");
+    expect(t.notes().at(-1)).toBe(`The agent will revise this with you. ${until}`);
   });
 
   it("returns the text and the link when there is no UI", async () => {

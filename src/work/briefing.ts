@@ -1,6 +1,6 @@
 import { sanitizeText } from "../github/text.js";
 import { cleanBlock, dataBlock } from "./text.js";
-import { SOMEONE } from "./words.js";
+import { SOMEONE, requestedText } from "./words.js";
 
 /** How many lines of briefing are kept, and how long each may be. */
 export const MAX_BRIEF_LINES = 3;
@@ -16,20 +16,20 @@ export interface Briefed {
   text: string;
   revised: boolean;
   before?: string;
-  sentBack?: { by: string; points: string };
+  requestedChanges?: { by: string; text: string };
 }
 
 /**
- * The one message asked of the model: the intent as data, and for a revised one the points it was sent back with, the
+ * The one message asked of the model: the intent as data, and for a revised one the changes that were requested, the
  * text then and the text now. Everything from GitHub sits inside a data block, so none of it can pass for instructions.
  */
 export function briefingRequest(item: Briefed): string {
   const parts = [`Prepare the product owner to decide on this work item, asked by ${sanitizeText(item.author || SOMEONE, 100)}.`];
-  if (item.revised && item.sentBack !== undefined) {
+  if (item.revised && item.requestedChanges !== undefined) {
     parts.push(
-      `It was sent back by ${sanitizeText(item.sentBack.by, 100)} and has been revised since.`,
-      dataBlock("The points it was sent back with", item.sentBack.points.trim() === "" ? "They wrote no points." : cleanBlock(item.sentBack.points)),
-      dataBlock("The intent as it read when it was sent back", item.before ?? item.text),
+      `${sanitizeText(item.requestedChanges.by, 100)} requested changes, and it has been revised since.`,
+      dataBlock("The changes that were requested", cleanBlock(requestedText(item.requestedChanges.text))),
+      dataBlock("The intent as it read when changes were requested", item.before ?? item.text),
       dataBlock("The intent now", item.text),
     );
   } else {

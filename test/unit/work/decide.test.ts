@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GitHubError } from "../../../src/github/client.js";
 import { putFile, readFile } from "../../../src/github/files.js";
 import { requestReviews } from "../../../src/github/pulls.js";
-import { accept, askToLook, decline, putUp, sendBack } from "../../../src/work/decide.js";
+import { accept, askToLook, decline, requestChanges, submit } from "../../../src/work/decide.js";
 import { documentPathOf, branchOf } from "../../../src/work/id.js";
 import { actionsFor, fetchItem } from "../../../src/work/item.js";
 import { saveWork, startWork } from "../../../src/work/save.js";
@@ -12,29 +12,29 @@ const ID = "2026-12-17-claim-status";
 const merges = (h: Harness) => h.world.requests.filter((r) => r.method === "PUT" && r.path.endsWith("/merge"));
 const reviewEvents = (h: Harness) => h.world.requests.filter((r) => r.method === "POST" && r.path.endsWith("/reviews")).map((r) => (r.body as { event: string }).event);
 
-/** Erin starts "Claim status" and puts it up. */
-async function putUpByErin(h: Harness) {
+/** Erin starts "Claim status" and submits it. */
+async function submittedByErin(h: Harness) {
   h.as("erin-ng");
   const started = await startWork(h.src, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n", domains: ["claims"] }, DAY);
   if (!started.ok) throw new Error(started.text);
-  const up = await putUp(started.item, h.env());
-  if (!up.ok) throw new Error(up.text);
+  const submitted = await submit(started.item, h.env());
+  if (!submitted.ok) throw new Error(submitted.text);
   return read(h, ID);
 }
 
 describe("the whole cycle on GitHub", () => {
-  it("start, put up, send back, revise, put up again and accept", async () => {
+  it("start, submit, request changes, revise, submit again and accept", async () => {
     const h = setup({ approvals: 1 });
     h.as("erin-ng");
     const draft = await startWork(h.src, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n", domains: ["claims"] }, DAY);
     if (!draft.ok) throw new Error(draft.text);
     expect(draft.item).toMatchObject({ id: ID, state: "draft", author: "erin-ng" });
-    expect(actionsFor(draft.item)).toEqual(["put-up", "revise", "github", "close"]);
+    expect(actionsFor(draft.item)).toEqual(["submit", "revise", "github", "close"]);
     expect(h.repo.branches()).toContain(`work/${ID}`);
     expect(h.repo.file(documentPathOf(ID), "main")).toBeUndefined();
 
-    const up = await putUp(draft.item, h.env());
-    expect(up.ok).toBe(true);
+    const submitted = await submit(draft.item, h.env());
+    expect(submitted).toEqual({ ok: true, text: expect.stringMatching(/^Submitted to dana-reyes and sam-ortiz\. .*\/pull\/1$/) });
     const waiting = await read(h, ID);
     expect(waiting.state).toBe("waiting");
     expect(h.repo.pulls[0]).toMatchObject({ author: "erin-ng", head: `work/${ID}`, base: "main", requested: ["dana-reyes", "sam-ortiz"] });
@@ -42,22 +42,22 @@ describe("the whole cycle on GitHub", () => {
 
     h.as("dana-reyes");
     const asDana = await read(h, ID);
-    expect(actionsFor(asDana)).toEqual(["accept", "send-back", "ask", "decline", "github", "close"]);
-    const sent = await sendBack(asDana, ["Say what counts as a claim", "Name an owner"], h.env());
-    expect(sent.ok).toBe(true);
+    expect(actionsFor(asDana)).toEqual(["accept", "request-changes", "ask", "decline", "github", "close"]);
+    const requested = await requestChanges(asDana, ["Say what counts as a claim", "Name an owner"], h.env());
+    expect(requested).toEqual({ ok: true, text: "Asked erin-ng for 2 changes." });
     expect(h.repo.pulls[0]!.reviews.at(-1)).toMatchObject({ user: "dana-reyes", state: "CHANGES_REQUESTED", body: "1. Say what counts as a claim\n2. Name an owner", commit: h.repo.head(`work/${ID}`) });
 
     h.as("erin-ng");
     const back = await read(h, ID);
-    expect(back).toMatchObject({ state: "sent-back", revised: false, sentBack: { by: "dana-reyes", points: "1. Say what counts as a claim\n2. Name an owner" } });
+    expect(back).toMatchObject({ state: "needs-revision", revised: false, requestedChanges: { by: "dana-reyes", text: "1. Say what counts as a claim\n2. Name an owner" } });
     expect(actionsFor(back)).toEqual(["revise", "ask", "github", "close"]);
 
     const revised = await saveWork(h.src, { id: ID, blob: back.blob }, { title: "Claim status", body: "# Claim status\n\nA claim is a request for payment.\n", domains: ["claims"] });
     if (!revised.ok) throw new Error(revised.text);
-    expect(revised.item).toMatchObject({ state: "sent-back", revised: true, before: back.text });
-    expect(actionsFor(revised.item)[0]).toBe("put-up");
+    expect(revised.item).toMatchObject({ state: "needs-revision", revised: true, before: back.text });
+    expect(actionsFor(revised.item)[0]).toBe("submit");
 
-    const again = await putUp(revised.item, h.env());
+    const again = await submit(revised.item, h.env());
     expect(again.ok).toBe(true);
     expect(h.repo.pulls[0]!.requested).toContain("dana-reyes");
     expect(await read(h, ID)).toMatchObject({ state: "waiting", revised: false });
@@ -120,14 +120,14 @@ describe("the whole cycle on GitHub", () => {
 describe("what is refused", () => {
   it("deciding after the text changed, with the newer item", async () => {
     const h = setup();
-    const waiting = await putUpByErin(h);
+    const waiting = await submittedByErin(h);
     h.as("dana-reyes");
     const read1 = await read(h, ID);
     h.as("erin-ng");
     const saved = await saveWork(h.src, { id: ID, blob: waiting.blob }, { title: "Claim status", body: "Something else\n" });
     expect(saved.ok).toBe(true);
     h.as("dana-reyes");
-    for (const result of [await accept(read1, h.env()), await sendBack(read1, ["No"], h.env()), await decline(read1, "No", h.env())]) {
+    for (const result of [await accept(read1, h.env()), await requestChanges(read1, ["No"], h.env()), await decline(read1, "No", h.env())]) {
       expect(result).toMatchObject({ ok: false, changed: { id: ID, text: expect.stringContaining("Something else") } });
     }
     expect(merges(h)).toHaveLength(0);
@@ -137,7 +137,7 @@ describe("what is refused", () => {
 
   it("a new head with the same text is fine, and is the one pinned", async () => {
     const h = setup();
-    const waiting = await putUpByErin(h);
+    const waiting = await submittedByErin(h);
     h.as("dana-reyes");
     const before = await read(h, ID);
     await putFile(h.src, { path: "work/2026/readme.txt", text: "more\n", message: "x", branch: branchOf(ID) });
@@ -145,17 +145,17 @@ describe("what is refused", () => {
     expect(moved.blob).toBe(waiting.blob);
     expect(moved.head).not.toBe(before.head);
     expect(moved.strays).toBe(true);
-    expect((await sendBack(before, ["Point"], h.env())).ok).toBe(true);
+    expect((await requestChanges(before, ["Be clearer"], h.env())).ok).toBe(true);
     expect(h.repo.pulls[0]!.reviews[0]!.commit).toBe(moved.head);
   });
 
   it("deciding after losing the role", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
     const asOwner = await read(h, ID);
     h.repo.write("team/team.yml", TEAM.replace("github: dana-reyes\n    roles: [product-owner]", "github: dana-reyes\n    roles: []"));
-    for (const result of [await accept(asOwner, h.env()), await sendBack(asOwner, ["No"], h.env()), await decline(asOwner, "No", h.env())]) {
+    for (const result of [await accept(asOwner, h.env()), await requestChanges(asOwner, ["No"], h.env()), await decline(asOwner, "No", h.env())]) {
       expect(result.ok).toBe(false);
       expect(result).not.toHaveProperty("changed");
     }
@@ -165,7 +165,7 @@ describe("what is refused", () => {
 
   it("a decision someone else made", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("sam-ortiz");
     const bySam = await read(h, ID);
     h.as("dana-reyes");
@@ -229,7 +229,7 @@ describe("what is refused", () => {
 describe("a protected main branch", () => {
   it("the person's approval is enough", async () => {
     const h = setup({ approvals: 1 });
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
     const result = await accept(await read(h, ID), h.env());
     expect(result.ok).toBe(true);
@@ -240,7 +240,7 @@ describe("a protected main branch", () => {
 
   it("the person's approval is recorded but isn't enough: the other owners are asked, nothing is merged", async () => {
     const h = setup({ approvals: 2 });
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.repo.pulls[0]!.requested = [];
     h.as("dana-reyes");
     const result = await accept(await read(h, ID), h.env());
@@ -265,7 +265,7 @@ describe("a protected main branch", () => {
 
   it("a merge that is only slow to be ready is tried again", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
     h.repo.mergeNotReady = 2;
     expect((await accept(await read(h, ID), h.env())).ok).toBe(true);
@@ -274,7 +274,7 @@ describe("a protected main branch", () => {
 
   it("a head that moved after the check is never merged", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
     const ready = await read(h, ID);
     let moved = false;
@@ -294,28 +294,28 @@ describe("a protected main branch", () => {
   });
 });
 
-describe("sending back, declining and asking", () => {
-  it("send back needs a point", async () => {
+describe("requesting changes, declining and asking", () => {
+  it("requesting changes needs at least one", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
-    expect((await sendBack(await read(h, ID), [" ", ""], h.env())).ok).toBe(false);
+    expect((await requestChanges(await read(h, ID), [" ", ""], h.env())).ok).toBe(false);
     expect(h.repo.pulls[0]!.reviews).toEqual([]);
   });
 
-  it("an owner's own draft is accepted, not put up", async () => {
+  it("an owner's own draft is accepted, not submitted", async () => {
     const h = setup({ team: SOLO });
     h.as("dana-reyes");
     const started = await startWork(h.src, { title: "Claim status", body: "Text\n" }, DAY);
     if (!started.ok) throw new Error(started.text);
-    expect((await putUp(started.item, h.env())).ok).toBe(false);
+    expect((await submit(started.item, h.env())).ok).toBe(false);
     const own = await fetchItem(h.src, ID);
     expect(own?.state).toBe("draft");
   });
 
   it("decline leaves the reason, closes and removes the branch", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
     const waiting = await read(h, ID);
     expect((await decline(waiting, "  ", h.env())).ok).toBe(false);
@@ -331,7 +331,7 @@ describe("sending back, declining and asking", () => {
 
   it("says so when closing fails after the reason was left", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
     const waiting = await read(h, ID);
     const failing = { ...h.src, fetch: (url: string, init: Parameters<typeof h.world.fetch>[1]) => (init.method === "PATCH" ? Promise.reject(new Error("down")) : h.world.fetch(url, init)) };
@@ -348,28 +348,28 @@ describe("sending back, declining and asking", () => {
     if (!started.ok) throw new Error(started.text);
     h.as("sam-ortiz");
     const draft = await askToLook(await read(h, ID), "dana-reyes", undefined, h.env());
-    expect(draft).toMatchObject({ ok: false, text: expect.stringContaining("Put it up first") });
+    expect(draft).toMatchObject({ ok: false, text: expect.stringContaining("Submit it first") });
     expect(h.repo.pulls).toHaveLength(0);
 
-    await putUp(started.item, { ...h.env(), src: h.as("erin-ng") });
+    await submit(started.item, { ...h.env(), src: h.as("erin-ng") });
     h.as("erin-ng");
     expect((await askToLook(await read(h, ID), "erin-ng", undefined, h.env())).ok).toBe(false);
 
     h.as("dana-reyes");
-    expect((await sendBack(await read(h, ID), ["Point"], h.env())).ok).toBe(true);
-    const sentBack = await read(h, ID);
+    expect((await requestChanges(await read(h, ID), ["Be clearer"], h.env())).ok).toBe(true);
+    const toRevise = await read(h, ID);
     h.as("sam-ortiz");
-    const standing = await askToLook(sentBack, "dana-reyes", "please look", h.env());
-    expect(standing).toMatchObject({ ok: false, text: expect.stringContaining("Put it up again") });
+    const standing = await askToLook(toRevise, "dana-reyes", "please look", h.env());
+    expect(standing).toMatchObject({ ok: false, text: expect.stringContaining("Submit it instead") });
     expect(h.repo.pulls[0]!.requested).toEqual(["sam-ortiz"]);
     expect(h.repo.pulls[0]!.comments).toEqual([]);
 
-    const fresh = await askToLook(sentBack, "@sam-ortiz", "Could you check the wording?", h.env());
+    const fresh = await askToLook(toRevise, "@sam-ortiz", "Could you check the wording?", h.env());
     expect(fresh.ok).toBe(true);
     expect(h.repo.pulls[0]!.comments).toEqual([{ user: "sam-ortiz", body: "@sam-ortiz Could you check the wording?", at: expect.any(String) }]);
 
     h.as("erin-ng");
-    const again = await putUp((await saveWork(h.src, { id: ID, blob: sentBack.blob }, { title: "Claim status", body: "Revised\n" })).ok ? await read(h, ID) : sentBack, h.env());
+    const again = await submit((await saveWork(h.src, { id: ID, blob: toRevise.blob }, { title: "Claim status", body: "Revised\n" })).ok ? await read(h, ID) : toRevise, h.env());
     expect(again.ok).toBe(true);
     h.as("sam-ortiz");
     expect((await askToLook(await read(h, ID), "dana-reyes", undefined, h.env())).ok).toBe(true);
@@ -379,21 +379,21 @@ describe("sending back, declining and asking", () => {
     const h = setup();
     await seed(h, "2026-12-10-two-owners", { author: "erin-ng" });
     h.as("dana-reyes");
-    await sendBack(await read(h, "2026-12-10-two-owners"), ["Point"], h.env());
+    await requestChanges(await read(h, "2026-12-10-two-owners"), ["Be clearer"], h.env());
     h.as("sam-ortiz");
-    await sendBack(await read(h, "2026-12-10-two-owners"), ["Other point"], h.env());
+    await requestChanges(await read(h, "2026-12-10-two-owners"), ["Say when"], h.env());
     h.as("erin-ng");
     await requestReviews(h.src, h.repo.pulls[0]!.number, ["sam-ortiz"]);
 
     const item = await read(h, "2026-12-10-two-owners");
-    expect(item.state).toBe("sent-back");
+    expect(item.state).toBe("needs-revision");
     expect((await askToLook(item, "sam-ortiz", undefined, h.env())).ok).toBe(true);
     expect((await askToLook(item, "dana-reyes", undefined, h.env())).ok).toBe(false);
   });
 
   it("an error from GitHub is the caller's to turn into words", async () => {
     const h = setup();
-    await putUpByErin(h);
+    await submittedByErin(h);
     h.as("dana-reyes");
     const waiting = await read(h, ID);
     const down = { ...h.src, fetch: () => Promise.resolve(new Response("{}", { status: 500 })) };

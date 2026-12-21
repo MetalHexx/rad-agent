@@ -1,12 +1,12 @@
 /**
  * Every sentence a person or the agent reads about work items: ASCII, fixed, never holding a token. Screen words are
- * intent, work item, accept, send back and put up; branch, merge and pull request appear only beside a GitHub link.
- * Text that came from GitHub or a document goes through `text.ts` on its way in, and what the agent reads is wrapped
- * as data.
+ * intent, work item, draft, submit, accept, request changes, needs revision, revise and decline; branch, merge and pull
+ * request appear only beside a GitHub link. Text that came from GitHub or a document goes through `text.ts` on its way
+ * in, and what the agent reads is wrapped as data.
  */
 import { sanitizeText } from "../github/text.js";
 import { PRODUCT } from "../product.js";
-import type { ActionId, WorkState } from "./state.js";
+import type { ActionId, HandedOver, WorkState } from "./state.js";
 import { cleanBlock, dataBlock, titleWords, visibleDocument } from "./text.js";
 
 const MAX_NAME = 100;
@@ -18,13 +18,13 @@ export const SOMEONE = "someone";
 // ---- states, lists and the panel -------------------------------------------------------------------------------------
 
 const STATE_WORDS: Record<WorkState, string> = {
-  draft: "a draft, not put up yet",
+  draft: "a draft, not submitted yet",
   waiting: "waiting for a product owner to decide",
-  "sent-back": "sent back for changes",
+  "needs-revision": "needs revision",
   accepted: "accepted",
   declined: "declined",
 };
-const STATE_SHORT: Record<WorkState, string> = { draft: "draft", waiting: "waiting", "sent-back": "sent back", accepted: "accepted", declined: "declined" };
+const STATE_SHORT: Record<WorkState, string> = { draft: "draft", waiting: "waiting", "needs-revision": "needs revision", accepted: "accepted", declined: "declined" };
 
 /** Someone who decided on GitHub, and whether they are a product owner. */
 export interface Decider {
@@ -41,6 +41,12 @@ export function stateWords(state: WorkState, decided?: Decider): string {
 }
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** People's names in a sentence: "A", "A and B", "A, B and C". */
+const joinedNames = (names: readonly string[]): string => {
+  const cleaned = names.map(clean);
+  return cleaned.length < 2 ? cleaned.join("") : `${cleaned.slice(0, -1).join(", ")} and ${cleaned.at(-1)}`;
+};
 
 /** How long ago, in the largest whole unit. */
 export function agoWords(iso: string, now: Date): string {
@@ -82,11 +88,11 @@ export function factsLine(item: Listed & { created: string; decided?: Decider },
 /** What to say at startup about a board; nothing to say gives nothing. */
 export function boardNotice(board: { waitingForMe: ReadonlyArray<{ state: WorkState }> }): string | undefined {
   const waiting = board.waitingForMe.filter((item) => item.state === "waiting").length;
-  const sentBack = board.waitingForMe.filter((item) => item.state === "sent-back").length;
+  const toRevise = board.waitingForMe.filter((item) => item.state === "needs-revision").length;
   const parts: string[] = [];
   if (waiting > 0) parts.push(`${plural(waiting, "intent is", "intents are")} waiting for you to decide.`);
-  if (sentBack > 0) parts.push(`${plural(sentBack, "of your intents was", "of your intents were")} sent back.`);
-  return parts.length === 0 ? undefined : `${parts.join(" ")} Open /work to see ${waiting + sentBack === 1 ? "it" : "them"}.`;
+  if (toRevise > 0) parts.push(`${plural(toRevise, "of your intents needs", "of your intents need")} revision.`);
+  return parts.length === 0 ? undefined : `${parts.join(" ")} Open /work to see ${waiting + toRevise === 1 ? "it" : "them"}.`;
 }
 
 export interface Panel {
@@ -94,39 +100,32 @@ export interface Panel {
   state: WorkState;
   url: string;
   unreadable?: boolean;
-  sentBack?: { by: string; points: string };
+  requestedChanges?: { by: string; text: string };
 }
 
 export const unreadableWords = (url: string): string => `This intent can't be shown here: its document is missing or too large for GitHub to send. Open it on GitHub: ${url}`;
 
+const CHANGES_NOT_SAID = "They didn't say what to change.";
+/** What a request for changes says. One made on GitHub can hold only comments on lines, and then has no text of its own. */
+export const requestedText = (text: string): string => (text.trim() === "" ? CHANGES_NOT_SAID : text);
+
 /**
- * What the panel shows. An intent that was sent back and not yet put up again opens with who sent it back and all
- * their points, then a rule, then the intent, so whoever opens it sees the points first. Otherwise it is the intent.
+ * What the panel shows. An intent that needs revision opens with who requested changes and everything they asked for,
+ * then a rule, then the intent, so whoever opens it sees the changes first. Otherwise it is the intent.
  */
 export function panelDocument(item: Panel): string {
   if (item.unreadable === true) return unreadableWords(item.url);
   const document = visibleDocument(item.text);
-  if (item.state !== "sent-back" || item.sentBack === undefined) return document;
-  const points = item.sentBack.points.trim() === "" ? "They wrote no points." : visibleDocument(item.sentBack.points);
-  return `Sent back by ${clean(item.sentBack.by)}. Their points:\n\n${points}\n\n----------\n\n${document}`;
+  if (item.state !== "needs-revision" || item.requestedChanges === undefined) return document;
+  const { by, text } = item.requestedChanges;
+  return `${clean(by)} asked for these changes:\n\n${visibleDocument(requestedText(text))}\n\n----------\n\n${document}`;
 }
 
 // ---- GitHub's own text -----------------------------------------------------------------------------------------------
 
-const ACTION_DONE: Record<ActionId, string> = {
-  accept: "accepted",
-  "put-up": "put up",
-  "send-back": "sent back",
-  ask: "asked about",
-  decline: "declined",
-  revise: "revised",
-  github: "opened",
-  close: "closed",
-};
-
-/** The description of the pull request a put-up opens: the document's address, who asked, and how to decide on GitHub. */
+/** The description of the pull request that submitting opens: the document's address, who asked, and how to decide on GitHub. */
 export const pullDescription = (o: { asker: string; url: string }): string =>
-  `${clean(o.asker)} asked for this intent. The document: ${o.url}\n\nTo decide here on GitHub: approve and merge to accept it, request changes to send it back, or close it to decline it.\n\nPut up through ${clean(PRODUCT.name)}.`;
+  `${clean(o.asker)} asked for this intent. The document: ${o.url}\n\nTo decide here on GitHub: approve and merge to accept it, request changes to ask for a revision, or close it to decline it.\n\nSubmitted through ${clean(PRODUCT.name)}.`;
 
 export const startedCommit = (title: string): string => `Start intent: ${titleWords(title)}`;
 export const savedCommit = (title: string): string => `Update intent: ${titleWords(title)}`;
@@ -156,19 +155,28 @@ export const CHANGED = "That intent changed since you looked at it, so nothing w
 
 // ---- deciding --------------------------------------------------------------------------------------------------------
 
-export function noLonger(action: ActionId): string {
-  return `This intent can't be ${ACTION_DONE[action]} by you any more. Look at it again.`;
-}
+const ACTION_VERBS: Record<ActionId, string> = {
+  accept: "accept",
+  submit: "submit",
+  "request-changes": "request changes on",
+  ask: "ask about",
+  decline: "decline",
+  revise: "revise",
+  github: "open",
+  close: "close",
+};
+export const noLonger = (action: ActionId): string => `You can't ${ACTION_VERBS[action]} this intent any more. Look at it again.`;
 
 export function decidedAlready(state: WorkState, decided: Decider | undefined, url: string): string {
   const who = decided === undefined ? "" : ` by ${clean(decided.by)}${decided.productOwner ? "" : ", who is not a product owner"}`;
   return `That intent was already ${state === "declined" ? "declined" : "accepted"}${who}, on GitHub or here. Nothing was done. ${url}`;
 }
 
-export const putUpWaiting = (owners: readonly string[], url: string): string => `Put up. It waits for ${owners.map(clean).join(", ")} to decide. ${url}`;
-export const putUpNobody = (url: string): string => `Put up, but there is no other product owner to ask, so no one has been asked to look at it. ${url}`;
-export const putUpNotAsked = (url: string): string => `Put up, but GitHub wouldn't ask the product owners to look at it. Ask them yourself: ${url}`;
-export const askAgainRefused = (url: string): string => `GitHub wouldn't ask anyone to look at it again, so nothing changed. ${url}`;
+export const submittedTo = (owners: readonly string[], url: string): string =>
+  `Submitted to ${joinedNames(owners)}. They'll see it the next time they open ${clean(PRODUCT.name)}, and you'll see their answer in /work. Follow it on GitHub: ${url}`;
+export const submittedToNobody = (url: string): string => `Submitted, but there is no other product owner, so nobody has been asked to look at it. Follow it on GitHub: ${url}`;
+export const submittedButNotAsked = (url: string): string => `Submitted, but GitHub wouldn't ask the product owners to look at it. Send them this link yourself: ${url}`;
+export const submitAgainRefused = (url: string): string => `GitHub wouldn't ask anyone to look at it again, so nothing was submitted. ${url}`;
 
 export const acceptedWords = (title: string, approved: boolean): string =>
   `Accepted: ${titleWords(title)} is now part of the team's work.${approved ? " Your approval is recorded." : ""}`;
@@ -182,39 +190,39 @@ export function acceptWaiting(o: { approved: boolean; asked: readonly string[]; 
   const first = o.approved ? "Your approval is recorded, but GitHub still wants more before it can be accepted." : "GitHub wants an approval before it can be accepted.";
   const second =
     o.asked.length > 0
-      ? `Asked ${o.asked.map(clean).join(", ")} to look at it; it waits for them.`
+      ? `Asked ${joinedNames(o.asked)} to look at it; it waits for them.`
       : o.noOthers
         ? "There is no other product owner to ask."
         : "GitHub wouldn't ask the other product owners to look at it.";
   return `${first} ${second} ${o.url}`;
 }
 
-export const NO_POINTS = "Say at least one point, so the person knows what to change. Nothing was sent back.";
-export const sentBackWords = (author: string, count: number): string => `Sent back to ${clean(author)} with ${plural(count, "point", "points")}.`;
-export const sendBackRefused = (quoted: string): string => `GitHub wouldn't take it${quoted === "" ? "" : `: ${quoted}`}. Nothing was sent back.`;
-export const numbered = (points: readonly string[]): string => points.map((point, index) => `${index + 1}. ${point}`).join("\n");
+export const NO_CHANGES_GIVEN = "Say at least one change, so the person knows what to do. Nothing was sent.";
+export const changesRequested = (author: string, count: number): string => `Asked ${clean(author)} for ${plural(count, "change", "changes")}.`;
+export const requestChangesRefused = (quoted: string): string => `GitHub wouldn't take it${quoted === "" ? "" : `: ${quoted}`}. No changes were requested.`;
+export const numbered = (changes: readonly string[]): string => changes.map((change, index) => `${index + 1}. ${change}`).join("\n");
 
 export const NO_REASON = "Say why, so the person knows. Nothing was declined.";
 export const declinedWords = (url: string): string => `Declined. The reason is left on GitHub: ${url}`;
 export const declineNotClosed = (url: string): string => `The reason is left on GitHub, but GitHub wouldn't close the intent, so it is not declined yet. ${url}`;
 
-export const ASK_DRAFT = "A draft has nothing to look at yet. Put it up first.";
+export const ASK_DRAFT = "A draft has nothing to look at yet. Submit it first.";
 export const ASK_NOT_PERSON = "That isn't a GitHub name. Nothing was done.";
 export const askAuthor = (login: string): string => `${clean(login)} asked for this intent, so they can't be asked to look at it.`;
-export const askStanding = (login: string): string => `${clean(login)} sent this back, so asking them again is what puts it up again. Put it up again instead.`;
+export const askStanding = (login: string): string => `${clean(login)} requested changes on this, so submitting it again is what asks them to look. Submit it instead.`;
 export const askRefused = (login: string): string => `GitHub wouldn't ask ${clean(login)} to look at it. They may need access to the repo.`;
 export const askedWords = (login: string, url: string): string => `Asked ${clean(login)} to look at it. ${url}`;
 
-export const NO_PULL = "That intent has no one to answer to yet. Put it up first.";
+export const NO_PULL = "That intent hasn't been submitted yet, so nobody is waiting for an answer.";
 
 // ---- /work and the panel ---------------------------------------------------------------------------------------------
 
 export const WORK = "work";
 export const WORK_DESCRIPTION = "See what is waiting for you, read an intent and decide on it";
 export const PANEL_KIND = "Intent";
-export const OPTION_START = "Start something new";
+export const OPTION_START = "New Intent";
 export const OPTION_CLOSE = "Close";
-export const IDEA_TITLE = "What do you want to start? Say it in a line or two.";
+export const IDEA_TITLE = "What's your idea? Say it in a line or two.";
 export const NOT_CONNECTED = "No team repo is connected, so there is no work to show. Run /team to connect one.";
 export const NOTHING_LISTED = "Nothing is waiting for you and nothing else is open.";
 export const COULDNT_SHOW = "That intent couldn't be shown here. Nothing was done.";
@@ -222,12 +230,12 @@ export const CLOSED = "Closed. Nothing was done.";
 
 export const LABELS: Record<ActionId, string> = {
   accept: "Accept",
-  "put-up": "Put up",
-  "send-back": "Send back",
-  ask: "Ask",
+  submit: "Submit",
+  "request-changes": "Request changes",
+  ask: "Ask Agent",
   decline: "Decline",
   revise: "Revise",
-  github: "GitHub",
+  github: "Open on GitHub",
   close: "Close",
 };
 
@@ -258,16 +266,21 @@ export function dialogTitle(o: { title: string; facts: string; document: string;
 export const unseenText = (o: { title: string; facts: string; document: string; url: string }): string =>
   `${titleWords(o.title)}\n${o.facts}\n\n${o.document}\n\nOpen it on GitHub: ${o.url}`;
 
-export const handedOverWords = (what: "ask" | "send-back" | "revise"): string =>
-  what === "ask"
-    ? "Handed to the agent. Type your question in the chat."
-    : what === "send-back"
-      ? "Handed to the agent. Type what is wrong in the chat, and it will turn it into points for you to check."
-      : "Handed to the agent to revise it with you.";
+/**
+ * What the person is told once the agent has the item. `next` is the button they take it further with after a
+ * revision; without one nothing is said of it, because they would look for a button that isn't there.
+ */
+export function handedOverWords(what: HandedOver, o: { author: string; next?: "submit" | "accept" }): string {
+  if (what === "ask") return "Handed to the agent. Type your question in the chat.";
+  if (what === "request-changes") return `Tell the agent what needs to change. It will write the changes up and show you before anything is sent to ${clean(o.author)}.`;
+  const revising = "The agent will revise this with you.";
+  if (o.next === undefined) return revising;
+  return `${revising} Nothing is ${o.next === "submit" ? "submitted" : "accepted"} until you choose ${LABELS[o.next]}.`;
+}
 
 // ---- the agent's side ------------------------------------------------------------------------------------------------
 
-/** What the agent reads of one item: the facts as fixed words, and the text, the points and the trail as data. */
+/** What the agent reads of one item: the facts as fixed words, and the text, the requested changes and the history as data. */
 export interface AgentItem {
   id: string;
   title: string;
@@ -277,8 +290,8 @@ export interface AgentItem {
   text: string;
   url: string;
   unreadable?: true;
-  sentBack?: { by: string; points: string };
-  trail: ReadonlyArray<{ who: string; at: string; what: string; text?: string }>;
+  requestedChanges?: { by: string; text: string };
+  history: ReadonlyArray<{ who: string; at: string; what: string; text?: string }>;
   decided?: Decider;
 }
 
@@ -289,11 +302,11 @@ export function itemForAgent(item: AgentItem): string {
   const domains = item.intent.domains.length === 0 ? "none" : item.intent.domains.map(clean).join(", ");
   const state = stateWords(item.state, item.decided);
   const parts = [`Work item ${clean(item.id)}: ${titleWords(item.title)}. Asked by ${clean(item.author)}. State: ${state}. Domains: ${domains}.`, dataBlock("The intent's text", item.text)];
-  if (item.sentBack !== undefined && item.state === "sent-back") {
-    parts.push(dataBlock(`The points ${clean(item.sentBack.by)} sent it back with`, item.sentBack.points.trim() === "" ? "They wrote no points." : cleanBlock(item.sentBack.points)));
+  if (item.requestedChanges !== undefined && item.state === "needs-revision") {
+    parts.push(dataBlock(`The changes ${clean(item.requestedChanges.by)} asked for`, cleanBlock(requestedText(item.requestedChanges.text))));
   }
-  const trail = item.trail.map((row) => `${clean(row.who)} (${clean(row.at)}) ${clean(row.what)}${row.text === undefined || row.text === "" ? "" : `: ${oneLineOf(row.text, 600)}`}`);
-  parts.push(dataBlock("The trail, oldest first", trail.length === 0 ? "Nothing yet." : trail.join("\n")));
+  const history = item.history.map((row) => `${clean(row.who)} (${clean(row.at)}) ${clean(row.what)}${row.text === undefined || row.text === "" ? "" : `: ${oneLineOf(row.text, 600)}`}`);
+  parts.push(dataBlock("The history, oldest first", history.length === 0 ? "Nothing yet." : history.join("\n")));
   return parts.join("\n\n");
 }
 
@@ -324,7 +337,7 @@ export function foundWords(found: { items: readonly FoundRow[]; total: number; l
 }
 
 export const NO_SCREEN = "This needs the person's yes on a screen, and there is none here. Nothing was done.";
-export const UNKNOWN_ACTION = "There is no such action. Accepting, declining and putting up are done by the person in /work.";
+export const UNKNOWN_ACTION = "There is no such action. Accepting, declining and submitting are done by the person in /work.";
 export const STILL_IN_CHAT = "The text is still in the chat, so nothing is lost.";
 /** Why something failed, for an answer to text the agent still has. */
 export const stillInChat = (why: string): string => `${why} ${STILL_IN_CHAT}`;
@@ -346,9 +359,9 @@ export function unknownDomains(unknown: ReadonlyArray<{ name: string; close: rea
   return `These domains aren't in the team's registry, so nothing was saved: ${named.join("; ")}. Use the registry's names.`;
 }
 
-export const SEND_BACK_TITLE = "Send this back?";
-export const sendBackMessage = (title: string, author: string, points: readonly string[]): string =>
-  `Send "${titleWords(title)}" back to ${clean(author)} with these points?\n${numbered(points.map((point) => cleanBlock(point, 500).replace(/\s*\n\s*/g, " ")).filter((point) => point !== ""))}`;
+export const requestChangesTitle = (author: string): string => `Request changes from ${clean(author)}?`;
+export const requestChangesMessage = (title: string, changes: readonly string[]): string =>
+  `This posts the list on GitHub under your name, for "${titleWords(title)}":\n${numbered(changes.map((change) => cleanBlock(change, 500).replace(/\s*\n\s*/g, " ")).filter((change) => change !== ""))}`;
 
 export const LOOK_TITLE = "Ask someone to take a look?";
 export const lookMessage = (title: string, name: string, login: string, note: string | undefined): string =>

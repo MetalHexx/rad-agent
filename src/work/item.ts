@@ -2,7 +2,7 @@ import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { MergeMethod } from "../github/repos.js";
 import type { TeamNow } from "../team/shared.js";
 import type { WorkItem } from "./board.js";
-import { MAX_TRAIL_TEXT, declineComment, trailOf, type TrailEntry } from "./history.js";
+import { MAX_HISTORY_TEXT, findDeclineComment, historyOf, type HistoryEntry } from "./history.js";
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
@@ -23,14 +23,15 @@ export interface ItemDetail extends WorkItem {
   head?: string;
   /** The item's page on GitHub. */
   url: string;
-  sentBack?: { by: string; at: string; points: string; commit?: string };
+  /** The latest request for changes, while one stands; `commit` is the version it was made on. */
+  requestedChanges?: { by: string; at: string; text: string; commit?: string };
   /** The product owners whose request for changes still stands (see `standingRequests`). */
   standing: string[];
-  /** Changed since it was last sent back. */
+  /** The document has changed since those changes were requested. */
   revised: boolean;
-  /** The text at the last send-back, when it differs. */
+  /** The text the changes were requested on, when it differs. */
   before?: string;
-  trail: TrailEntry[];
+  history: HistoryEntry[];
   decided?: { by: string; at: string; productOwner: boolean; reason?: string };
   /** Not proven to touch only the item's folder. */
   strays: boolean;
@@ -100,22 +101,22 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
   const standing = open === undefined ? [] : standingRequests({ requested: open.requested, reviews }, owner);
   let latest: (typeof reviews)[number] | undefined;
   for (const review of standing) if (latest === undefined || review.at >= latest.at) latest = review;
-  const sentBack: ItemDetail["sentBack"] =
-    state === "sent-back" && latest !== undefined
-      ? { by: latest.login === "" ? SOMEONE : latest.login, at: latest.at, points: cleanBlock(latest.body), ...(latest.commit !== undefined ? { commit: latest.commit } : {}) }
+  const requestedChanges: ItemDetail["requestedChanges"] =
+    state === "needs-revision" && latest !== undefined
+      ? { by: latest.login === "" ? SOMEONE : latest.login, at: latest.at, text: cleanBlock(latest.body), ...(latest.commit !== undefined ? { commit: latest.commit } : {}) }
       : undefined;
 
   let revised = false;
   let before: string | undefined;
-  if (sentBack?.commit !== undefined && head !== undefined && sentBack.commit !== head && !unreadable) {
-    const earlier = COMMIT.test(sentBack.commit) ? (await fetchTexts(src, [{ at: sentBack.commit, path: documentPathOf(id) }])).texts[0] : undefined;
+  if (requestedChanges?.commit !== undefined && head !== undefined && requestedChanges.commit !== head && !unreadable) {
+    const earlier = COMMIT.test(requestedChanges.commit) ? (await fetchTexts(src, [{ at: requestedChanges.commit, path: documentPathOf(id) }])).texts[0] : undefined;
     if (earlier === undefined || blobOf(earlier) !== blob) {
       revised = true;
       if (earlier?.kind === "text") before = earlier.text;
     }
   }
 
-  const reason = pull === undefined ? undefined : declineComment(pull);
+  const reason = pull === undefined ? undefined : findDeclineComment(pull);
   let decided: ItemDetail["decided"];
   if (pull?.state === "MERGED") {
     decided = { by: pull.mergedBy ?? SOMEONE, at: pull.mergedAt ?? pull.updatedAt, productOwner: pull.mergedBy !== undefined && owner(pull.mergedBy) };
@@ -126,7 +127,7 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
       by: by ?? SOMEONE,
       at: pull.closedBy?.at ?? pull.closedAt ?? pull.updatedAt,
       productOwner: by !== undefined && owner(by),
-      ...(text !== undefined && text !== "" ? { reason: cleanBlock(text, MAX_TRAIL_TEXT) } : {}),
+      ...(text !== undefined && text !== "" ? { reason: cleanBlock(text, MAX_HISTORY_TEXT) } : {}),
     };
   }
 
@@ -147,11 +148,11 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
     blob,
     ...(head !== undefined ? { head } : {}),
     url,
-    ...(sentBack !== undefined ? { sentBack } : {}),
+    ...(requestedChanges !== undefined ? { requestedChanges } : {}),
     standing: standing.map((review) => review.login),
     revised,
     ...(before !== undefined ? { before } : {}),
-    trail: trailOf(pull, reason),
+    history: historyOf(pull, reason),
     ...(decided !== undefined ? { decided } : {}),
     strays: straysOf(pull, id),
     needsApproval: open !== undefined && (open.reviewDecision === "REVIEW_REQUIRED" || open.reviewDecision === "CHANGES_REQUESTED"),
@@ -162,9 +163,9 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
 
 /**
  * What a person can do with an item, by state, role and whether it is theirs. A product owner decides what is waiting
- * (but cannot send back their own: GitHub refuses it), a person who is not one can only ask; someone's draft is
- * theirs to put up; an intent that was sent back and then revised can be put up again. `ask` is offered on a draft
- * but the asking itself refuses one: there is nothing to comment on yet.
+ * (but cannot request changes on their own: GitHub refuses it), a person who is not one can only ask; someone's draft
+ * is theirs to submit; an intent that needs revision can be submitted again once it is revised. `ask` is offered on a
+ * draft but the asking itself refuses one: there is nothing to comment on yet.
  */
 export function actionsFor(item: ItemDetail): ActionId[] {
   const tail: ActionId[] = ["github", "close"];
@@ -174,15 +175,23 @@ export function actionsFor(item: ItemDetail): ActionId[] {
   switch (item.state) {
     case "draft":
       if (!mine) return ["ask", "revise", ...tail];
-      return owner ? ["accept", "revise", ...tail] : ["put-up", "revise", ...tail];
+      return owner ? ["accept", "revise", ...tail] : ["submit", "revise", ...tail];
     case "waiting":
       if (!owner) return ["ask", ...tail];
-      return mine ? ["accept", "ask", "decline", ...tail] : ["accept", "send-back", "ask", "decline", ...tail];
-    case "sent-back": {
+      return mine ? ["accept", "ask", "decline", ...tail] : ["accept", "request-changes", "ask", "decline", ...tail];
+    case "needs-revision": {
       const rest: ActionId[] = owner ? ["revise", "ask", "decline", ...tail] : ["revise", "ask", ...tail];
-      return item.revised ? ["put-up", ...rest] : rest;
+      return item.revised ? ["submit", ...rest] : rest;
     }
     default:
       return ["ask", ...tail];
   }
+}
+
+/**
+ * The button a person takes an item further with once it is revised: Submit, or Accept on a product owner's own draft.
+ * Someone else's draft gives them neither.
+ */
+export function nextOnceRevised(item: ItemDetail): "submit" | "accept" | undefined {
+  return actionsFor({ ...item, revised: true }).find((action) => action === "submit" || action === "accept");
 }

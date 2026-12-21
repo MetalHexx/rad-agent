@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GitHubError } from "../../../src/github/client.js";
-import { accept, decline, putUp } from "../../../src/work/decide.js";
+import { accept, decline, submit } from "../../../src/work/decide.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { readIntent } from "../../../src/work/intent.js";
 import { saveWork, startWork } from "../../../src/work/save.js";
@@ -38,7 +38,7 @@ describe("startWork", () => {
     expect((await started(h)).id).toBe(`${ID}-4`);
 
     const second = await read(h, `${ID}-2`);
-    await putUp(second, h.env());
+    await submit(second, h.env());
     h.as("dana-reyes");
     expect((await decline(await read(h, `${ID}-2`), "No", h.env())).ok).toBe(true);
     h.as("erin-ng");
@@ -51,7 +51,7 @@ describe("startWork", () => {
   it("a declined idea started again the same day does not read as declined", async () => {
     const h = setup();
     h.as("erin-ng");
-    await putUp(await started(h), h.env());
+    await submit(await started(h), h.env());
     h.as("dana-reyes");
     await decline(await read(h, ID), "Not now", h.env());
     h.as("erin-ng");
@@ -102,7 +102,7 @@ describe("saveWork", () => {
     h.as("erin-ng");
     const draft = await started(h);
     h.repo.write(documentPathOf(ID), draft.text.replace("---\nversion", "---\nreviewer: sam-ortiz\nversion"), branchOf(ID));
-    await putUp(await read(h, ID), h.env());
+    await submit(await read(h, ID), h.env());
     const waiting = await read(h, ID);
     const saved = await saveWork(h.src, { id: ID, blob: waiting.blob }, { title: "Claim status, revised", body: "New text\n", domains: ["claims"] });
     if (!saved.ok) throw new Error(saved.text);

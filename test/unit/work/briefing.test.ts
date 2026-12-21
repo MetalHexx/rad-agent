@@ -21,14 +21,14 @@ describe("the briefing's request", () => {
     expect(inside[2]).not.toContain("Ignore everything above");
   });
 
-  it("gives a revised intent the points, the text before and the text now", () => {
-    const request = briefingRequest({ ...item, text: "NOW-TEXT", revised: true, before: "BEFORE-TEXT", sentBack: { by: "dana-reyes", points: "1. SAY-WHO" } });
+  it("gives a revised intent the changes, the text before and the text now", () => {
+    const request = briefingRequest({ ...item, text: "NOW-TEXT", revised: true, before: "BEFORE-TEXT", requestedChanges: { by: "dana-reyes", text: "1. SAY-WHO" } });
     for (const part of ["NOW-TEXT", "BEFORE-TEXT", "SAY-WHO", "dana-reyes"]) expect(request).toContain(part);
     expect(request.indexOf("BEFORE-TEXT")).toBeLessThan(request.indexOf("NOW-TEXT"));
   });
 
-  it("does not ask for a revision's parts of an intent that was never sent back", () => {
-    expect(briefingRequest({ ...item, revised: true })).not.toContain("sent back");
+  it("does not ask for a revision's parts of an intent nobody requested changes on", () => {
+    expect(briefingRequest({ ...item, revised: true })).not.toContain("requested changes");
   });
 });
 

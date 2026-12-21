@@ -36,7 +36,7 @@ const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => set
 
 /**
  * The `work` built-in: for the person who decides, one line at startup when something needs them and `/work` to see
- * what is waiting and to read an intent and accept, decline or put it up; for the agent, a small always-on tool that
+ * what is waiting and to read an intent and accept, decline or submit it; for the agent, a small always-on tool that
  * loads the rest when someone starts, finds or opens work items. It reads the connected repo
  * from the team's settings and registers the same guard as `team`, so each protects the shared repo on its own.
  */

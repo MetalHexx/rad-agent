@@ -31,7 +31,7 @@ members:
 
 const INTENT = "# Claim status\n\nShow where a claim stands.\n";
 const REVISED = "# Claim status\n\nShow where a claim stands, and who last touched it.\n";
-const POINTS = ["Say what the extra checks cost.", "Name who may see a claim's status."];
+const CHANGES = ["Say what the extra checks cost.", "Name who may see a claim's status."];
 
 type Step = (request: RpcRecord) => Record<string, unknown>;
 const select = (text: string): Step => (r) => ({ value: (r.options as string[]).find((option) => option.includes(text)) });
@@ -106,7 +106,7 @@ describe("work, from the idea to the decision", () => {
   };
 
   async function twoPeople(): Promise<Harness> {
-    // One approval is required, as a team that wants a second pair of eyes would set it: a send back then holds the merge until the product owner approves.
+    // One approval is required, as a team that wants a second pair of eyes would set it: a request for changes then holds the merge until the product owner approves.
     const h = setup({ team: DANA_AND_SAM, approvals: 1 });
     await startWorld(h.world);
     await connect(REPO);
@@ -158,12 +158,12 @@ describe("work, from the idea to the decision", () => {
   );
 
   it(
-    "two people: put up, sent back with two points, revised, put up again, accepted",
+    "two people: submitted, two changes requested, revised, submitted again, accepted",
     async () => {
       const h = await twoPeople();
       let id = "";
 
-      // Sam: the model loads the tools and saves; Sam puts it up from the panel.
+      // Sam: the model loads the tools and saves; Sam submits it from the panel.
       script = (request) => {
         switch (toolResults(request)) {
           case 0:
@@ -179,39 +179,39 @@ describe("work, from the idea to the decision", () => {
       let answer = answerer(rpc);
       await started(rpc);
       rpc.send({ type: "prompt", message: "I have an idea: show where a claim stands" });
-      await answer(select("Put up"));
+      await answer(select("Submit"));
       await finished(rpc);
       expect(h.repo.pulls).toHaveLength(1);
       expect(h.repo.pulls[0]!.requested).toEqual(["dana-reyes"]);
       id = idIn(stub.requests.at(-1)!);
       await rpc.close();
 
-      // Dana: told at startup, opens it, hands it to the model, which sends it back with two points after her yes.
-      script = (request) => (toolResults(request) === 0 ? toolCall("work_item", { action: "send_back", id: idIn(request), points: POINTS }) : { text: "Sent back." });
+      // Dana: told at startup, opens it, hands it to the model, which requests two changes after a yes.
+      script = (request) => (toolResults(request) === 0 ? toolCall("work_item", { action: "request_changes", id: idIn(request), changes: CHANGES }) : { text: "Requested." });
       h.world.login = "dana-reyes";
       rpc = open();
       answer = answerer(rpc);
       await notice(rpc, "1 intent is waiting for you to decide");
       rpc.send({ type: "prompt", message: "/work" });
       await answer(select("Claim status"));
-      await answer(select("Send back"));
-      await notice(rpc, "Handed to the agent");
+      await answer(select("Request changes"));
+      await notice(rpc, "Tell the agent what needs to change");
       rpc.send({ type: "prompt", message: "It needs the cost of the extra checks and who may see a status." });
       await answer(confirm(true));
       await finished(rpc);
       expect(h.repo.pulls[0]!.reviews.map((review) => review.state)).toEqual(["CHANGES_REQUESTED"]);
       await rpc.close();
 
-      // Sam: told at startup, picks Revise, the model saves the new text, and Sam puts it up again.
+      // Sam: told at startup, picks Revise, the model saves the new text, and Sam submits it again.
       script = (request) => (toolResults(request) === 0 ? toolCall("work_item", { action: "save", id: idIn(request), title: "Claim status", text: REVISED }) : { text: "Revised." });
       h.world.login = "sam-ortiz";
       rpc = open();
       answer = answerer(rpc);
-      await notice(rpc, "sent back");
+      await notice(rpc, "1 of your intents needs revision");
       rpc.send({ type: "prompt", message: "/work" });
       await answer(select("Claim status"));
       await answer(select("Revise"));
-      await answer(select("Put up"));
+      await answer(select("Submit"));
       await finished(rpc);
       await rpc.close();
 
@@ -230,9 +230,9 @@ describe("work, from the idea to the decision", () => {
       expect(id).toMatch(/^\d{4}-\d{2}-\d{2}-claim-status$/);
       const item = (await fetchItem(h.src, id))!;
       expect(item.state).toBe("accepted");
-      const trail = JSON.stringify(item.trail);
-      for (const point of POINTS) expect(trail).toContain(point);
-      expect(item.trail.map((row) => row.who)).toEqual(expect.arrayContaining(["sam-ortiz", "dana-reyes"]));
+      const history = JSON.stringify(item.history);
+      for (const change of CHANGES) expect(history).toContain(change);
+      expect(item.history.map((row) => row.who)).toEqual(expect.arrayContaining(["sam-ortiz", "dana-reyes"]));
       expect(item.decided).toMatchObject({ by: "dana-reyes", productOwner: true });
       expect(h.repo.file(`work/${id.slice(0, 4)}/${id}/intent.md`, "main")).toContain("who last touched it");
       expectNoTrouble();
@@ -241,7 +241,7 @@ describe("work, from the idea to the decision", () => {
   );
 
   it(
-    "/work: Start something new hands the model the instructions and the idea",
+    "/work: New Intent hands the model the instructions and the idea",
     async () => {
       await twoPeople();
       script = () => ({ text: "Tell me more." });
@@ -249,7 +249,7 @@ describe("work, from the idea to the decision", () => {
       const answer = answerer(rpc);
       await started(rpc);
       rpc.send({ type: "prompt", message: "/work" });
-      await answer(select("Start something new"));
+      await answer(select("New Intent"));
       await answer(input("show where a claim stands"));
       await finished(rpc);
 

@@ -4,7 +4,7 @@ import { DEFAULTS, HAND_OVER, TOPICS, isTopic } from "../../../src/work/instruct
 
 describe("the default instructions", () => {
   it("has a short text for each topic", () => {
-    expect([...TOPICS]).toEqual(["interview", "intent", "briefing", "send-back"]);
+    expect([...TOPICS]).toEqual(["interview", "intent", "briefing", "request-changes"]);
     for (const topic of TOPICS) expect(DEFAULTS[topic].length, topic).toBeLessThanOrEqual(1200);
   });
 
@@ -15,9 +15,9 @@ describe("the default instructions", () => {
 
   it("tells the agent what to do with a handed-over item, and never to decide", () => {
     expect(HAND_OVER.ask).toContain("Answer from what is above");
-    expect(HAND_OVER["send-back"]).toContain("send_back");
+    expect(HAND_OVER["request-changes"]).toContain("request_changes");
     expect(HAND_OVER.revise).toContain("save");
-    for (const text of Object.values(HAND_OVER)) expect(text).not.toMatch(/accept|decline|put up/i);
+    for (const text of Object.values(HAND_OVER)) expect(text).not.toMatch(/accept|decline|submit/i);
   });
 
   it("layers the default, then the team's, then the person's, with the fixed lines last", () => {

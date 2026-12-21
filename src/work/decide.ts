@@ -14,7 +14,7 @@ import {
   ASK_NOT_PERSON,
   CHANGED,
   GONE,
-  NO_POINTS,
+  NO_CHANGES_GIVEN,
   NO_PULL,
   NO_REASON,
   STRAYS_REFUSED,
@@ -22,12 +22,12 @@ import {
   acceptWaiting,
   acceptedWords,
   approveRefused,
-  askAgainRefused,
   askAuthor,
   askComment,
   askRefused,
   askStanding,
   askedWords,
+  changesRequested,
   declineComment,
   declineNotClosed,
   declinedWords,
@@ -37,11 +37,11 @@ import {
   noLonger,
   numbered,
   pullDescription,
-  putUpNobody,
-  putUpNotAsked,
-  putUpWaiting,
-  sendBackRefused,
-  sentBackWords,
+  requestChangesRefused,
+  submitAgainRefused,
+  submittedButNotAsked,
+  submittedTo,
+  submittedToNobody,
 } from "./words.js";
 
 export type Outcome = { ok: true; text: string } | { ok: false; text: string; changed?: ItemDetail };
@@ -54,7 +54,7 @@ export interface DecideEnv {
 const RETRY_MS = 1000;
 const MERGE_TRIES = 3;
 const STRAY_LOOKS = 3;
-const MAX_POINT = 500;
+const MAX_CHANGE = 500;
 
 const done = (text: string): Outcome => ({ ok: true, text });
 const refuse = (text: string, changed?: ItemDetail): Outcome => ({ ok: false, text, ...(changed !== undefined ? { changed } : {}) });
@@ -111,26 +111,26 @@ async function openFor(item: ItemDetail, src: GitHubSource): Promise<number> {
 }
 
 /**
- * Puts a draft up for review: opens its pull request and asks every product owner but the author. For an intent that
- * was sent back and then revised it asks again: the owners, always including whoever sent it back.
+ * Submits a draft for review: opens its pull request and asks every product owner but the author. For an intent that
+ * was revised after a request for changes it asks again: the owners, always including whoever requested them.
  */
-export async function putUp(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
-  const checked = await look(read, o, "put-up");
+export async function submit(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
+  const checked = await look(read, o, "submit");
   if ("stop" in checked) return checked.stop;
   const { item } = checked;
   if (item.pull === undefined) {
     const number = await openFor(item, o.src);
     const owners = ownersExcept(item, [item.author]);
     const url = pullUrl(item.team.repo, number);
-    if (owners.length === 0) return done(putUpNobody(url));
+    if (owners.length === 0) return done(submittedToNobody(url));
     const asked = await askAll(o.src, number, owners);
-    return done(asked.length === 0 ? putUpNotAsked(url) : putUpWaiting(asked, url));
+    return done(asked.length === 0 ? submittedButNotAsked(url) : submittedTo(asked, url));
   }
   const owners = ownersExcept(item, [item.author]);
-  const sender = item.sentBack?.by;
-  if (sender !== undefined && !sameLogin(sender, item.author) && !owners.some((login) => sameLogin(login, sender))) owners.push(sender);
+  const requester = item.requestedChanges?.by;
+  if (requester !== undefined && !sameLogin(requester, item.author) && !owners.some((login) => sameLogin(login, requester))) owners.push(requester);
   const asked = await askAll(o.src, item.pull, owners);
-  return asked.length === 0 ? refuse(askAgainRefused(item.url)) : done(putUpWaiting(asked, item.url));
+  return asked.length === 0 ? refuse(submitAgainRefused(item.url)) : done(submittedTo(asked, item.url));
 }
 
 /**
@@ -192,17 +192,17 @@ export async function accept(read: ItemDetail, o: DecideEnv): Promise<Outcome> {
   return done(acceptedWords(item.intent.title, approved));
 }
 
-/** Sends back with a request for changes pinned to the head, the points as a numbered list. At least one point is needed. */
-export async function sendBack(read: ItemDetail, points: string[], o: DecideEnv): Promise<Outcome> {
-  const kept = points.map((point) => cleanBlock(point, MAX_POINT).replace(/\s*\n\s*/g, " ")).filter((point) => point !== "");
-  if (kept.length === 0) return refuse(NO_POINTS);
-  const checked = await look(read, o, "send-back");
+/** Requests changes with a review pinned to the head, the changes as a numbered list. At least one is needed. */
+export async function requestChanges(read: ItemDetail, changes: string[], o: DecideEnv): Promise<Outcome> {
+  const kept = changes.map((change) => cleanBlock(change, MAX_CHANGE).replace(/\s*\n\s*/g, " ")).filter((change) => change !== "");
+  if (kept.length === 0) return refuse(NO_CHANGES_GIVEN);
+  const checked = await look(read, o, "request-changes");
   if ("stop" in checked) return checked.stop;
   const { item } = checked;
   if (item.pull === undefined || item.head === undefined) return refuse(NO_PULL);
   const review = await submitReview(o.src, item.pull, { event: "REQUEST_CHANGES", body: numbered(kept), commit: item.head });
-  if (!review.ok) return movedOr(item, o, sendBackRefused(quoted(review.message)));
-  return done(sentBackWords(item.author, kept.length));
+  if (!review.ok) return movedOr(item, o, requestChangesRefused(quoted(review.message)));
+  return done(changesRequested(item.author, kept.length));
 }
 
 /** Declines with a reason: a comment `Declined: <reason>`, then closing, then removing the branch (which may fail without harm). */
@@ -226,8 +226,9 @@ export async function decline(read: ItemDetail, reason: string, o: DecideEnv): P
 
 /**
  * Asks someone to look at an open item. Not one of the panel's actions, so it has its own rule: the item must be
- * waiting or sent back, the person can't be its author, and a product owner whose request for changes still stands
- * is told to put it up again instead. It does not check the blob: asking is harmless on a newer text.
+ * waiting or need revision, the person can't be its author, and a product owner whose request for changes still
+ * stands isn't asked, because submitting it again is what asks them. It does not check the blob: asking is harmless on
+ * a newer text.
  */
 export async function askToLook(read: ItemDetail, login: string, note: string | undefined, o: DecideEnv): Promise<Outcome> {
   const who = login.trim().replace(/^@/, "");

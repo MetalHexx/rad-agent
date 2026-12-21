@@ -39,7 +39,7 @@ export function createAgentSide(pi: ExtensionAPI, session: WorkSession, o: Agent
       o.turnOn();
       if (item.unreadable !== true) session.read.set(item.id, item.blob);
       const parts = [itemForAgent(item), HAND_OVER[what]];
-      if (what === "send-back") parts.push(await composedInstructions(session, o.workDir, ["send-back"]));
+      if (what === "request-changes") parts.push(await composedInstructions(session, o.workDir, ["request-changes"]));
       if (what === "revise") parts.push(await instructionsWithAreas(session, o, ["intent"]));
       const message = { customType: "work-item", content: parts.join("\n\n"), display: false };
       if (what !== "revise") pi.sendMessage(message, {});

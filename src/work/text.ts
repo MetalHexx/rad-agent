@@ -6,7 +6,7 @@ import { sanitizeText } from "../github/text.js";
 
 const MAX_LABEL = 100;
 const MAX_TITLE = 120;
-const MAX_POINTS = 6000;
+const MAX_BLOCK = 6000;
 
 const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 
@@ -19,7 +19,7 @@ function withoutInvisible(text: string): string {
 export const titleWords = (text: string): string => sanitizeText(text, MAX_TITLE);
 
 /** A longer text from GitHub (a review, a comment, a reason): line breaks kept, invisible characters removed, capped. */
-export function cleanBlock(text: string, max = MAX_POINTS): string {
+export function cleanBlock(text: string, max = MAX_BLOCK): string {
   const characters = [...withoutInvisible(text).trim()];
   return characters.length <= max ? characters.join("") : `${characters.slice(0, max - 3).join("").trimEnd()}...`;
 }

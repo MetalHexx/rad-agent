@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GitHubError, type GitHubSource } from "../../../src/github/client.js";
 import { commentOnPull } from "../../../src/github/pulls.js";
-import { putUp, sendBack } from "../../../src/work/decide.js";
+import { requestChanges, submit } from "../../../src/work/decide.js";
 import { fetchBoard } from "../../../src/work/board.js";
 import { BOARD_PULLS, ITEM } from "../../../src/work/queries.js";
 import { startWork } from "../../../src/work/save.js";
@@ -66,25 +66,25 @@ describe("fetchBoard", () => {
     await seed(h, "2026-12-11-second", { author: "sam-ortiz" });
     await seed(h, "2026-12-12-third", { author: "erin-ng" });
     h.as("dana-reyes");
-    await sendBack(await read(h, "2026-12-12-third"), ["Point"], h.env());
-    await seed(h, "2026-12-13-dana-draft", { author: "dana-reyes", up: false });
-    await seed(h, "2026-12-14-erin-draft", { author: "erin-ng", up: false });
+    await requestChanges(await read(h, "2026-12-12-third"), ["Be clearer"], h.env());
+    await seed(h, "2026-12-13-dana-draft", { author: "dana-reyes", submitted: false });
+    await seed(h, "2026-12-14-erin-draft", { author: "erin-ng", submitted: false });
 
     const board = await fetchBoard(h.src);
     expect(board.team).toMatchObject({ login: "dana-reyes", productOwner: true });
     expect(board.waitingForMe.map((item) => [item.id, item.state])).toEqual([["2026-12-10-first", "waiting"], ["2026-12-11-second", "waiting"]]);
-    expect(board.active.map((item) => [item.id, item.state])).toEqual([["2026-12-13-dana-draft", "draft"], ["2026-12-12-third", "sent-back"]]);
+    expect(board.active.map((item) => [item.id, item.state])).toEqual([["2026-12-13-dana-draft", "draft"], ["2026-12-12-third", "needs-revision"]]);
     expect(board.more).toBe(0);
     expect(board.waitingForMe[0]).toMatchObject({ title: "2026-12-10-first", author: "erin-ng", pull: 1, comments: 0 });
   });
 
-  it("shows anyone else their own sent-back ones, and everything else open as active", async () => {
+  it("shows anyone else their own that need revision, and everything else open as active", async () => {
     const h = setup();
     await seed(h, "2026-12-10-first", { author: "erin-ng" });
     await seed(h, "2026-12-11-second", { author: "sam-ortiz" });
     h.as("dana-reyes");
-    await sendBack(await read(h, "2026-12-10-first"), ["Point"], h.env());
-    await sendBack(await read(h, "2026-12-11-second"), ["Point"], h.env());
+    await requestChanges(await read(h, "2026-12-10-first"), ["Be clearer"], h.env());
+    await requestChanges(await read(h, "2026-12-11-second"), ["Be clearer"], h.env());
 
     h.as("erin-ng");
     const board = await fetchBoard(h.src);
@@ -109,12 +109,12 @@ describe("fetchBoard", () => {
     expect(operations(h)).toEqual(["Board", "Board", "Texts"]);
   });
 
-  it("lets a draft that was put up be an open item, not a draft too", async () => {
+  it("lets a draft that was submitted be an open item, not a draft too", async () => {
     const h = setup();
     h.as("erin-ng");
     const started = await startWork(h.src, { title: "A draft", body: "Text\n" }, DAY);
     if (!started.ok) throw new Error(started.text);
-    await putUp(started.item, h.env());
+    await submit(started.item, h.env());
     const board = await fetchBoard(h.src);
     expect(board.active.map((item) => item.state)).toEqual(["waiting"]);
   });

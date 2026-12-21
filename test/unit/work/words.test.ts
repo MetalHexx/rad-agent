@@ -1,20 +1,45 @@
 import { describe, expect, it } from "vitest";
+import { PRODUCT } from "../../../src/product.js";
 import { visibleDocument } from "../../../src/work/text.js";
-import { boardNotice, factsLine, listLabel, panelDocument, stateWords } from "../../../src/work/words.js";
+import {
+  boardNotice,
+  factsLine,
+  handedOverWords,
+  itemForAgent,
+  listLabel,
+  noLonger,
+  panelDocument,
+  pullDescription,
+  stateWords,
+  submitAgainRefused,
+  submittedButNotAsked,
+  submittedTo,
+  submittedToNobody,
+} from "../../../src/work/words.js";
+
+const URL = "https://github.com/Acme/team/pull/1";
 
 describe("the panel", () => {
-  const item = { text: "---\ntitle: T\n---\n\nBody <!-- x -->\n", state: "waiting" as const, url: "https://github.com/Acme/team/pull/1" };
+  const item = { text: "---\ntitle: T\n---\n\nBody <!-- x -->\n", state: "waiting" as const, url: URL };
 
   it("is the intent, made visible", () => {
     expect(panelDocument(item)).toBe(visibleDocument(item.text));
   });
 
-  it("opens with who sent it back and all their points when it was sent back", () => {
-    const shown = panelDocument({ ...item, state: "sent-back", sentBack: { by: "dana-reyes", points: "1. One\n2. Two <!-- hidden -->" } });
-    expect(shown.startsWith("Sent back by dana-reyes.")).toBe(true);
+  it("opens with who requested changes and all of them when it needs revision", () => {
+    const shown = panelDocument({ ...item, state: "needs-revision", requestedChanges: { by: "dana-reyes", text: "1. One\n2. Two <!-- hidden -->" } });
+    expect(shown.startsWith("dana-reyes asked for these changes:\n\n1. One")).toBe(true);
     expect(shown.indexOf("1. One")).toBeLessThan(shown.indexOf("title: T"));
     expect(shown).toContain("2. Two [hidden note: hidden]");
     expect(shown).toContain("Body [hidden note: x]");
+  });
+
+  it("says so when the request for changes has no text", () => {
+    const requestedChanges = { by: "dana-reyes", text: " \n" };
+    expect(panelDocument({ ...item, state: "needs-revision", requestedChanges })).toContain("dana-reyes asked for these changes:\n\nThey didn't say what to change.\n");
+    const forAgent = itemForAgent({ ...item, id: "2026-12-17-t", title: "T", author: "erin-ng", state: "needs-revision", intent: { domains: [] }, requestedChanges, history: [] });
+    expect(forAgent).toContain("The changes dana-reyes asked for.");
+    expect(forAgent).toContain("They didn't say what to change.");
   });
 
   it("links to GitHub for a document it cannot show", () => {
@@ -37,8 +62,57 @@ describe("lists, facts and notices", () => {
     expect(stateWords("accepted", { by: "dana-reyes", productOwner: true })).toBe("accepted");
   });
 
+  it("says where a draft and an intent that needs revision stand", () => {
+    expect(stateWords("draft")).toBe("a draft, not submitted yet");
+    expect(stateWords("needs-revision")).toBe("needs revision");
+    expect(listLabel({ ...waiting, state: "needs-revision" }, now)).toContain("(needs revision, erin-ng, 3 hours ago)");
+  });
+
   it("says nothing when there is nothing to say", () => {
     expect(boardNotice({ waitingForMe: [] })).toBeUndefined();
-    expect(boardNotice({ waitingForMe: [{ state: "waiting" }, { state: "waiting" }, { state: "sent-back" }] })).toMatch(/2 intents are waiting.*1 of your intents was sent back/);
+  });
+
+  it("says at startup what waits for a decision and what needs revision", () => {
+    const [waits, revise] = [{ state: "waiting" as const }, { state: "needs-revision" as const }];
+    expect(boardNotice({ waitingForMe: [revise] })).toBe("1 of your intents needs revision. Open /work to see it.");
+    expect(boardNotice({ waitingForMe: [revise, revise] })).toBe("2 of your intents need revision. Open /work to see them.");
+    expect(boardNotice({ waitingForMe: [waits, waits, revise] })).toBe("2 intents are waiting for you to decide. 1 of your intents needs revision. Open /work to see them.");
+  });
+});
+
+describe("submitting", () => {
+  it("names everyone who was asked, and says what happens next", () => {
+    const rest = `They'll see it the next time they open ${PRODUCT.name}, and you'll see their answer in /work. Follow it on GitHub: ${URL}`;
+    expect(submittedTo(["dana-reyes"], URL)).toBe(`Submitted to dana-reyes. ${rest}`);
+    expect(submittedTo(["dana-reyes", "sam-ortiz"], URL)).toBe(`Submitted to dana-reyes and sam-ortiz. ${rest}`);
+    expect(submittedTo(["dana-reyes", "sam-ortiz", "erin-ng"], URL)).toBe(`Submitted to dana-reyes, sam-ortiz and erin-ng. ${rest}`);
+  });
+
+  it("says so when nobody was asked, and why", () => {
+    expect(submittedToNobody(URL)).toBe(`Submitted, but there is no other product owner, so nobody has been asked to look at it. Follow it on GitHub: ${URL}`);
+    expect(submittedButNotAsked(URL)).toBe(`Submitted, but GitHub wouldn't ask the product owners to look at it. Send them this link yourself: ${URL}`);
+    expect(submitAgainRefused(URL)).toBe(`GitHub wouldn't ask anyone to look at it again, so nothing was submitted. ${URL}`);
+  });
+
+  it("says on GitHub how to decide there, in GitHub's own words", () => {
+    const description = pullDescription({ asker: "erin-ng", url: URL });
+    expect(description).toContain("approve and merge to accept it, request changes to ask for a revision, or close it to decline it.");
+    expect(description).toContain(`Submitted through ${PRODUCT.name}.`);
+  });
+});
+
+describe("what the person is told about an action", () => {
+  it("says which one is no longer possible", () => {
+    expect(noLonger("submit")).toBe("You can't submit this intent any more. Look at it again.");
+    expect(noLonger("request-changes")).toBe("You can't request changes on this intent any more. Look at it again.");
+    expect(noLonger("ask")).toBe("You can't ask about this intent any more. Look at it again.");
+  });
+
+  it("says what happens next once the agent has it, naming only a button the person has", () => {
+    const author = "erin-ng";
+    expect(handedOverWords("request-changes", { author })).toBe("Tell the agent what needs to change. It will write the changes up and show you before anything is sent to erin-ng.");
+    expect(handedOverWords("revise", { author, next: "submit" })).toBe("The agent will revise this with you. Nothing is submitted until you choose Submit.");
+    expect(handedOverWords("revise", { author, next: "accept" })).toBe("The agent will revise this with you. Nothing is accepted until you choose Accept.");
+    expect(handedOverWords("revise", { author })).toBe("The agent will revise this with you.");
   });
 });

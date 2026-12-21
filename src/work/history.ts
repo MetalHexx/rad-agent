@@ -4,29 +4,29 @@ import { cleanBlock } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 
 /** One thing that happened to a work item. */
-export interface TrailEntry {
+export interface HistoryEntry {
   who: string;
   at: string;
-  what: "asked" | "sent back" | "approved" | "commented" | "accepted" | "declined";
+  what: "asked" | "requested changes" | "approved" | "commented" | "accepted" | "declined";
   text?: string;
 }
 
 /** The most characters kept of what someone wrote along the way. */
-export const MAX_TRAIL_TEXT = 1000;
+export const MAX_HISTORY_TEXT = 1000;
 
 /**
- * What happened to an item, oldest first. `reason` is the comment that says why it was declined (`declineComment`): it
- * is told with the decline, not as a comment of its own.
+ * What happened to an item, oldest first. `reason` is the comment that says why it was declined
+ * (`findDeclineComment`): it is told with the decline, not as a comment of its own.
  */
-export function trailOf(pull: PullData | undefined, reason: CommentData | undefined): TrailEntry[] {
+export function historyOf(pull: PullData | undefined, reason: CommentData | undefined): HistoryEntry[] {
   if (pull === undefined) return [];
-  const rows: TrailEntry[] = [{ who: pull.author ?? SOMEONE, at: pull.createdAt, what: "asked" }];
-  const add = (who: string | undefined, at: string, what: TrailEntry["what"], body?: string): void => {
-    const text = body === undefined ? "" : cleanBlock(body, MAX_TRAIL_TEXT);
+  const rows: HistoryEntry[] = [{ who: pull.author ?? SOMEONE, at: pull.createdAt, what: "asked" }];
+  const add = (who: string | undefined, at: string, what: HistoryEntry["what"], body?: string): void => {
+    const text = body === undefined ? "" : cleanBlock(body, MAX_HISTORY_TEXT);
     rows.push({ who: who ?? SOMEONE, at, what, ...(text !== "" ? { text } : {}) });
   };
   for (const review of pull.reviews) {
-    if (review.state === "CHANGES_REQUESTED") add(review.login, review.at, "sent back", review.body);
+    if (review.state === "CHANGES_REQUESTED") add(review.login, review.at, "requested changes", review.body);
     else if (review.state === "APPROVED") add(review.login, review.at, "approved", review.body);
     else if (review.state === "COMMENTED" && cleanBlock(review.body) !== "") add(review.login, review.at, "commented", review.body);
   }
@@ -37,7 +37,7 @@ export function trailOf(pull: PullData | undefined, reason: CommentData | undefi
 }
 
 /** The `Declined: <reason>` comment the person who closed the pull request left just before closing it. */
-export function declineComment(pull: PullData): CommentData | undefined {
+export function findDeclineComment(pull: PullData): CommentData | undefined {
   const closer = pull.closedBy?.login;
   if (pull.state !== "CLOSED" || closer === undefined) return undefined;
   const closedAt = pull.closedBy?.at ?? pull.closedAt ?? "";

@@ -60,7 +60,7 @@ const keyOf = (data: string): PanelKey | undefined => (KEYS.has(data) ? (data as
 
 const OWNER: PanelAction[] = [
   { id: "accept", label: "Accept" },
-  { id: "send-back", label: "Send back" },
+  { id: "request-changes", label: "Request changes" },
   { id: "ask", label: "Ask someone", stays: true },
   { id: "decline", label: "Decline" },
   { id: "github", label: "Open on GitHub", stays: true },
@@ -68,7 +68,7 @@ const OWNER: PanelAction[] = [
 ];
 const ASKER: PanelAction[] = [
   { id: "revise", label: "Revise" },
-  { id: "put-up", label: "Put up" },
+  { id: "submit", label: "Submit" },
   { id: "github", label: "Open on GitHub", stays: true },
   { id: "close", label: "Close" },
 ];
@@ -201,10 +201,10 @@ describe("choosing", () => {
     press("right");
     expect(text()).toContain("[> Accept <]");
     press("right");
-    expect(text()).toContain("[> Send back <]");
+    expect(text()).toContain("[> Request changes <]");
     expect(text()).not.toContain("[> Accept <]");
     press("choose");
-    expect(chose).toHaveBeenCalledExactlyOnceWith("send-back");
+    expect(chose).toHaveBeenCalledExactlyOnceWith("request-changes");
   });
 
   it("wraps around, and Left from nothing goes to the last action", () => {
@@ -223,7 +223,7 @@ describe("choosing", () => {
     press("choose");
     expect(chose).toHaveBeenCalledTimes(2);
     press("left", "choose");
-    expect(chose).toHaveBeenLastCalledWith("send-back");
+    expect(chose).toHaveBeenLastCalledWith("request-changes");
     press("choose", "choose", "close");
     expect(chose).toHaveBeenCalledTimes(3);
   });
@@ -333,7 +333,7 @@ describe("with no colour", () => {
     const lines = panel.render(70);
     expect(lines.join("\n")).not.toContain("\u001b");
     expect(lines.join("\n")).toContain("[> Accept <]");
-    expect(lines.join("\n")).toContain("[ Send back ]");
+    expect(lines.join("\n")).toContain("[ Request changes ]");
   });
 
   it("uses colour and bold when there is colour", () => {
