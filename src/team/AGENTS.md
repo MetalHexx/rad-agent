@@ -2,7 +2,7 @@
 
 A team's pi-free logic: which shared repo it uses, who is on it and who the product owners are, setting a repo up, the
 three layers of instructions, the rule for which agent commands are blocked, and every sentence about them. The screen
-that uses it is `/team` in [src/extensions](../extensions/AGENTS.md); the GitHub calls are in [src/github](../github/AGENTS.md).
+that uses it is `/team` in [src/extensions/team](../extensions/team/AGENTS.md); the GitHub calls are in [src/github](../github/AGENTS.md).
 
 ## Owns
 

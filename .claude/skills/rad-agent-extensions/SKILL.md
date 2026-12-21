@@ -69,7 +69,7 @@ creep. "Shorten, never raise" holds again from 1,700.
 `repo-registry` is the reference: `src/extensions/repo-registry/` is the shell, `src/registry/` the pi-free logic,
 `docs/settings.md` its settings section, and `test/integration/repo-registry.integration.test.ts` the stub-model
 check. Its rules (fixed section, tool set decided at load, refresh never awaited) are in
-`src/extensions/AGENTS.md`.
+`src/extensions/repo-registry/AGENTS.md`.
 
 `work` shows a tool that loads a second one the first time it is used (`work_items` then `work_item`; adding a tool
 keeps the prompt cache, removing one would not), and an `action` that is a plain string, not an enum, so an unlisted
@@ -79,8 +79,9 @@ stub model's script next to each step.
 
 ## Notices and the network
 
-- Notices go through `say` (`src/extensions/dialogs.ts`), which guards `ctx.ui.notify`: the ctx throws once stale after
-  `/new` and `/reload`. They never block startup, and a handler never awaits network work.
+- `ctx.ui.notify` throws once the ctx is stale, after `/new` and `/reload`: guard it. `/team` and `/work` tell the person
+  something through `say` (`src/extensions/dialogs.ts`), which does, and paints it in the brand's colours.
+- A notice never blocks startup, and a handler never awaits network work.
 - Any new automatic request updates the README privacy paragraph (`templates/README.md.tmpl`, then
   `npm run render`) and honours `PI_OFFLINE`.
 
