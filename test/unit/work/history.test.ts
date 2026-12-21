@@ -73,6 +73,14 @@ describe("historyOf", () => {
     expect(historyOf(pull, undefined, owner)).toEqual([entry("submitted", ERIN, 0)]);
   });
 
+  it("keeps a review that was dismissed, with what it said", () => {
+    const pull = pullWith({ reviews: [review(DANA, "DISMISSED", 2, "1. Say who pays")], asks: [ask(ERIN, DANA, 60)] });
+    expect(historyOf(pull, undefined, owner).slice(1)).toEqual([
+      { who: DANA, at: at(2), what: "dismissed", text: "1. Say who pays" },
+      { who: ERIN, at: at(60), what: "asked to look", asked: [DANA] },
+    ]);
+  });
+
   it("tells the reason with the decline and not as a comment of its own", () => {
     const reason = { login: DANA, at: at(3), body: "Declined: Not this year" };
     const pull = pullWith({ state: "CLOSED", closedBy: { login: DANA, at: at(4) }, commentList: [{ login: SAM, at: at(2), body: "Too big for us" }, reason] });
@@ -118,25 +126,31 @@ describe("resubmissions", () => {
 
   it("are requests to someone who had asked for changes", () => {
     const pull = { reviews: [changes(DANA, 60)], asks: [ask(ERIN, DANA, 1), ask(ERIN, SAM, 90), ask(ERIN, DANA, 120)] };
-    expect(resubmissions(pull)).toEqual([entry("submitted again", ERIN, 120)]);
+    expect(resubmissions(pull, owner)).toEqual([entry("submitted again", ERIN, 120)]);
+  });
+
+  it("are not requests to someone who doesn't decide, whatever they asked for", () => {
+    const pull = { reviews: [changes("priya-nair", 60)], asks: [ask(DANA, "priya-nair", 120)] };
+    expect(resubmissions(pull, owner)).toEqual([]);
+    expect(told(looks(pull, [], owner))).toEqual(["dana-reyes: asked to look priya-nair"]);
   });
 
   it("go by the last thing the person decided: a plain comment changes nothing, an approval settles it", () => {
     const asks = [ask(ERIN, DANA, 120)];
-    expect(resubmissions({ reviews: [changes(DANA, 60), review(DANA, "COMMENTED", 70, "Soon?")], asks })).toHaveLength(1);
-    expect(resubmissions({ reviews: [changes(DANA, 60), review(DANA, "APPROVED", 70)], asks })).toEqual([]);
+    expect(resubmissions({ reviews: [changes(DANA, 60), review(DANA, "COMMENTED", 70, "Soon?")], asks }, owner)).toHaveLength(1);
+    expect(resubmissions({ reviews: [changes(DANA, 60), review(DANA, "APPROVED", 70)], asks }, owner)).toEqual([]);
   });
 
   it("count once for requests close together by one person, and again for a later one or someone else's", () => {
     const reviews = [changes(DANA, 60), changes(SAM, 61)];
-    expect(resubmissions({ reviews, asks: [ask(ERIN, DANA, 120), ask(ERIN, SAM, 125)] })).toEqual([entry("submitted again", ERIN, 120)]);
-    expect(resubmissions({ reviews, asks: [ask(ERIN, DANA, 120), ask(ERIN, SAM, 126)] })).toHaveLength(2);
-    expect(resubmissions({ reviews, asks: [ask(ERIN, DANA, 120), ask(DANA, SAM, 121)] })).toHaveLength(2);
+    expect(resubmissions({ reviews, asks: [ask(ERIN, DANA, 120), ask(ERIN, SAM, 125)] }, owner)).toEqual([entry("submitted again", ERIN, 120)]);
+    expect(resubmissions({ reviews, asks: [ask(ERIN, DANA, 120), ask(ERIN, SAM, 126)] }, owner)).toHaveLength(2);
+    expect(resubmissions({ reviews, asks: [ask(ERIN, DANA, 120), ask(DANA, SAM, 121)] }, owner)).toHaveLength(2);
   });
 
   it("are two when changes were requested in between, however quick the round was", () => {
     const pull = { reviews: [changes(DANA, 1), changes(DANA, 3)], asks: [ask(ERIN, DANA, 2), ask(ERIN, DANA, 5)] };
-    expect(resubmissions(pull)).toEqual([entry("submitted again", ERIN, 2), entry("submitted again", ERIN, 5)]);
+    expect(resubmissions(pull, owner)).toEqual([entry("submitted again", ERIN, 2), entry("submitted again", ERIN, 5)]);
   });
 });
 

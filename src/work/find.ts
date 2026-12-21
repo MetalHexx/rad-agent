@@ -76,7 +76,7 @@ interface Read {
 // What the rule says of an item found only on main, or only as a closed pull request: no reviewer decides either.
 const nobody = (): boolean => false;
 const ON_MAIN = stateOf({ onMain: true }, nobody);
-const TURNED_DOWN = stateOf({ onMain: false, pull: { state: "CLOSED", requested: [], reviews: [] } }, nobody);
+const TURNED_DOWN = stateOf({ onMain: false, pull: { state: "CLOSED", requested: [], asks: [], reviews: [] } }, nobody);
 
 const dayOfId = (id: string): string => parseId(id)!.day;
 const newestFirst = (a: Candidate, b: Candidate): number => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);

@@ -1,6 +1,6 @@
 import { sameLogin } from "../github/address.js";
 import type { AskData, CommentData, PullData, ReviewData } from "./queries.js";
-import { standingRequests } from "./state.js";
+import { latestRequests } from "./state.js";
 import { cleanBlock } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 
@@ -15,7 +15,7 @@ interface AskedToLook extends Happened {
   asked: string[];
 }
 export interface Did extends Happened {
-  what: "submitted" | "revised" | "submitted again" | "requested changes" | "approved" | "commented" | "accepted" | "declined";
+  what: "submitted" | "revised" | "submitted again" | "requested changes" | "approved" | "commented" | "dismissed" | "accepted" | "declined";
 }
 
 /** One thing that happened to a work item. `didWords` says it in words. */
@@ -47,22 +47,24 @@ export const foldRevisions = (story: readonly HistoryEntry[]): HistoryEntry[] =>
     return entry.what !== "revised" || next?.what !== "revised" || !sameLogin(entry.who, next.who);
   });
 
-/** The request for changes a review request answers: the last thing the person asked had decided by then. */
-function requestAnswered(ask: AskData, reviews: readonly ReviewData[]): ReviewData | undefined {
+type Owners = (login: string) => boolean;
+
+/** The request for changes a review request answers: the last thing the product owner who is asked had decided by then. */
+function requestAnswered(ask: AskData, reviews: readonly ReviewData[], isProductOwner: Owners): ReviewData | undefined {
   const { asked } = ask;
   if (asked === undefined) return undefined;
   const before = reviews.filter((review) => review.at < ask.at);
-  return standingRequests({ requested: [], reviews: before }, (login) => sameLogin(login, asked))[0];
+  return latestRequests(before, (login) => sameLogin(login, asked) && isProductOwner(login))[0];
 }
 
 /**
- * Each time it was submitted again: someone who had requested changes was asked for another review. Several asked
- * close together are one submission, unless one of them requested changes since: then it is the next round.
+ * Each time it was submitted again: a product owner who had requested changes was asked for another review. Several
+ * asked close together are one submission, unless one of them requested changes since: then it is the next round.
  */
-export function resubmissions(pull: Pick<PullData, "asks" | "reviews">): Did[] {
+export function resubmissions(pull: Pick<PullData, "asks" | "reviews">, isProductOwner: Owners): Did[] {
   const found: Did[] = [];
   for (const ask of pull.asks) {
-    const request = requestAnswered(ask, pull.reviews);
+    const request = requestAnswered(ask, pull.reviews, isProductOwner);
     if (request === undefined) continue;
     const again = did("submitted again", ask.login, ask.at);
     if (!found.some((earlier) => oneAct(earlier, again) && request.at < earlier.at)) found.push(again);
@@ -74,10 +76,10 @@ export function resubmissions(pull: Pick<PullData, "asks" | "reviews">): Did[] {
  * Who was asked to take a look, the ones asked close together as one entry. A request that is part of submitting adds
  * nothing: one that makes it a resubmission, or one to a product owner close to one of the `submissions`.
  */
-export function looks(pull: Pick<PullData, "asks" | "reviews">, submissions: readonly Did[], isProductOwner: (login: string) => boolean): AskedToLook[] {
+export function looks(pull: Pick<PullData, "asks" | "reviews">, submissions: readonly Did[], isProductOwner: Owners): AskedToLook[] {
   const found: AskedToLook[] = [];
   for (const ask of pull.asks) {
-    if (requestAnswered(ask, pull.reviews) !== undefined) continue;
+    if (requestAnswered(ask, pull.reviews, isProductOwner) !== undefined) continue;
     const name = ask.asked ?? SOMEONE;
     const look: AskedToLook = { who: ask.login ?? SOMEONE, at: ask.at, what: "asked to look", asked: [name] };
     if (isProductOwner(name) && submissions.some((submission) => oneAct(submission, look))) continue;
@@ -88,7 +90,9 @@ export function looks(pull: Pick<PullData, "asks" | "reviews">, submissions: rea
   return found;
 }
 
+/** GitHub writes that a review was dismissed over what it was, and keeps its text. */
 const REVIEWS: ReadonlyMap<string, Did["what"]> = new Map([
+  ["DISMISSED", "dismissed"],
   ["CHANGES_REQUESTED", "requested changes"],
   ["APPROVED", "approved"],
   ["COMMENTED", "commented"],
@@ -115,10 +119,10 @@ export const approvedToAccept = (entry: HistoryEntry, ending: Did | undefined): 
  * What happened to an item, oldest first. `reason` is the comment that says why it was declined
  * (`findDeclineComment`): it is told with the decline, not as a comment of its own.
  */
-export function historyOf(pull: PullData | undefined, reason: CommentData | undefined, isProductOwner: (login: string) => boolean): HistoryEntry[] {
+export function historyOf(pull: PullData | undefined, reason: CommentData | undefined, isProductOwner: Owners): HistoryEntry[] {
   if (pull === undefined) return [];
   const submitted = did("submitted", pull.author, pull.createdAt);
-  const again = resubmissions(pull);
+  const again = resubmissions(pull, isProductOwner);
   const ending = endingOf(pull, reason);
   const said = pull.commentList.filter((comment) => comment !== reason).map((comment) => did("commented", comment.login, comment.at, comment.body));
   const story: HistoryEntry[] = [

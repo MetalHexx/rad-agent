@@ -28,9 +28,9 @@ The pi-free logic of a team's work items, read live from GitHub: where one lives
 ## Pitfalls
 
 - GitHub counts a ref's `associatedPullRequests` by the `name` it shows, which leaves `refPrefix` out, so any prefix past `refs/heads/` counts none, ever. The Board asks for `refs/heads/` with `query: "work/"`, which matches anywhere in a name, and `fetchWorkRefs` keeps only work items' branches. `requestedReviewer` is `{}` for a team; a deleted account is null (shown as someone).
-- `requestedChanges`, `revised` and `before` are kept once an item is submitted again (state `waiting`); only `standing` and `requestedBy` say that a request for changes still stands.
-- A reader may require only what every query that feeds it selects: the Board asks for a pull request's comment count and not its comments, commits or review requests, so `commentList`, `commits` and `asks` are empty there.
-- `reviewDecision` stays `CHANGES_REQUESTED` until the person who asked for changes approves, so an owner accepting after requesting changes approves first.
+- `requestedChanges`, `revised` and `before` are kept once an item is submitted again (state `waiting`); only `standing` and `requestedBy` say that a request for changes still stands. GitHub stops waiting for a reviewer who writes anything, a question too, so whether they were asked again is read from `asks`, not only from who is asked now.
+- A reader may require only what every query that feeds it selects: the Board asks for a pull request's comment count and not its comments or commits, so `commentList` and `commits` are empty there.
+- `reviewDecision` stays `CHANGES_REQUESTED` until the person who asked for changes approves, also in a repo that needs no approval, so an owner accepting after requesting changes approves first.
 - A new pull request can list no files for a moment, and a merge just after one opens can answer 405: both are looked at again, never merged blind.
 - A truncated blob has no usable text: the item is `unreadable` and only linked to.
 - `Board.more` (and the finder's `of`) count open pull requests the limit left out and, at most, work branches it left out that cannot be an open one's, so branches kept after a decision and other branches with `work/` in their name can add to it.

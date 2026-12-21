@@ -1,3 +1,4 @@
+import { sameLogin } from "../github/address.js";
 import type { TeamNow } from "../team/shared.js";
 import { isProductOwner as listedAsOwner, productOwners } from "../team/team-file.js";
 import { idOfBranch } from "./id.js";
@@ -20,10 +21,25 @@ interface Reviewed {
   at: string;
 }
 
+/** A review of a pull request that someone was asked for. A deleted account's has no login. */
+interface Asked {
+  asked?: string;
+  at: string;
+}
+
+/** What of a pull request says whether a request for changes stands. */
+interface Reviewing<T extends Reviewed = Reviewed> {
+  /** Who GitHub still waits for a review from. */
+  requested: readonly string[];
+  /** Every time someone was asked for one. */
+  asks: readonly Asked[];
+  reviews: readonly T[];
+}
+
 /** What GitHub shows of one work item: whether its document is on the main branch, and its pull request if it has one. */
 export interface ItemOnGitHub {
   onMain: boolean;
-  pull?: { state: "OPEN" | "CLOSED" | "MERGED"; requested: readonly string[]; reviews: readonly Reviewed[] };
+  pull?: Reviewing & { state: "OPEN" | "CLOSED" | "MERGED" };
 }
 
 /** Who counts as a product owner, by the team file as it reads now; with no readable file, nobody does. */
@@ -47,23 +63,26 @@ export function ownersExcept(team: TeamNow, except: readonly string[]): string[]
 
 const hasLogin = <T extends Reviewed>(review: T): review is T & { login: string } => review.login !== undefined;
 
-/**
- * The reviews that stand as a request for changes: each product owner's latest review that is not a plain comment,
- * when it asks for changes and that person has not been asked to look again.
- */
-export function standingRequests<T extends Reviewed>(
-  pull: { requested: readonly string[]; reviews: readonly T[] },
-  isProductOwner: (login: string) => boolean,
-): Array<T & { login: string }> {
+/** What each product owner decided last, when that is a request for changes, whether or not it was submitted again since. A plain comment decides nothing. */
+export function latestRequests<T extends Reviewed>(reviews: readonly T[], isProductOwner: (login: string) => boolean): Array<T & { login: string }> {
   const latest = new Map<string, T & { login: string }>();
-  for (const review of pull.reviews) {
+  for (const review of reviews) {
     if (!hasLogin(review) || review.state === "COMMENTED" || review.state === "PENDING" || !isProductOwner(review.login)) continue;
     const key = review.login.toLowerCase();
     const have = latest.get(key);
     if (have === undefined || review.at >= have.at) latest.set(key, review);
   }
-  const asked = new Set(pull.requested.map((login) => login.toLowerCase()));
-  return [...latest].filter(([login, review]) => review.state === "CHANGES_REQUESTED" && !asked.has(login)).map(([, review]) => review);
+  return [...latest.values()].filter((review) => review.state === "CHANGES_REQUESTED");
+}
+
+/**
+ * The requests for changes that still stand: the person has not been asked to look again since. Being asked now is not
+ * enough to go by, because GitHub stops waiting for someone as soon as they write anything, a question too.
+ */
+export function standingRequests<T extends Reviewed>({ requested, asks, reviews }: Reviewing<T>, isProductOwner: (login: string) => boolean): Array<T & { login: string }> {
+  const askedSince = ({ login, at }: T & { login: string }): boolean =>
+    requested.some((name) => sameLogin(name, login)) || asks.some((ask) => ask.asked !== undefined && sameLogin(ask.asked, login) && ask.at > at);
+  return latestRequests(reviews, isProductOwner).filter((review) => !askedSince(review));
 }
 
 /**
@@ -96,7 +115,7 @@ export interface ItemPeople {
  * product owners asked to look at it, or for all but its author when none was asked; one that needs revision has
  * someone who requested that.
  */
-export function peopleOf(state: WorkState, pull: { author?: string; requested: readonly string[]; reviews: readonly Reviewed[] } | undefined, team: TeamNow): ItemPeople {
+export function peopleOf(state: WorkState, pull: (Reviewing & { author?: string }) | undefined, team: TeamNow): ItemPeople {
   const isOwner = ownersOf(team);
   if (pull === undefined) return { waitingOn: [] };
   if (state === "waiting") {

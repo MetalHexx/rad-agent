@@ -112,8 +112,7 @@ describe("work, from the idea to the decision", () => {
   };
 
   async function twoPeople(): Promise<Harness> {
-    // One approval is required, as a team that wants a second pair of eyes would set it: a request for changes then holds the merge until the product owner approves.
-    const h = setup({ team: DANA_AND_SAM, approvals: 1 });
+    const h = setup({ team: DANA_AND_SAM });
     await startWorld(h.world);
     await connect(REPO);
     return h;

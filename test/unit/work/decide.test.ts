@@ -23,8 +23,8 @@ async function submittedByErin(h: Harness) {
 }
 
 describe("the whole cycle on GitHub", () => {
-  it("start, submit, request changes, revise, submit again and accept", async () => {
-    const h = setup({ approvals: 1 });
+  it.each([0, 1])("start, submit, request changes, revise, submit again and accept, where main needs %i approvals", async (approvals) => {
+    const h = setup({ approvals });
     h.as("erin-ng");
     const draft = await startWork(h.src, { title: "Claim status", body: "# Claim status\n\nShow where a claim stands.\n", domains: ["claims"] }, DAY);
     if (!draft.ok) throw new Error(draft.text);

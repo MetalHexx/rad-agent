@@ -356,14 +356,21 @@ export function createGitHubWorld(): GitHubWorld {
     return tree === undefined ? null : { oid: tree };
   }
 
-  const reviewDecision = (repo: RepoState, pull: WorldPull): string | null => {
-    if (repo.approvals === 0) return null;
+  /** The latest review of everyone whose review counts that is not a plain comment: whether one asks for changes, and how many approve. */
+  function verdictOf(repo: RepoState, pull: WorldPull): { changes: boolean; approvals: number } {
     const latest = new Map<string, WorldPull["reviews"][number]>();
     for (const review of pull.reviews) if (review.state !== "COMMENTED") latest.set(LOGIN_CASE(review.user), review);
-    const counted = [...latest.values()].filter((review) => LOGIN_CASE(review.user) !== LOGIN_CASE(pull.author) && canWrite(repo, review.user));
-    if (counted.some((review) => review.state === "CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
-    return counted.filter((review) => review.state === "APPROVED").length >= repo.approvals ? "APPROVED" : "REVIEW_REQUIRED";
-  };
+    const states = [...latest.values()].filter((review) => LOGIN_CASE(review.user) !== LOGIN_CASE(pull.author) && canWrite(repo, review.user)).map((review) => review.state);
+    return { changes: states.includes("CHANGES_REQUESTED"), approvals: states.filter((state) => state === "APPROVED").length };
+  }
+
+  /** GitHub says what the reviews come to in a repo that needs none too. Only one nobody has decided on has no decision there. */
+  function reviewDecision(repo: RepoState, pull: WorldPull): string | null {
+    const { changes, approvals } = verdictOf(repo, pull);
+    if (changes) return "CHANGES_REQUESTED";
+    if (approvals >= Math.max(1, repo.approvals)) return "APPROVED";
+    return repo.approvals === 0 ? null : "REVIEW_REQUIRED";
+  }
 
   /** The newest entries of a list, as many as `query` asks for with `<field>(last: n`; undefined when it does not ask for them. */
   function newest<T>(query: string, field: string, list: readonly T[], show: (entry: T) => unknown): { nodes: unknown[] } | undefined {
@@ -705,12 +712,11 @@ export function createGitHubWorld(): GitHubWorld {
       repo.mergeNotReady -= 1;
       return refuse(405, "Base branch was modified. Review and try the merge again.");
     }
-    const latest = new Map<string, WorldPull["reviews"][number]>();
-    for (const review of pull.reviews) if (review.state !== "COMMENTED") latest.set(LOGIN_CASE(review.user), review);
-    const counted = [...latest.values()].filter((review) => LOGIN_CASE(review.user) !== LOGIN_CASE(pull.author) && canWrite(repo, review.user));
-    if (counted.some((review) => review.state === "CHANGES_REQUESTED")) return refuse(405, "Changes were requested on this pull request.");
-    if (pull.base === repo.defaultBranch && counted.filter((review) => review.state === "APPROVED").length < repo.approvals) {
-      return refuse(405, `At least ${repo.approvals} approving review is required by reviewers with write access.`);
+    // Reviews hold a merge back only where the repo needs them.
+    if (pull.base === repo.defaultBranch && repo.approvals > 0) {
+      const { changes, approvals } = verdictOf(repo, pull);
+      if (changes) return refuse(405, "Changes were requested on this pull request.");
+      if (approvals < repo.approvals) return refuse(405, `At least ${repo.approvals} approving review is required by reviewers with write access.`);
     }
     if (!canWrite(repo, author)) return notFound();
     const merged = repo.commit(pull.base, changesOf(repo, pull), typeof body.commit_title === "string" ? body.commit_title : `Merge pull request #${pull.number}`, author);

@@ -11,10 +11,12 @@ const TEXTS_PER_REQUEST = 50;
 /** How many of a pull request's newest reviews are read, the same for a list and for one item so the state agrees. */
 const REVIEWS = 100;
 
-/** How many of a pull request's newest commits, review requests and comments are read for one item's history. */
+/** How many of a pull request's newest commits, review requests and comments are read. */
 const HISTORY = 50;
 
 const REVIEW_REQUESTS = "reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }";
+/** Who was asked for a review, and when. A list needs it as much as one item does: it says whether a request for changes was answered. */
+const ASKS = `asks: timelineItems(last: ${HISTORY}, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } } } }`;
 const OWNER_AND_NAME = "$owner: String!, $name: String!";
 const COMMIT = "target { oid ... on Commit { committedDate } }";
 
@@ -31,6 +33,7 @@ export const BOARD_PULLS = withTeam(
       author { login } comments { totalCount }
       ${REVIEW_REQUESTS}
       reviews(last: ${REVIEWS}) { nodes { author { login } state submittedAt } }
+      ${ASKS}
     }
   }`,
 );
@@ -61,7 +64,7 @@ export const ITEM = withTeam(
       reviews(last: ${REVIEWS}) { nodes { author { login } state submittedAt body commit { oid } } }
       comments(last: ${HISTORY}) { totalCount nodes { author { login } createdAt body } }
       commits(last: ${HISTORY}) { nodes { commit { committedDate parents(first: 1) { totalCount } author { user { login } } } } }
-      asks: timelineItems(last: ${HISTORY}, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } } } }
+      ${ASKS}
       closing: timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on ClosedEvent { createdAt actor { login } } } }
     }
   }`,
@@ -167,7 +170,7 @@ export interface PullData extends PullFacts {
   reviewDecision?: string;
   files: Array<{ path: string; changeType: string }>;
   commentList: CommentData[];
-  /** Oldest first, like `asks`. Both are empty where only `Item` asks for them. */
+  /** Oldest first, like `asks`. Empty in a list: only `Item` asks for them. */
   commits: CommitData[];
   asks: AskData[];
   closedBy?: { login?: string; at: string };
@@ -233,8 +236,8 @@ function readPull(node: Record<string, unknown>): PullData {
     changedFiles: isCount(node.changedFiles) ? node.changedFiles : 0,
     ...(typeof node.reviewDecision === "string" ? { reviewDecision: node.reviewDecision } : {}),
     files: nodesOf(node.files, what).map((file) => ({ path: text(file.path, what), changeType: text(file.changeType, what) })),
-    // Only `Item` asks for the comments themselves, the commits and the review requests: the Board asks for the count of
-    // comments and nothing of the rest, and a pull request with no list has none.
+    // Only `Item` asks for the comments themselves and the commits: the Board asks for the count of comments and nothing
+    // of the rest, and a pull request with no list has none.
     commentList: (comments.nodes === undefined ? [] : nodesOf(comments, what)).map((comment) => {
       const login = loginOf(comment.author);
       return { ...(login !== undefined ? { login } : {}), at: text(comment.createdAt, what), body: typeof comment.body === "string" ? comment.body : "" };

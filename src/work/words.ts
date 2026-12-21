@@ -345,6 +345,7 @@ const DID: Record<Did["what"], string> = {
   "requested changes": "requested changes",
   approved: "approved it",
   commented: "commented",
+  dismissed: "left a review that was dismissed later",
   accepted: "accepted it",
   declined: "declined it",
 };

@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { TeamNow } from "../../../src/team/shared.js";
-import { itemOf, peopleOf, pickPull, stateOf, type ItemOnGitHub, type WorkState } from "../../../src/work/state.js";
+import { itemOf, latestRequests, peopleOf, pickPull, stateOf, type ItemOnGitHub, type WorkState } from "../../../src/work/state.js";
 
 const owner = (login: string): boolean => ["dana", "sam"].includes(login);
 const review = (login: string, state: string, at: string) => ({ login, state, at });
-const open = (o: { requested?: string[]; reviews?: Array<{ login?: string; state: string; at: string }> } = {}): ItemOnGitHub => ({
-  onMain: false,
-  pull: { state: "OPEN", requested: o.requested ?? [], reviews: o.reviews ?? [] },
-});
+const ask = (asked: string, at: string) => ({ asked, at });
+const open = (o: Partial<NonNullable<ItemOnGitHub["pull"]>> = {}): ItemOnGitHub => ({ onMain: false, pull: { state: "OPEN", requested: [], asks: [], reviews: [], ...o } });
+const ended = (state: "MERGED" | "CLOSED", onMain: boolean): ItemOnGitHub => ({ ...open({ state }), onMain });
 
 describe("stateOf", () => {
   const table: Array<[string, ItemOnGitHub, WorkState]> = [
@@ -16,27 +15,39 @@ describe("stateOf", () => {
     ["a request for changes from a product owner", open({ reviews: [review("dana", "CHANGES_REQUESTED", "2")] }), "needs-revision"],
     ["a request for changes, then asked again", open({ requested: ["dana"], reviews: [review("dana", "CHANGES_REQUESTED", "2")] }), "waiting"],
     ["a request for changes, then a plain comment", open({ reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "COMMENTED", "3")] }), "needs-revision"],
+    ["a request for changes, then asked again, and a plain comment on that", open({ asks: [ask("dana", "1"), ask("Dana", "3")], reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "COMMENTED", "4")] }), "waiting"],
+    ["a request for changes after being asked", open({ asks: [ask("dana", "1")], reviews: [review("dana", "CHANGES_REQUESTED", "2")] }), "needs-revision"],
+    ["a second request for changes after being asked again", open({ asks: [ask("dana", "3")], reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "CHANGES_REQUESTED", "4")] }), "needs-revision"],
+    ["a request for changes, then someone else or nobody known was asked", open({ asks: [ask("sam", "3"), { at: "3" }], reviews: [review("dana", "CHANGES_REQUESTED", "2")] }), "needs-revision"],
     ["a request for changes, then an approval", open({ reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "APPROVED", "3")] }), "waiting"],
     ["an approval, then a request for changes", open({ reviews: [review("dana", "APPROVED", "2"), review("dana", "CHANGES_REQUESTED", "3")] }), "needs-revision"],
-    ["a dismissed request for changes", open({ reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "DISMISSED", "3")] }), "waiting"],
+    ["a dismissed request for changes", open({ reviews: [review("dana", "DISMISSED", "2")] }), "waiting"],
     ["a request for changes from someone who is not a product owner", open({ reviews: [review("erin", "CHANGES_REQUESTED", "2")] }), "waiting"],
     ["a request for changes from a former product owner", open({ reviews: [review("former", "CHANGES_REQUESTED", "2")] }), "waiting"],
     ["a request for changes from a deleted account", open({ reviews: [{ state: "CHANGES_REQUESTED", at: "2" }] }), "waiting"],
     ["one owner asked again, another still standing", open({ requested: ["dana"], reviews: [review("dana", "CHANGES_REQUESTED", "2"), review("sam", "CHANGES_REQUESTED", "3")] }), "needs-revision"],
     ["reviews written in a different case", open({ requested: ["Dana"], reviews: [review("dana", "CHANGES_REQUESTED", "2")] }), "waiting"],
-    ["a merged pull request", { onMain: true, pull: { state: "MERGED", requested: [], reviews: [] } }, "accepted"],
-    ["a merged pull request that is no longer on main", { onMain: false, pull: { state: "MERGED", requested: [], reviews: [] } }, "accepted"],
+    ["a merged pull request", ended("MERGED", true), "accepted"],
+    ["a merged pull request that is no longer on main", ended("MERGED", false), "accepted"],
     ["on main with no pull request", { onMain: true }, "accepted"],
-    ["on main, its pull request closed", { onMain: true, pull: { state: "CLOSED", requested: [], reviews: [] } }, "accepted"],
-    ["a closed pull request", { onMain: false, pull: { state: "CLOSED", requested: [], reviews: [] } }, "declined"],
+    ["on main, its pull request closed", ended("CLOSED", true), "accepted"],
+    ["a closed pull request", ended("CLOSED", false), "declined"],
   ];
   for (const [name, item, expected] of table) it(`${name} is ${expected}`, () => expect(stateOf(item, owner)).toBe(expected));
+});
+
+describe("latestRequests", () => {
+  it("are what each product owner decided last, whoever was asked since", () => {
+    const [first, last] = [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "CHANGES_REQUESTED", "4")];
+    const others = [review("sam", "CHANGES_REQUESTED", "3"), review("sam", "APPROVED", "5"), review("erin", "CHANGES_REQUESTED", "6")];
+    expect(latestRequests([first, ...others, last, review("dana", "COMMENTED", "7")], owner)).toEqual([last]);
+  });
 });
 
 describe("peopleOf", () => {
   const person = (github: string, ...roles: string[]) => ({ name: github, github, roles });
   const team = { file: { kind: "ok", team: { version: 1, name: "Claims", members: [person("dana", "product-owner"), person("sam", "product-owner"), person("erin")] }, text: "", sha: "" } } as unknown as TeamNow;
-  const pull = (o: { author?: string; requested?: string[]; reviews?: Array<ReturnType<typeof review>> }) => ({ requested: [], reviews: [], ...o });
+  const pull = (o: { author?: string; requested?: string[]; reviews?: Array<ReturnType<typeof review>> }) => ({ requested: [], asks: [], reviews: [], ...o });
 
   it("a waiting one waits for the product owners asked, and nobody else who was", () => {
     expect(peopleOf("waiting", pull({ author: "erin", requested: ["priya", "Sam"] }), team)).toEqual({ waitingOn: ["Sam"] });
@@ -72,8 +83,7 @@ describe("which pull request counts", () => {
   });
 
   it("a closed pull request followed by a new one is read from the new one", () => {
-    const closed = { onMain: false, pull: { state: "CLOSED" as const, requested: [], reviews: [] } };
-    expect(stateOf(closed, owner)).toBe("declined");
+    expect(stateOf(ended("CLOSED", false), owner)).toBe("declined");
     const picked = pickPull([pull(1, "CLOSED"), pull(2, "OPEN")]);
     expect(picked?.number).toBe(2);
     expect(stateOf(open({ requested: ["dana"] }), owner)).toBe("waiting");

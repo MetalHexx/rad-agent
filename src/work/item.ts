@@ -7,7 +7,7 @@ import { MAX_HISTORY_TEXT, findDeclineComment, historyOf, type HistoryEntry } fr
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
-import { itemOf, latestOf, ownersOf, peopleOf, pickPull, standingRequests, stateOf, type ActionId, type WorkState } from "./state.js";
+import { itemOf, latestOf, latestRequests, ownersOf, peopleOf, pickPull, standingRequests, stateOf, type ActionId, type WorkState } from "./state.js";
 import { cleanBlock, titleWords } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 
@@ -79,7 +79,7 @@ const blobOf = (read: BlobRead): string => (read.kind === "none" ? "" : read.oid
 
 /** See `ItemDetail.requestedChanges`. A request no longer stands once its author is asked to look again, but it still says what was asked. */
 function requestedOn(pull: PullData, isProductOwner: (login: string) => boolean): RequestedChanges | undefined {
-  const review = latestOf(standingRequests(pull, isProductOwner)) ?? latestOf(standingRequests({ ...pull, requested: [] }, isProductOwner));
+  const review = latestOf(standingRequests(pull, isProductOwner)) ?? latestOf(latestRequests(pull.reviews, isProductOwner));
   if (review === undefined) return undefined;
   return { by: review.login, at: review.at, text: cleanBlock(review.body), ...(review.commit !== undefined ? { commit: review.commit } : {}) };
 }

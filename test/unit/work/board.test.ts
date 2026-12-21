@@ -4,10 +4,11 @@ import { createBranch } from "../../../src/github/files.js";
 import { commentOnPull, updatePull } from "../../../src/github/pulls.js";
 import { requestChanges, submit } from "../../../src/work/decide.js";
 import { fetchBoard } from "../../../src/work/board.js";
-import { branchOf } from "../../../src/work/id.js";
+import { branchOf, documentPathOf } from "../../../src/work/id.js";
+import { actionsFor } from "../../../src/work/item.js";
 import { BOARD_PULLS, ITEM } from "../../../src/work/queries.js";
 import { startWork } from "../../../src/work/save.js";
-import { DAY, read, seed, setup } from "./harness.js";
+import { DAY, REPO, read, seed, setup } from "./harness.js";
 
 const operations = (h: ReturnType<typeof setup>) => h.world.requests.filter((r) => r.operation !== undefined).map((r) => r.operation);
 
@@ -56,9 +57,30 @@ describe("fetchBoard", () => {
     expect(await fetchBoard(h.src)).toMatchObject({ waitingForMe: [], active: [], more: 0 });
   });
 
-  it("reads as many reviews as one item does, so a list and an item cannot disagree on the state", () => {
-    const window = (query: string): string | undefined => /reviews\(last: (\d+)\)/.exec(query)?.[1];
+  it.each(["reviews(last: ", "asks: timelineItems(last: "])("reads as many %s... as one item does, so a list and an item cannot disagree on the state", (list) => {
+    const window = (query: string): string => query.slice(query.indexOf(list) + list.length).split(/\D/)[0]!;
+    expect(window(BOARD_PULLS)).toMatch(/^\d+$/);
     expect(window(BOARD_PULLS)).toBe(window(ITEM));
+  });
+
+  it("keeps one that was submitted again with the product owner who then only asks a question", async () => {
+    const h = setup();
+    const id = "2026-12-10-first";
+    const number = await seed(h, id, { author: "erin-ng" });
+    h.as("dana-reyes");
+    await requestChanges(await read(h, id), ["Be clearer"], h.env());
+    h.repo.write(documentPathOf(id), "# First, and clearer\n", branchOf(id));
+    h.as("erin-ng");
+    expect((await submit(await read(h, id), h.env())).ok).toBe(true);
+    h.as("dana-reyes");
+    expect(h.world.handle("POST", `/repos/${REPO}/pulls/${number}/reviews`, { event: "COMMENT", body: "Which claims?" }).status).toBe(200);
+
+    const item = await read(h, id);
+    expect(item).toMatchObject({ state: "waiting", standing: [], requestedChanges: { by: "dana-reyes" } });
+    expect(actionsFor(item)).toContain("accept");
+    expect((await fetchBoard(h.src)).waitingForMe).toEqual([expect.objectContaining({ id, state: "waiting" })]);
+    h.as("erin-ng");
+    expect((await fetchBoard(h.src)).waitingForMe).toEqual([]);
   });
 
   it("shows an owner everything waiting, oldest first, and the rest as active, newest change first", async () => {
