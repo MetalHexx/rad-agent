@@ -55,6 +55,12 @@ describe("fetchTeam", () => {
     expect(empty.mainHead).toBeUndefined();
   });
 
+  it("can't read a team file GitHub only sends part of, and says so instead of failing", async () => {
+    const { world, src } = setup("dana-reyes");
+    world.addRepo("Acme/team", { files: { "team/team.yml": TEAM_YML }, access: { "dana-reyes": "write" } }).truncated.add("team/team.yml");
+    expect(await fetchTeam(src("Acme/team"))).toMatchObject({ productOwner: false, file: { kind: "unreadable", line: 1 } });
+  });
+
   it("calls a repo it cannot see not found", async () => {
     const { world, src } = setup("stranger");
     world.addRepo("Acme/secret", { files: {} });

@@ -62,6 +62,16 @@ const TEAM_QUERY = `query Team($owner: String!, $name: String!) {
 const WRITE_LEVELS = new Set(["ADMIN", "MAINTAIN", "WRITE"]);
 const EMPTY_REPO_BRANCH = "main";
 
+/** The team file as GitHub sent it. One too large to send whole has no text to trust, and may come with none at all. */
+function readTeamBlob(blob: unknown): TeamNow["file"] {
+  if (blob === null || blob === undefined) return { kind: "none" };
+  if (!isRecord(blob) || typeof blob.oid !== "string") throw badResponse("the team file");
+  if (blob.isTruncated === true) return { kind: "unreadable", line: 1 };
+  if (typeof blob.text !== "string") throw badResponse("the team file");
+  const read = readTeamFile(blob.text);
+  return read.ok ? { kind: "ok", team: read.team, text: blob.text, sha: blob.oid } : { kind: "unreadable", line: read.line };
+}
+
 /** Turns the answer to a query built on `TEAM_FIELDS` into what is known of the team. */
 export function readTeamNow(data: Record<string, unknown>): TeamNow {
   const viewer = data.viewer;
@@ -83,13 +93,7 @@ export function readTeamNow(data: Record<string, unknown>): TeamNow {
   const target = isRecord(ref?.target) ? ref.target : undefined;
   const mainHead = typeof target?.oid === "string" && target.oid !== "" ? target.oid : undefined;
 
-  const blob = repository.team;
-  let file: TeamNow["file"] = { kind: "none" };
-  if (blob !== null && blob !== undefined) {
-    if (!isRecord(blob) || typeof blob.text !== "string" || typeof blob.oid !== "string") throw badResponse("the team file");
-    const read = blob.isTruncated === true ? { ok: false as const, line: 1 } : readTeamFile(blob.text);
-    file = read.ok ? { kind: "ok", team: read.team, text: blob.text, sha: blob.oid } : { kind: "unreadable", line: read.line };
-  }
+  const file = readTeamBlob(repository.team);
   return {
     login: viewer.login,
     repo: repository.nameWithOwner,
