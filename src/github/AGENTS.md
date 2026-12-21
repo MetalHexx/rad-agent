@@ -12,7 +12,7 @@ Everything that talks to GitHub or runs a process for it, free of pi: the REST a
 - `credentials.ts`: `borrowGitHubToken`.
 - `run.ts`: `RunCommand`, the only way this project spawns a process, `neutralCwd`, `gitEnv` and `promptlessGitEnv`.
 - `browser.ts`: `openInBrowser`, for our own `https://github.com/` addresses only.
-- `text.ts`: `sanitizeText`, `quoteText`, `withoutInvisible`, `safeDisplayPath`: how untrusted text and paths are shown, and the one place that says what is invisible. `address.ts`: `repoFromAddress`, `isRepoName`, `isLogin` (the one check of what a GitHub login may be), `sameLogin` (the one way to compare two).
+- `text.ts`: `sanitizeText`, `clean` (a name or another short value), `quoteText`, `withoutInvisible`, `safeDisplayPath`: how untrusted text and paths are shown, and the one place that says what is invisible. That takes the joiners of some scripts and of some emoji too, on purpose: a whole message fits in such characters. `address.ts`: `repoFromAddress`, `isRepoName`, `isLogin` (the one check of what a GitHub login may be), `sameLogin` (the one way to compare two).
 
 ## Rules
 

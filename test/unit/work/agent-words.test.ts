@@ -111,6 +111,6 @@ describe("what the agent is told once an intent was on screen", () => {
     expect(savedForAgent(saved, { kind: "handed over", action: "revise" })).toBe(`${lead} The person chose Revise. The next message says what to do; say nothing until then.`);
     expect(savedForAgent(saved, { kind: "done", text: "Submitted to dana-reyes." })).toBe(`${lead} The person then chose: Submitted to dana-reyes.`);
     expect(savedForAgent(saved, { kind: "not done", text: "Nothing was done." })).toBe(`${lead} Don't save it again. What came after that didn't work: Nothing was done.`);
-    expect(savedForAgent({ ...saved, started: true, note: "The domains were left out." }, { kind: "closed" })).toMatch(/^Started ".*\. The domains were left out\. The person closed/);
+    expect(savedForAgent({ ...saved, started: true, notes: ["The domains were left out."] }, { kind: "closed" })).toMatch(/^Started ".*\. The domains were left out\. The person closed/);
   });
 });

@@ -99,8 +99,8 @@ export function openedForAgent(opened: Opened): string {
 }
 
 /** The same after a save, which stands whatever came of it: an answer that only says nothing was done gets it saved again. */
-export function savedForAgent(o: { started: boolean; title: string; id: string; note?: string }, opened: Opened): string {
-  const saved = `${o.started ? "Started" : "Saved"} "${titleWords(o.title)}" as ${clean(o.id)}.${o.note === undefined ? "" : ` ${o.note}`}`;
+export function savedForAgent(o: { started: boolean; title: string; id: string; notes?: readonly string[] }, opened: Opened): string {
+  const saved = `${o.started ? "Started" : "Saved"} "${titleWords(o.title)}" as ${clean(o.id)}.${(o.notes ?? []).map((note) => ` ${note}`).join("")}`;
   switch (opened.kind) {
     case "closed":
       return `${saved} ${CLOSED} It's in /work. Don't save it again.`;

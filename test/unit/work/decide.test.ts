@@ -180,8 +180,12 @@ describe("what is refused", () => {
     const refused = await accept(alone, h.env());
     expect(refused).toMatchObject({ ok: false, changed: { otherFiles: ["spec.md"], strays: false } });
     expect(merges(h)).toHaveLength(0);
+    const withSpec = await read(h, ID);
+    h.repo.write(`work/2026/${ID}/spec.md`, "Another spec\n", branchOf(ID));
+    expect(await accept(withSpec, h.env()), "the file, not only its name").toMatchObject({ ok: false, changed: { otherFiles: ["spec.md"] } });
+    expect(merges(h)).toHaveLength(0);
     expect((await accept(await read(h, ID), h.env())).ok).toBe(true);
-    expect(h.repo.file(`work/2026/${ID}/spec.md`, "main")).toBe("The spec\n");
+    expect(h.repo.file(`work/2026/${ID}/spec.md`, "main")).toBe("Another spec\n");
     expect((await read(h, ID)).otherFiles).toEqual([]);
   });
 

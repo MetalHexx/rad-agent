@@ -184,8 +184,8 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const asked = list(p["domains"]);
     const known = registryDomains(o.registryDir);
     let domains: string[] | undefined;
-    let note: string | undefined;
-    if (asked.length > 0 && known === undefined) note = words.NO_DOMAINS_KEPT;
+    const notes: string[] = [];
+    if (asked.length > 0 && known === undefined) notes.push(words.NO_DOMAINS_KEPT);
     else if (asked.length > 0 && known !== undefined) {
       const checked = checkDomains(asked, known);
       if (checked.unknown.length > 0) return words.unknownDomains(checked.unknown);
@@ -209,9 +209,10 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     if (!result.ok) return result.newer === undefined ? result.text : `${result.text}\n\n${given(result.newer)}`;
     const { item } = result;
     // Someone else's text that came right after it is not one the agent knows, and it must not save over that.
-    if (result.overtaken !== true) given(item);
-    const opened = await openItem(session, item.id, ctx, { saved: true });
-    return savedForAgent({ started: over === undefined, title: item.title, id: item.id, ...(note !== undefined ? { note } : {}) }, opened);
+    if (result.overtaken === true) notes.push(words.OVERTAKEN_FOR_AGENT);
+    else given(item);
+    const opened = await openItem(session, item.id, ctx, { saved: result.overtaken === true ? "overtaken" : "ours" });
+    return savedForAgent({ started: over === undefined, title, id: item.id, notes }, opened);
   }
 
   async function requestChangesAction(id: string, changes: string[], ctx: ExtensionContext): Promise<string> {
@@ -224,7 +225,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const seen = session.onScreen.get(id);
     if (seen !== undefined && !sameAs(seen, item)) {
       const opened = await openItem(session, id, ctx, { refused: { text: words.changedMeanwhile("request-changes"), lastSeen: seen } });
-      return `${words.SHOWN_AGAIN} ${openedForAgent(opened)}`;
+      return `${words.NOT_WHAT_THEY_SAW} ${openedForAgent(opened)}`;
     }
     const behind = stale(item, words.changedMeanwhile("request-changes"));
     if (behind !== undefined) return behind;

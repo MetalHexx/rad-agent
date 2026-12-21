@@ -183,6 +183,10 @@ export function savedMessage(item: Pick<Listed, "state" | "author" | "waitingOn"
   return "Saved.";
 }
 
+/** The same when someone else's save came right after it: over their text, and for the agent, whose own is no longer there. */
+export const OVERTAKEN = "Saved, but someone else saved another version right after it. That one is below.";
+export const OVERTAKEN_FOR_AGENT = "Someone else saved another version right after it, and that is the one there now. Read it before you change anything.";
+
 // ---- GitHub's own text -----------------------------------------------------------------------------------------------
 
 /** The description of the pull request that submitting opens: the document's address, who asked, and how to decide on GitHub. */
@@ -397,7 +401,7 @@ export const NEEDS_ID = "Say which intent, with its id. Nothing was done.";
 export const NEEDS_PERSON = "Say who to ask. Nothing was done.";
 export const NOT_READ = "You haven't read that intent's latest text in this session, so nothing was done. Here is how it reads now.";
 /** For the agent, when it wanted to send changes on another text than the person last had on screen. */
-export const SHOWN_AGAIN = "Nothing was sent: the text changed since the person last had it on screen, so it was put there again.";
+export const NOT_WHAT_THEY_SAW = "Nothing was sent: the text changed since the person last had it on screen, so they have to see it first.";
 export const COULDNT_DO = "That didn't work, and what it did is not known. Look at the item again before trying anything else.";
 export const SAID_NO = "The person said no. Nothing was done.";
 export const NO_DOMAINS_KEPT = "No registry is connected, so the domains were left out.";

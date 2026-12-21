@@ -59,8 +59,13 @@ const STRAY_LOOKS = 3;
 const done = (text: string): Outcome => ({ ok: true, text });
 const refuse = (text: string, changed?: ItemDetail): Outcome => ({ ok: false, text, ...(changed !== undefined ? { changed } : {}) });
 const quoted = (message: string): string => (message === "" ? "" : quoteText(message, 160));
-/** Whether what the person saw is still what there is. A draft's other files are only known once it has a pull request. */
-export const sameAs = (read: Pick<ItemDetail, "blob" | "otherFiles">, now: Pick<ItemDetail, "blob" | "otherFiles">): boolean => read.blob === now.blob && read.otherFiles.join("\n") === now.otherFiles.join("\n");
+type Seen = Pick<ItemDetail, "blob" | "head" | "otherFiles">;
+/**
+ * Whether what the person saw is still what there is. Of other files only the names are known here, so where there are
+ * any it has to be the same commit. A draft's are only known once it has a pull request.
+ */
+export const sameAs = (read: Seen, now: Seen): boolean =>
+  read.blob === now.blob && read.otherFiles.join("\n") === now.otherFiles.join("\n") && (now.otherFiles.length === 0 || read.head === now.head);
 /** Not done, because the item is not what the person saw any more. It comes along as it is now, also when only the commit is another one. */
 const refuseChanged = (action: Decision, read: ItemDetail, now: ItemDetail | undefined): Outcome =>
   now === undefined ? refuse(GONE) : refuse(sameAs(read, now) ? savedMeanwhile(action) : changedMeanwhile(action), now);

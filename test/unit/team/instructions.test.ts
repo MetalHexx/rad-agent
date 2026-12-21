@@ -98,6 +98,11 @@ describe("writing the team's layer", () => {
     expect(writeTeamLayer("One\n\nTwo", { facts: ["# a note", "replaces_default: true"] })).toBe("---\n# a note\nreplaces_default: true\n---\nOne\n\nTwo\n");
   });
 
+  it("takes a text with the line endings of Windows", () => {
+    expect(writeTeamLayer("One\r\nTwo")).toBe("One\nTwo\n");
+    expect(writeTeamLayer("One\r\nTwo", { facts: ["a: 1"] })).toBe("---\na: 1\n---\nOne\nTwo\n");
+  });
+
   it("writes only what reads back as that text and those facts", () => {
     expect(writeTeamLayer("---\nreplaces_default: true\n---\nNew")).toBeUndefined();
     expect(writeTeamLayer("\ufeff---\na: 1\n---\nNew")).toBeUndefined();

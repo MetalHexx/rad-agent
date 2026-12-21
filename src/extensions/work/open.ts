@@ -17,6 +17,7 @@ import {
   GONE,
   LABELS,
   NOT_CONNECTED,
+  OVERTAKEN,
   acceptMessage,
   declineMessage,
   handedOverWords,
@@ -30,8 +31,8 @@ const HANDED_OVER: ReadonlySet<ActionId> = new Set<HandedOver>(["ask", "request-
 const isHandedOver = (action: ActionId): action is HandedOver => HANDED_OVER.has(action);
 
 export interface OpenOptions {
-  /** The agent just saved it: the panel says so, and what is left to do. */
-  saved?: boolean;
+  /** The agent just saved it: the panel says so, and what is left to do, or that someone else's save came right after. */
+  saved?: "ours" | "overtaken";
   /** Something wasn't done because this is no longer what the person last had on screen: the panel says so, and what changed. */
   refused?: { text: string; lastSeen: ItemDetail };
 }
@@ -76,7 +77,8 @@ async function run(session: WorkSession, id: string, ctx: ExtensionContext, o: O
 
   let item = fetched.value;
   let showing: Showing = {};
-  if (o.saved === true) showing = { message: { tone: "info", text: savedMessage(item, nextFor(item)) } };
+  if (o.saved === "ours") showing = { message: { tone: "info", text: savedMessage(item, nextFor(item)) } };
+  else if (o.saved === "overtaken") showing = { message: { tone: "warn", text: OVERTAKEN } };
   else if (o.refused !== undefined) showing = refusedShowing(o.refused);
   for (;;) {
     const current = item;

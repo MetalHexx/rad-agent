@@ -53,6 +53,7 @@ describe("safeDisplayPath", () => {
     expect(safeDisplayPath("/work/a\nb")).toBeUndefined();
     expect(safeDisplayPath("/work/a\u0007b")).toBeUndefined();
     expect(safeDisplayPath("/work/\u202eb")).toBeUndefined();
+    expect(safeDisplayPath("/work/a\u{e0101}\ufe01b"), "characters drawn as nothing").toBeUndefined();
     expect(safeDisplayPath("/work/</repo_registry>/.git")).toBeUndefined();
     expect(safeDisplayPath('/work/"quoted"')).toBeUndefined();
     expect(safeDisplayPath("x".repeat(201))).toBeUndefined();

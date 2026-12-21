@@ -112,9 +112,9 @@ export const layerPath = (topic: string): string => `team/instructions/${topic}.
  */
 export function writeTeamLayer(text: string, layer?: Pick<TeamLayer, "facts">): string | undefined {
   const facts = layer?.facts ?? [];
-  const file = [...(facts.length === 0 ? [] : ["---", ...facts, "---"]), text, ""].join("\n");
-  const read = splitFacts(file);
-  return read.body === `${text}\n` && read.facts.length === facts.length ? file : undefined;
+  const body = `${text.replace(/\r\n?/g, "\n")}\n`;
+  const file = `${facts.length === 0 ? "" : ["---", ...facts, "---", ""].join("\n")}${body}`;
+  return splitFacts(file).body === body ? file : undefined;
 }
 
 /** The team's file as GitHub sent it. One too large to send whole may come with no text at all, so that is asked first. */
