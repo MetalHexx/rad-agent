@@ -367,7 +367,7 @@ describe("work_item: request_changes and look", () => {
     await t.item({ action: "read", id: ID });
     t.answers.confirm.push(true);
     expect(await t.item(request)).toBe(`${words.SHOWN_AGAIN} The person closed the panel. No decision was made.`);
-    expect(t.titles[1]).toMatch(/! Nothing was sent\. This changed since you last looked at it\.[\s\S]*CHANGED SINCE YOU LAST LOOKED[\s\S]*- Removed {2}ORIGINAL\n\+ Added {4}REWRITTEN/);
+    expect(t.titles()[1]).toMatch(/! Nothing was sent\. This changed since you last looked at it\.[\s\S]*CHANGED SINCE YOU LAST LOOKED[\s\S]*- Removed {2}ORIGINAL\n\+ Added {4}REWRITTEN/);
     expect(t.confirms).toEqual([]);
     expect((await read(h, ID)).state).toBe("waiting");
     // Now they have seen it.

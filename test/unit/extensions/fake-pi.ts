@@ -33,6 +33,32 @@ export interface FakeOptions {
   theme?: unknown;
 }
 
+/** What the person picks in a select: the option, a choice from the ones offered, or nothing. */
+export type Picked = string | undefined | ((options: string[], title: string) => string | undefined);
+
+/** A person at the dialogs: they answer from queues the test fills, and what they saw is kept. With nothing left in a queue they dismiss a dialog and say no to a question. */
+export function personAt(fake: ReturnType<typeof createFakePi>, answers: { select?: Picked[]; input?: Array<string | undefined>; confirm?: Array<boolean | (() => boolean)> } = {}) {
+  const queues = { select: [...(answers.select ?? [])], input: [...(answers.input ?? [])], confirm: [...(answers.confirm ?? [])] };
+  const selects: Array<{ title: string; options: string[] }> = [];
+  const confirms: Array<{ title: string; message: string }> = [];
+  fake.select.mockImplementation(async (...args: unknown[]) => {
+    const [title, options] = args as [string, string[]];
+    selects.push({ title, options });
+    const next = queues.select.shift();
+    return typeof next === "function" ? next(options, title) : next;
+  });
+  fake.input.mockImplementation(async () => queues.input.shift());
+  fake.confirm.mockImplementation(async (...args: unknown[]) => {
+    const [title, message] = args as [string, string];
+    confirms.push({ title, message });
+    const next = queues.confirm.shift() ?? false;
+    return typeof next === "function" ? next() : next;
+  });
+  /** The notices, without their colours. */
+  const notes = (): string[] => fake.notify.mock.calls.map((call) => stripAnsi(String(call[0])));
+  return { answers: queues, selects, confirms, notes };
+}
+
 /** A minimal ExtensionAPI plus ExtensionContext whose getters throw once `invalidate()` is called, as pi's do. */
 export function createFakePi(opts: FakeOptions = {}) {
   const handlers = new Map<string, Handler[]>();

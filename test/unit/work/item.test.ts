@@ -135,7 +135,7 @@ describe("the item's page on GitHub", () => {
 
 describe("the changes that were requested", () => {
   /** Erin's intent, which each of `by` requested changes on, in turn. */
-  async function sentBack(...by: string[]) {
+  async function changesRequestedBy(...by: string[]) {
     const h = setup();
     await seed(h, ID, { title: "Claim status" });
     const { head } = await read(h, ID);
@@ -148,7 +148,7 @@ describe("the changes that were requested", () => {
   }
 
   it("are still known, with the text they were about, once it was submitted again", async () => {
-    const h = await sentBack("dana-reyes");
+    const h = await changesRequestedBy("dana-reyes");
     const then = await read(h, ID);
     expect(then).toMatchObject({ state: "needs-revision", requestedBy: "dana-reyes", waitingOn: [], standing: ["dana-reyes"], revised: false });
     h.repo.write(documentPathOf(ID), `${then.text}\nMore.\n`, branchOf(ID));
@@ -161,7 +161,7 @@ describe("the changes that were requested", () => {
   });
 
   it("are not called revised when it was submitted again as it was", async () => {
-    const h = await sentBack("dana-reyes");
+    const h = await changesRequestedBy("dana-reyes");
     await requestReviews(h.src, 1, ["dana-reyes"]);
     const now = await read(h, ID);
     expect(now).toMatchObject({ state: "waiting", requestedChanges: { by: "dana-reyes" }, revised: false });
@@ -169,7 +169,7 @@ describe("the changes that were requested", () => {
   });
 
   it("are the ones that still stand, even when someone asked again requested theirs later", async () => {
-    const h = await sentBack("dana-reyes", "sam-ortiz");
+    const h = await changesRequestedBy("dana-reyes", "sam-ortiz");
     expect((await read(h, ID)).requestedChanges?.by).toBe("sam-ortiz");
     await requestReviews(h.src, 1, ["sam-ortiz"]);
     expect(await read(h, ID)).toMatchObject({ state: "needs-revision", requestedBy: "dana-reyes", requestedChanges: { by: "dana-reyes" } });
@@ -178,13 +178,13 @@ describe("the changes that were requested", () => {
   });
 
   it("are settled by that person's approval, and gone once it is decided", async () => {
-    const approved = await sentBack("dana-reyes");
+    const approved = await changesRequestedBy("dana-reyes");
     approved.as("dana-reyes");
     await submitReview(approved.src, 1, { event: "APPROVE", commit: (await read(approved, ID)).head! });
     expect(await read(approved, ID)).toMatchObject({ state: "waiting", revised: false });
     expect(await read(approved, ID)).not.toHaveProperty("requestedChanges");
 
-    const declined = await sentBack("dana-reyes");
+    const declined = await changesRequestedBy("dana-reyes");
     await updatePull(declined.src, 1, { state: "closed" });
     expect(await read(declined, ID)).toMatchObject({ state: "declined", standing: [] });
     expect(await read(declined, ID)).not.toHaveProperty("requestedChanges");

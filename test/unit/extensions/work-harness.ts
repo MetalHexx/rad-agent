@@ -14,7 +14,7 @@ import { WORK_ITEM, WORK_ITEMS } from "../../../src/work/awareness.js";
 import { WORK } from "../../../src/work/words.js";
 import { smallRegistries } from "../../support/registry-fixtures.js";
 import { DAY, REPO, setup, type Harness } from "../work/harness.js";
-import { createFakePi, fakeTheme, stripAnsi } from "./fake-pi.js";
+import { createFakePi, fakeTheme, personAt, stripAnsi } from "./fake-pi.js";
 
 /** Where one test runs: a temp folder that holds the state, and an in-memory GitHub. The test deletes `root`. */
 export interface Place {
@@ -72,25 +72,12 @@ export function buildAgent({ root, h }: Place, login: string, over: Options = {}
   const tools = registerWorkTools(fake.pi, session, options);
   const agent = createAgentSide(fake.pi, session, { ...options, turnOn: tools.turnOn });
   session.agent = agent;
-  const answers = { select: [] as Array<((options: string[]) => string | undefined) | undefined>, input: [] as string[], confirm: [] as boolean[] };
-  const titles: string[] = [];
-  const confirms: Array<{ title: string; message: string }> = [];
-  fake.select.mockImplementation(async (...args: unknown[]) => {
-    titles.push(String(args[0]));
-    const next = answers.select.shift();
-    return typeof next === "function" ? next(args[1] as string[]) : next;
-  });
-  fake.input.mockImplementation(async () => answers.input.shift());
-  fake.confirm.mockImplementation(async (...args: unknown[]) => {
-    confirms.push({ title: String(args[0]), message: String(args[1]) });
-    return answers.confirm.shift() ?? false;
-  });
+  const person = personAt(fake);
   const call = async (name: string, params: unknown): Promise<string> => {
     const tool = fake.tools.get(name) as { execute: Execute };
     return (await tool.execute("call", params, undefined, undefined, fake.ctx)).content[0]!.text;
   };
-  const notes = (): string[] => fake.notify.mock.calls.map((made) => String(made[0]));
-  return { fake, session, agent, answers, titles, confirms, notes, item: (params: unknown) => call(WORK_ITEM, params), items: () => call(WORK_ITEMS, {}) };
+  return { ...person, fake, session, agent, titles: () => person.selects.map(({ title }) => title), item: (params: unknown) => call(WORK_ITEM, params), items: () => call(WORK_ITEMS, {}) };
 }
 
 const KEYS: Record<string, string> = {

@@ -195,7 +195,7 @@ describe("changing the layers", () => {
       t.answers.confirm.push(true);
       t.answers.select.push(leave);
       expect(await t.item(add)).toBe(SENT);
-      expect(t.titles).toEqual([`The change is on GitHub for review: ${PULL}`]);
+      expect(t.titles()).toEqual([`The change is on GitHub for review: ${PULL}`]);
       expect(t.confirms).toEqual([
         {
           title: "Add to the team's instructions for writing intents?",
@@ -295,7 +295,7 @@ describe("changing the layers", () => {
       const t = build("erin-ng");
       t.answers.confirm.push(true);
       expect(await t.item(params)).toBe(`Sent for review: ${PULL}. It takes effect once a product owner approves it: @dana-reyes or @sam-ortiz.`);
-      expect(t.titles).toEqual([]);
+      expect(t.titles()).toEqual([]);
       expect(h.repo.pulls[0]).toMatchObject({ state: "open", author: "erin-ng", requested: ["dana-reyes", "sam-ortiz"] });
     });
 

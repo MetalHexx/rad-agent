@@ -9,7 +9,7 @@ import { readSeen } from "../../../src/team/settings.js";
 import * as words from "../../../src/team/words.js";
 import { createGitHubWorld, type GitHubWorld } from "../../support/github-world.js";
 import { TEAM_YML } from "../team/harness.js";
-import { createFakePi, stripAnsi } from "./fake-pi.js";
+import { createFakePi, personAt } from "./fake-pi.js";
 
 const REPO = "dana-reyes/claims-team";
 const PULL = `https://github.com/${REPO}/pull/1`;
@@ -34,16 +34,8 @@ function connectRepo(repo = REPO): void {
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ repo }));
 }
 
-interface Answers {
-  select?: Array<string | ((options: string[]) => string | undefined) | undefined>;
-  input?: Array<string | undefined>;
-  confirm?: boolean[];
-  /** Runs when the first confirm is asked, before it is answered. */
-  onConfirm?: () => void;
-}
-
 /** The extension on a fake pi, as `login`, with a person who gives `answers` in order and a record of what they saw. */
-function start(login: string, answers: Answers, over: { fetch?: FetchLike; mode?: "tui" | "print" } = {}) {
+function start(login: string, answers: Parameters<typeof personAt>[1], over: { fetch?: FetchLike; mode?: "tui" | "print" } = {}) {
   world.login = login;
   const fake = createFakePi({ ...(over.mode ? { mode: over.mode } : {}) });
   createTeamExtension({
@@ -55,26 +47,8 @@ function start(login: string, answers: Answers, over: { fetch?: FetchLike; mode?
     sleep: async () => {},
     fetch: over.fetch ?? world.fetch,
   })(fake.pi);
-  const queue = { select: [...(answers.select ?? [])], input: [...(answers.input ?? [])], confirm: [...(answers.confirm ?? [])] };
-  const titles: Array<{ title: string; options: string[] }> = [];
-  const confirms: Array<{ title: string; message: string }> = [];
-  fake.select.mockImplementation(async (...args: unknown[]) => {
-    const [title, options] = args as [string, string[]];
-    titles.push({ title, options });
-    const next = queue.select.shift();
-    return typeof next === "function" ? next(options) : next;
-  });
-  fake.input.mockImplementation(async () => queue.input.shift());
-  fake.confirm.mockImplementation(async (...args: unknown[]) => {
-    const [title, message] = args as [string, string];
-    confirms.push({ title, message });
-    answers.onConfirm?.();
-    answers.onConfirm = undefined;
-    return queue.confirm.shift() ?? false;
-  });
   const command = fake.commands.get("team") as { handler: (args: string, ctx: unknown) => Promise<void> };
-  const notes = (): string[] => fake.notify.mock.calls.map((call) => stripAnsi(String(call[0])));
-  return { fake, run: () => command.handler("", fake.ctx), titles, confirms, notes };
+  return { ...personAt(fake, answers), fake, run: () => command.handler("", fake.ctx) };
 }
 
 const pick = (text: string) => (options: string[]): string | undefined => options.find((option) => option.includes(text));
@@ -91,7 +65,7 @@ describe("/team, nothing connected", () => {
   it("offers the setup and does nothing when put off", async () => {
     const s = start("dana-reyes", { select: [words.OPTION_NOT_NOW] });
     await s.run();
-    expect(s.titles[0]!.title).toBe(words.CONNECT_TITLE);
+    expect(s.selects[0]!.title).toBe(words.CONNECT_TITLE);
     expect(world.requests).toEqual([]);
     expect(existsSync(join(dir, "settings.json"))).toBe(false);
   });
@@ -122,13 +96,13 @@ describe("/team, connected", () => {
     });
     await s.run();
 
-    const view = s.titles[0]!;
+    const view = s.selects[0]!;
     expect(view.title).toContain(REPO);
     expect(view.title).toContain("Claims");
     expect(view.title).toContain("Sam Ortiz (@sam-ortiz): team member");
     expect(view.options).not.toContain(words.OPTION_ADD_ME);
     expect(s.confirms).toEqual([{ title: "Make Sam Ortiz (@sam-ortiz) a product owner?", message: `This sends the change to ${REPO} on GitHub for review.\nNow: team member\nAfter: product owner` }]);
-    expect(s.titles.at(-1)).toEqual({ title: `The change is on GitHub for review: ${PULL}`, options: ["Approve it now", "Leave it for review"] });
+    expect(s.selects.at(-1)).toEqual({ title: `The change is on GitHub for review: ${PULL}`, options: ["Approve it now", "Leave it for review"] });
     const pull = world.repo(REPO).pulls[0]!;
     expect(pull).toMatchObject({ merged: true, title: "Make Sam Ortiz (@sam-ortiz) a product owner" });
     expect(pull.body.split("\n")[0]).toBe("Sam Ortiz (@sam-ortiz) goes from team member to product owner.");
@@ -160,8 +134,8 @@ describe("/team, connected", () => {
     const s = start("kim-lee", { select: [words.OPTION_ADD_ME], confirm: [true] });
     await s.run();
 
-    expect(s.titles).toHaveLength(1);
-    expect(s.titles[0]!.options[0]).toBe(words.OPTION_ADD_ME);
+    expect(s.selects).toHaveLength(1);
+    expect(s.selects[0]!.options[0]).toBe(words.OPTION_ADD_ME);
     expect(s.confirms).toEqual([{ title: "Add you to the team?", message: `This sends the change to ${REPO} on GitHub for review.\nNow: not on the team\nAfter: team member` }]);
     expect(world.repo(REPO).pulls).toHaveLength(1);
     expect(world.repo(REPO).pulls[0]).toMatchObject({ title: "Add kim-lee to the team", body: expect.stringMatching(/^kim-lee \(@kim-lee\) joins the team as a team member\./) });
@@ -179,7 +153,7 @@ describe("/team, connected", () => {
     it("refuses them as a product owner and asks for the role again, so that they can be a team member", async () => {
       const s = start("dana-reyes", { select: [words.OPTION_ADD, words.OPTION_OWNER, words.OPTION_MEMBER, words.OPTION_APPROVE_NOW], input: ["pat-lin", "Pat Lin"], confirm: [true] });
       await s.run();
-      expect(s.titles.map((asked) => asked.title).slice(1, 3)).toEqual([words.ASK_ROLE, words.ASK_ROLE]);
+      expect(s.selects.map((asked) => asked.title).slice(1, 3)).toEqual([words.ASK_ROLE, words.ASK_ROLE]);
       expect(s.notes()).toEqual([REFUSED, `Done. Pat Lin is on the team.\n${REMINDER}`]);
       expect(s.confirms.map((asked) => asked.title)).toEqual(["Add Pat Lin (@pat-lin) to the team?"]);
       expect(world.repo(REPO).file("team/team.yml")).toMatch(/- name: Pat Lin\n +github: pat-lin\n +roles: \[\]\n$/);
@@ -197,7 +171,7 @@ describe("/team, connected", () => {
       const s = start("dana-reyes", { select: [words.OPTION_ADD, words.OPTION_OWNER, words.OPTION_MEMBER], input: ["pat-lin", ""] }, { fetch: accessUnknown });
       await s.run();
       expect(s.notes()).toEqual(["Couldn't check their access: GitHub answered with an error."]);
-      expect(s.titles).toHaveLength(2);
+      expect(s.selects).toHaveLength(2);
     });
 
     it("says they still need access when the change is sent for review, too", async () => {
@@ -256,20 +230,24 @@ describe("/team, connected", () => {
     const s = start("dana-reyes", { select: [words.OPTION_SET_UP], input: [""], confirm: [true] });
     await s.run();
     expect(world.repo(bare).file("team/team.yml")).toContain("dana-reyes");
-    expect(s.titles.map((shown) => shown.title)).toEqual([words.noTeamFileTitle(bare)]);
+    expect(s.selects.map((shown) => shown.title)).toEqual([words.noTeamFileTitle(bare)]);
     expect(s.fake.input).toHaveBeenCalledTimes(1);
   });
 
   it("stops with fresh words when the file changed after it was shown", async () => {
     const s = start("dana-reyes", {
       select: [words.OPTION_REMOVE, pick("Sam Ortiz"), words.OPTION_CLOSE],
-      confirm: [true],
-      onConfirm: () => world.repo(REPO).write("team/team.yml", `${TEAM_YML}# edited\n`),
+      confirm: [
+        () => {
+          world.repo(REPO).write("team/team.yml", `${TEAM_YML}# edited\n`);
+          return true;
+        },
+      ],
     });
     await s.run();
     expect(s.notes()).toContain(words.CHANGED_SINCE);
     expect(world.repo(REPO).pulls).toHaveLength(0);
-    expect(s.titles).toHaveLength(3);
+    expect(s.selects).toHaveLength(3);
   });
 
   it("says GitHub can't be reached and shows nothing as current", async () => {
@@ -278,9 +256,9 @@ describe("/team, connected", () => {
     };
     const s = start("dana-reyes", { select: [words.OPTION_CLOSE] }, { fetch: down });
     await s.run();
-    expect(s.titles).toHaveLength(1);
-    expect(s.titles[0]!.title).toContain("couldn't reach GitHub");
-    expect(s.titles[0]!.options).toEqual([words.OPTION_OTHER_REPO, words.OPTION_CLOSE]);
+    expect(s.selects).toHaveLength(1);
+    expect(s.selects[0]!.title).toContain("couldn't reach GitHub");
+    expect(s.selects[0]!.options).toEqual([words.OPTION_OTHER_REPO, words.OPTION_CLOSE]);
     expect(readSeen(dir, REPO)).toBeUndefined();
   });
 

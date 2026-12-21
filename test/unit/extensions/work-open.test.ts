@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openItem } from "../../../src/extensions/work/open.js";
+import { PANEL_OVERLAY_OPTIONS } from "../../../src/tui-components/panel/index.js";
 import { decline, requestChanges, submit } from "../../../src/work/decide.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { GONE, LABELS } from "../../../src/work/words.js";
@@ -77,13 +78,13 @@ describe("an intent that changed while the person was reading it", () => {
     expect(await open(t)).toMatchObject({ kind: "done", text: expect.stringMatching(/^Accepted: Claim status/) });
 
     const since = (title: string): string | undefined => /CHANGED SINCE YOU LAST LOOKED\n\n([\s\S]*?)\n\n/.exec(title)?.[1];
-    expect(t.titles.map(since)).toEqual([
+    expect(t.titles().map(since)).toEqual([
       undefined,
       "- Removed  First version.\n+ Added    Second version.",
       "- Removed  First version.\n+ Added    Second version.",
       "- Removed  Second version.\n+ Added    Third version.",
     ]);
-    expect(t.titles.map((title) => title.includes(changed("Not accepted.")))).toEqual([false, true, true, true]);
+    expect(t.titles().map((title) => title.includes(changed("Not accepted.")))).toEqual([false, true, true, true]);
     expect(t.notes()).toEqual([expect.stringMatching(/^Accepted: Claim status/)]);
   });
 
@@ -99,7 +100,7 @@ describe("an intent that changed while the person was reading it", () => {
     });
     const opened = await open(t);
     expect(opened).toMatchObject({ kind: "not done", text: expect.stringContaining("already declined by sam-ortiz") });
-    expect(t.titles).toHaveLength(1);
+    expect(t.titles()).toHaveLength(1);
     expect(t.notes()).toEqual([expect.stringContaining("already declined by sam-ortiz")]);
   });
 });
@@ -159,7 +160,7 @@ describe("the message after a save", () => {
     expect(await t.item({ action: "save", id: ID, title: "Claim status", text })).toMatch(/^Saved "/);
     return messages(t);
   }
-  const messages = (t: Built): Array<string | undefined> => t.titles.map((title) => /^.*\n[>!] (.*)\n/.exec(title)?.[1]);
+  const messages = (t: Built): Array<string | undefined> => t.titles().map((title) => /^.*\n[>!] (.*)\n/.exec(title)?.[1]);
   const saveNew = async (login: string): Promise<Array<string | undefined>> => {
     const t = build(login);
     await t.item({ action: "save", title: "Claim status", text: BODY });
@@ -213,11 +214,13 @@ describe("the message after a save", () => {
     expect(messages(t)).toEqual([undefined]);
   });
 
-  it("is on the panel in a terminal, over the text", async () => {
+  it("is on the panel in a terminal, over the text, where the panel says pi must put it", async () => {
     const t = build("erin-ng", { mode: "tui" });
     const panels = terminal(t);
     const saving = t.item({ action: "save", title: "Claim status", text: BODY });
     await until(() => panels.length === 1);
+    // With any other height pi cuts the buttons off in a tall window.
+    expect(panels[0]!.options).toMatchObject({ overlay: true, overlayOptions: PANEL_OVERLAY_OPTIONS });
     expect(panels[0]!.text()).toMatch(/> Saved as a draft\. Nobody has been asked to look at it yet\. Choose Submit to send it\.[\s\S]*First version\./);
     panels[0]!.component.handleInput("\u001b");
     await saving;
@@ -233,7 +236,7 @@ describe("one intent, as each person sees it", () => {
     const seen = async (login: string): Promise<string> => {
       const t = build(login);
       await open(t);
-      return t.titles[0]!;
+      return t.titles()[0]!;
     };
     const changes = "\n\n1. Name an owner\n\n2. Say when\n\n";
     const since = "\n\n- Removed  First version.\n+ Added    Dana owns it.\n\n";

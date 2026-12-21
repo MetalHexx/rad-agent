@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerWorkCommand } from "../../../src/extensions/work/command.js";
@@ -9,29 +8,25 @@ import { createWorkSession, type AgentSide, type WorkSession } from "../../../sr
 import { GITHUB_API, type FetchLike } from "../../../src/github/client.js";
 import type { RunCommand } from "../../../src/github/run.js";
 import { PRODUCT } from "../../../src/product.js";
-import { readSeen } from "../../../src/team/settings.js";
+import { TEAM, readSeen } from "../../../src/team/settings.js";
 import * as teamWords from "../../../src/team/words.js";
 import type { TextKit } from "../../../src/tui-components/panel/index.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { requestChanges } from "../../../src/work/decide.js";
 import { LABELS, OPTION_CLOSE, OPTION_START } from "../../../src/work/words.js";
-import { DAY, REPO, read, seed, setup, type Harness } from "../work/harness.js";
-import { createFakePi, stripAnsi } from "./fake-pi.js";
-import { choose, terminal, until } from "./work-harness.js";
+import { DAY, REPO, read, seed, type Harness } from "../work/harness.js";
+import { createFakePi, personAt, stripAnsi } from "./fake-pi.js";
+import { choose, connectedPlace, folderOf, terminal, until } from "./work-harness.js";
 
 const ID = "2026-12-17-claim-status";
 let root: string;
 let h: Harness;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "work-ext-"));
-  h = setup();
-  const dir = join(root, "state", "builtin", "team");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "settings.json"), JSON.stringify({ repo: REPO }));
+  ({ root, h } = connectedPlace());
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const teamDir = (): string => join(root, "state", "builtin", "team");
+const teamDir = (): string => folderOf(root, TEAM);
 const noKit = async (): Promise<TextKit | undefined> => undefined;
 
 interface Options {
@@ -60,23 +55,8 @@ function start(login: string, over: Options = {}) {
   });
   if (over.agent) session.agent = over.agent;
   registerWorkCommand(fake.pi, session);
-  const answers = { select: [] as Array<string | ((options: string[], title: string) => string | undefined) | undefined>, input: [] as Array<string | undefined>, confirm: [] as boolean[] };
-  const asked: Array<{ title: string; options: string[] }> = [];
-  const confirms: Array<{ title: string; message: string }> = [];
-  fake.select.mockImplementation(async (...args: unknown[]) => {
-    const [title, options] = args as [string, string[]];
-    asked.push({ title, options });
-    const next = answers.select.shift();
-    return typeof next === "function" ? next(options, title) : next;
-  });
-  fake.input.mockImplementation(async () => answers.input.shift());
-  fake.confirm.mockImplementation(async (...args: unknown[]) => {
-    confirms.push({ title: String(args[0]), message: String(args[1]) });
-    return answers.confirm.shift() ?? false;
-  });
   const command = fake.commands.get("work") as { handler: (args: string, ctx: unknown) => Promise<void> };
-  const notes = (): string[] => fake.notify.mock.calls.map((call) => stripAnsi(String(call[0])));
-  return { fake, session, answers, asked, confirms, notes, run: () => command.handler("", fake.ctx) };
+  return { ...personAt(fake), fake, session, run: () => command.handler("", fake.ctx) };
 }
 
 const label = (action: keyof typeof LABELS) => (options: string[]): string | undefined => options.find((option) => option === LABELS[action]);
@@ -207,7 +187,7 @@ describe("/work", () => {
     t.answers.select.push(undefined);
     await t.run();
 
-    const { title, options } = t.asked[0]!;
+    const { title, options } = t.selects[0]!;
     expect(options.map((option) => option.split(" (")[0])).toEqual(["Older", "Claim status", "My draft", OPTION_CLOSE]);
     expect(options[0]).toMatch(/^Older \(waiting for you, asked by erin-ng, .+ ago\)$/);
     expect(options[2]).toMatch(/^My draft \(draft, .+ ago\)$/);
@@ -220,7 +200,7 @@ describe("/work", () => {
     const plain = start("dana-reyes");
     plain.answers.select.push(undefined);
     await plain.run();
-    expect(plain.asked).toHaveLength(0);
+    expect(plain.selects).toHaveLength(0);
     expect(plain.notes()).toEqual(["Nothing is waiting for you and nothing else is open."]);
 
     const t = start("dana-reyes", { agent });
@@ -228,7 +208,7 @@ describe("/work", () => {
     t.answers.select[0] = (options) => options.find((option) => option === OPTION_START);
     t.answers.input.push("  a way to track claims  ");
     await t.run();
-    expect(t.asked[0]!.options).toEqual([OPTION_START, OPTION_CLOSE]);
+    expect(t.selects[0]!.options).toEqual([OPTION_START, OPTION_CLOSE]);
     expect(agent.start).toHaveBeenCalledWith("a way to track claims", t.fake.ctx);
   });
 
@@ -237,15 +217,15 @@ describe("/work", () => {
     const t = start("dana-reyes");
     t.answers.select.push(undefined);
     await t.run();
-    expect(t.asked[0]!.options).toHaveLength(21);
-    expect(t.asked[0]!.title).toContain("2 more aren't listed");
-    expect(t.asked[0]!.title).not.toContain("ask the agent");
+    expect(t.selects[0]!.options).toHaveLength(21);
+    expect(t.selects[0]!.title).toContain("2 more aren't listed");
+    expect(t.selects[0]!.title).not.toContain("ask the agent");
   });
 
   it("says GitHub can't be reached and shows no list", async () => {
     const t = start("dana-reyes", { fetch: async () => Promise.reject(new Error("network down")) });
     await t.run();
-    expect(t.asked).toHaveLength(0);
+    expect(t.selects).toHaveLength(0);
     expect(t.notes()[0]).toMatch(/^Couldn't look at the work/);
     expect(t.fake.notify.mock.calls[0]![1]).toBe("error");
   });
@@ -255,7 +235,7 @@ describe("/work", () => {
     const t = start("dana-reyes");
     t.answers.select.push(teamWords.OPTION_NOT_NOW);
     await t.run();
-    expect(t.asked.map((a) => a.title)).toEqual([teamWords.CONNECT_TITLE]);
+    expect(t.selects.map((a) => a.title)).toEqual([teamWords.CONNECT_TITLE]);
     expect(requests()).toBe(0);
   });
 });
@@ -273,7 +253,7 @@ describe("an item over RPC", () => {
     t.answers.confirm.push(true);
     await opens(t, "Claim status");
 
-    const shown = t.asked[1]!;
+    const shown = t.selects[1]!;
     expect(shown.title).toContain("Show where a claim stands.");
     expect(shown.title).toMatch(/^Claim status\nStatus: Waiting for you\nStarted: 2026-12-17\nAsked by: erin-ng\n/);
     expect(shown.title).toMatch(new RegExp(`\n\nOpen it on GitHub: https://github\\.com/${REPO}/pull/\\d+$`));
@@ -291,7 +271,7 @@ describe("an item over RPC", () => {
     const t = start("dana-reyes");
     t.answers.select.push(label("close") as never);
     await opens(t, "Claim status");
-    const { title } = t.asked[1]!;
+    const { title } = t.selects[1]!;
     expect(title).toContain("Status: Waiting for you");
     expect(title).toMatch(/x\.\.\.\n\(5\d\d\d more characters are not shown here\.\)\n\nOpen it on GitHub: https:\/\/github\.com\//);
     expect(title).not.toContain("x".repeat(4001));
@@ -319,7 +299,7 @@ describe("an item over RPC", () => {
     t.answers.input.push("   ");
     await opens(t, "Claim status");
 
-    expect(t.asked).toHaveLength(4);
+    expect(t.selects).toHaveLength(4);
     expect(merges()).toBe(0);
     expect(h.repo.pulls[0]!.state).toBe("open");
   });
@@ -342,7 +322,7 @@ describe("an item over RPC", () => {
       const t = start("erin-ng", over);
       t.answers.select.push(label("close") as never);
       await opens(t, "Claim status");
-      const options = t.asked[1]!.options;
+      const options = t.selects[1]!.options;
       expect(options).not.toContain("Accept");
       expect(options).not.toContain("Request changes");
       expect(options).not.toContain("Decline");
@@ -361,7 +341,7 @@ describe("an item over RPC", () => {
     });
     await opens(t, "Claim status");
 
-    const { title } = t.asked[2]!;
+    const { title } = t.selects[2]!;
     expect(title).toMatch(/^Claim status\n! Not declined\. This changed since you last looked at it\. The new version is below\.\nStatus: /);
     expect(title).toContain("CHANGED SINCE YOU LAST LOOKED\n\n- Removed  First version.\n+ Added    Second version.\n\n");
     expect(t.notes()).toEqual([]);
@@ -398,7 +378,7 @@ describe("an item over RPC", () => {
 
     expect(calls).toHaveLength(2);
     expect(calls[0]!.join(" ")).toContain(`https://github.com/${REPO}/pull/`);
-    expect(t.asked).toHaveLength(4);
+    expect(t.selects).toHaveLength(4);
     expect(t.notes().at(-1)).toMatch(/^Couldn't open a browser\. The address is https:\/\/github\.com\//);
   });
 

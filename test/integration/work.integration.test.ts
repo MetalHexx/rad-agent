@@ -2,7 +2,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ENV_GITHUB_API_URL } from "../../src/product.js";
-import { createGitHubWorld } from "../support/github-world.js";
 import { startGitHubWorldServer, type GitHubWorldServer } from "../support/github-world-server.js";
 import { ptyAvailable, startPty, type PtySession } from "../support/pty.js";
 import { mergeEnv, radAgentCommand, startRpc, type RpcRecord, type RpcSession } from "../support/rad-agent-process.js";
