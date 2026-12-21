@@ -6,13 +6,14 @@
  * `instruction-words.ts`.
  */
 import { sameLogin } from "../github/address.js";
+import { clean } from "../github/text.js";
 import { PRODUCT } from "../product.js";
 import type { TeamNow } from "../team/shared.js";
 import { accountWords, type Named } from "../team/words.js";
 import { changesBetween, type ChangedLine } from "./changes.js";
 import type { Did, HistoryEntry } from "./history.js";
 import { ownersOf, type ActionId, type Decision, type HandedOver, type WorkState } from "./state.js";
-import { clean, cleanBlock, titleWords } from "./text.js";
+import { cleanBlock, titleWords } from "./text.js";
 
 /** Shown for an author, reviewer or actor GitHub no longer knows. */
 export const SOMEONE = "someone";

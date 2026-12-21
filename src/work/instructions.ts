@@ -3,13 +3,12 @@
  * three layers, and what goes with an item the person hands over.
  */
 import { sameLogin } from "../github/address.js";
+import { clean } from "../github/text.js";
 import { nextOnceRevised, type ItemDetail } from "./item.js";
 import type { HandedOver } from "./state.js";
-import { clean } from "./text.js";
 
-export type Topic = "interview" | "intent" | "briefing" | "request-changes";
-
-export const TOPICS: readonly Topic[] = ["interview", "intent", "briefing", "request-changes"];
+export const TOPICS = ["interview", "intent", "briefing", "request-changes"] as const;
+export type Topic = (typeof TOPICS)[number];
 
 export const isTopic = (value: string): value is Topic => (TOPICS as readonly string[]).includes(value);
 

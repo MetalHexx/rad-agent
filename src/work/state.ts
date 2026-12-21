@@ -3,7 +3,9 @@ import type { TeamNow } from "../team/shared.js";
 import { isProductOwner as listedAsOwner, productOwners } from "../team/team-file.js";
 import { idOfBranch } from "./id.js";
 
-export type WorkState = "draft" | "waiting" | "needs-revision" | "accepted" | "declined";
+const STATES = ["draft", "waiting", "needs-revision", "accepted", "declined"] as const;
+export type WorkState = (typeof STATES)[number];
+export const isState = (value: string): value is WorkState => (STATES as readonly string[]).includes(value);
 
 /** What a person can do with a work item. */
 export type ActionId = "accept" | "submit" | "request-changes" | "ask" | "decline" | "revise" | "github" | "close";

@@ -3,9 +3,9 @@
  * they wrote with it. What counts as one thing is `history.ts`'s to say, and the sentences are in `words.ts`.
  */
 import { sameLogin } from "../github/address.js";
+import { clean } from "../github/text.js";
 import type { Block, Line } from "../tui-components/panel/index.js";
 import type { Did, HistoryEntry } from "./history.js";
-import { clean } from "./text.js";
 import * as words from "./words.js";
 import { asWritten, movedIn, numberedLines } from "./written.js";
 

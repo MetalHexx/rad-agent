@@ -10,6 +10,7 @@
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 const UNSAFE_PATH = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029<>"]/u;
 const MAX_PATH = 200;
+const MAX_NAME = 100;
 
 /** A longer text with its line breaks made `\n` and nothing invisible left in it but those and tabs. */
 export function withoutInvisible(text: string): string {
@@ -34,6 +35,9 @@ export function sanitizeText(s: string, max: number): string {
   const ellipsis = "...".slice(0, Math.max(0, max));
   return characters.slice(0, max - ellipsis.length).join("").trimEnd() + ellipsis;
 }
+
+/** A name, an id, a role or another short value, for a sentence: one clean line. */
+export const clean = (text: string): string => sanitizeText(text, MAX_NAME);
 
 /** `sanitizeText`, in double quotes. The sanitizer removes `"`, so the value cannot close its own quotes. */
 export function quoteText(s: string, max: number): string {

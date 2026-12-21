@@ -2,8 +2,9 @@
  * Every sentence about changing the agent's instructions: what the person is asked before text is added, changed or
  * removed, the pull request when the text is the team's, and how it went. ASCII, like `words.ts`.
  */
+import { clean } from "../github/text.js";
 import type { Topic } from "./instructions.js";
-import { clean, cleanBlock } from "./text.js";
+import { cleanBlock } from "./text.js";
 
 /** A topic as a person reads it, after "instructions for". */
 const TOPIC_WORDS: Record<Topic, string> = {

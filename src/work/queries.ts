@@ -38,15 +38,15 @@ export const BOARD_PULLS = withTeam(
   }`,
 );
 
-const BOARD_REFS = withTeam(
-  "Board",
-  "",
-  // The prefix stops at `refs/heads/` because GitHub counts a ref's pull requests by the name it shows, without the prefix.
-  `  refs(refPrefix: "refs/heads/", query: "work/", first: 100, orderBy: { field: ALPHABETICAL, direction: DESC }) {
-    totalCount
-    nodes { name ${COMMIT} associatedPullRequests(first: 1) { totalCount } }
-  }`,
-);
+// The prefix stops at `refs/heads/` because GitHub counts a ref's pull requests by the name it shows, without the prefix.
+const BOARD_REFS = `query Board(${OWNER_AND_NAME}) {
+  repository(owner: $owner, name: $name) {
+    refs(refPrefix: "refs/heads/", query: "work/", first: 100, orderBy: { field: ALPHABETICAL, direction: DESC }) {
+      totalCount
+      nodes { name ${COMMIT} associatedPullRequests(first: 1) { totalCount } }
+    }
+  }
+}`;
 
 export const ITEM = withTeam(
   "Item",
@@ -271,7 +271,7 @@ export interface RefData {
  * The first 100 work items' branches, the newest names first, and how many there are at most. GitHub finds `work/`
  * anywhere in a name, so other branches come along: the ones seen are left out of both, the ones past the 100 can't be.
  */
-export async function fetchWorkRefs(src: GitHubSource): Promise<{ team: TeamNow; refs: RefData[]; total: number }> {
+export async function fetchWorkRefs(src: GitHubSource): Promise<{ refs: RefData[]; total: number }> {
   const data = await graphql(src, { name: "Board", query: BOARD_REFS, variables: repoVariables(src) });
   const list = repositoryOf(data).refs;
   if (!isRecord(list) || !isCount(list.totalCount)) throw badResponse("the work branches");
@@ -283,7 +283,7 @@ export async function fetchWorkRefs(src: GitHubSource): Promise<{ team: TeamNow;
     const id = idOfBranch(node.name);
     return id === undefined ? [] : [{ id, oid: target.oid, ...(typeof target.committedDate === "string" ? { date: target.committedDate } : {}), pulls: associated.totalCount }];
   });
-  return { team: readTeamNow(data), refs, total: list.totalCount - (nodes.length - refs.length) };
+  return { refs, total: list.totalCount - (nodes.length - refs.length) };
 }
 
 export interface ItemData {

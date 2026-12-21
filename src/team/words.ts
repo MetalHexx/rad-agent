@@ -4,11 +4,7 @@
  * in `change-words.ts`.
  */
 import { sameLogin } from "../github/address.js";
-import { sanitizeText } from "../github/text.js";
-
-const MAX_NAME = 100;
-/** A name, a role or another short value, for a sentence: one clean line. */
-export const clean = (text: string): string => sanitizeText(text, MAX_NAME);
+import { clean, sanitizeText } from "../github/text.js";
 
 /** Reads on after "Couldn't <doing>: ", like the words for a sign-in GitHub refused (`fetchErrorWords`). */
 export const NO_SIGN_IN = "you're not signed in to GitHub. Run \"gh auth login\" in a terminal, then try again";

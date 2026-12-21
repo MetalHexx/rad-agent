@@ -5,7 +5,6 @@
 import { sanitizeText, withoutInvisible } from "../github/text.js";
 
 const MAX_LABEL = 100;
-const MAX_NAME = 100;
 const MAX_TITLE = 120;
 const MAX_BLOCK = 6000;
 
@@ -14,9 +13,6 @@ export const flat = (text: string): string => withoutInvisible(text).replace(/\s
 
 /** Lines from a document to be shown as they are written, not drawn as Markdown: nothing invisible, no tabs, and one row for each. */
 export const writtenLines = (lines: readonly string[]): string[] => lines.flatMap((line) => withoutInvisible(line).replace(/\t/g, "    ").split(/[\n\u2028\u2029]/));
-
-/** A name, an id or another short value from GitHub, for a sentence: one clean line. */
-export const clean = (text: string): string => sanitizeText(text, MAX_NAME);
 
 /** A title from GitHub or a document, for a list or a line: one short clean line. */
 export const titleWords = (text: string): string => sanitizeText(text, MAX_TITLE);

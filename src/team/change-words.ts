@@ -3,8 +3,9 @@
  * request, and how it reads once it is done. ASCII, like `words.ts`.
  */
 import { sameLogin } from "../github/address.js";
+import { clean } from "../github/text.js";
 import { PRODUCT_OWNER } from "./team-file.js";
-import { accessPage, accountWords, clean, personName, personWords, rolesWords, type Named } from "./words.js";
+import { accessPage, accountWords, personName, personWords, rolesWords, type Named } from "./words.js";
 
 /** One person's place on the team, before and after a change. */
 export interface PersonChange extends Named {

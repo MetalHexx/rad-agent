@@ -2,10 +2,11 @@
  * What is put together for the agent to read, from the sentences in `words.ts`: one item whole, a search's answer, the
  * layers of its instructions, and how it went once an intent was on screen. What people wrote goes in as data.
  */
+import { clean } from "../github/text.js";
 import type { ChangedLine } from "./changes.js";
 import type { HistoryEntry } from "./history.js";
 import type { HandedOver, WorkState } from "./state.js";
-import { clean, cleanBlock, dataBlock, titleWords } from "./text.js";
+import { cleanBlock, dataBlock, titleWords } from "./text.js";
 import { CHANGE_WORDS, LABELS, STATE_SHORT, changedLine, changedSince, didWords, plural, requestedText, stateWords, unreadableWords, type Decider } from "./words.js";
 
 /** What the agent reads of one item: the facts as fixed words, and the text, the requested changes, what changed since and the history as data. */

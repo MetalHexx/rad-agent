@@ -190,8 +190,8 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
 /**
  * What a person can do with an item, by state, role and whether it is theirs. A product owner decides what is waiting
  * (but cannot request changes on their own: GitHub refuses it), a person who is not one can only ask; someone's draft
- * is theirs to submit; an intent that needs revision can be submitted again once it is revised. `ask` is offered on a
- * draft but the asking itself refuses one: there is nothing to comment on yet.
+ * is theirs to submit; an intent that needs revision can be submitted again once it is revised. `ask`
+ * is Ask Agent, which works on a draft too; asking a teammate to look (`askToLook`) is no button and does not.
  */
 export function actionsFor(item: ItemDetail): ActionId[] {
   const tail: ActionId[] = ["github", "close"];

@@ -12,14 +12,12 @@ import { TEXT_OR_REMOVE, unknownTopic } from "../../work/instruction-words.js";
 import { TOPICS, isTopic } from "../../work/instructions.js";
 import { actionsFor, fetchItem, type ItemDetail } from "../../work/item.js";
 import { saveWork, startWork, type DraftText } from "../../work/save.js";
-import type { WorkState } from "../../work/state.js";
+import { isState } from "../../work/state.js";
 import * as words from "../../work/words.js";
 import { dialogsOf } from "../dialogs.js";
 import { changeLayer, instructionsToStart, readLayers, type WorkFolders } from "./instructions.js";
 import { openItem } from "./open.js";
 import { onTeamRepo, type WorkSession } from "./session.js";
-
-const STATES: readonly string[] = ["draft", "waiting", "needs-revision", "accepted", "declined"];
 
 /** Fixed text: nothing in it is a count, a date or a name. Each action names what it takes, so a parameter only says what its name doesn't. */
 const WORK_ITEM_PARAMETERS = {
@@ -265,7 +263,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
       ...(text(p["from"]) !== undefined ? { from: text(p["from"])! } : {}),
       ...(text(p["to"]) !== undefined ? { to: text(p["to"])! } : {}),
       ...(text(p["domain"]) !== undefined ? { domain: text(p["domain"])! } : {}),
-      ...(state !== undefined && STATES.includes(state) ? { state: state as WorkState } : {}),
+      ...(state !== undefined && isState(state) ? { state } : {}),
       ...(page !== undefined ? { page } : {}),
     };
     const found = await github("search the work items", (src) => find(src, input));
