@@ -33,6 +33,8 @@ const theirs = (...lines: string[]): Block => ({ kind: "lines", lines: lines.map
 const written = (content: PanelContent): string[] =>
   content.body.flatMap((block) => (block.kind === "lines" ? block.lines.map((line) => (" ".repeat(line.indent ?? 0) + line.spans[0]!.text).replace(new RegExp(`^${IN}`), "")) : []));
 const headings = (content: PanelContent): string[] => content.body.flatMap((block) => (block.kind === "heading" ? [block.text] : []));
+/** Where the rules stand in the body. */
+const rulesOf = (content: PanelContent): number[] => content.body.flatMap((block, i) => (block.kind === "rule" ? [i] : []));
 /** What stands under a heading, up to the next one, the intent or a rule: a request that is a list is one block for each item. */
 function under(content: PanelContent, text: string): Block[] {
   const from = content.body.findIndex((block) => block.kind === "heading" && block.text === text) + 1;
@@ -235,8 +237,46 @@ describe("what stands above the text", () => {
     ]);
     const at = (kind: Block["kind"]): number => content.body.findIndex((block) => block.kind === kind);
     expect(at("markdown")).toBeGreaterThan(content.body.findIndex((block) => block.kind === "heading" && block.text === "ALSO AT THE TOP OF THE FILE"));
-    expect(at("rule")).toBe(at("markdown") + 1);
-    expect(content.body[at("rule") + 1]).toEqual({ kind: "heading", text: "HISTORY" });
+    expect(rulesOf(content)).toEqual([at("markdown") - 1, at("markdown") + 1]);
+    expect(content.body[at("markdown") + 2]).toEqual({ kind: "heading", text: "HISTORY" });
+  });
+
+  describe("the rule between it and the text", () => {
+    const sam = { by: "sam-ortiz", at: "2026-12-17T11:00:00Z", text: "Who is the user?" };
+    const decided = () => ({ by: "dana-reyes", at: submitted.created, productOwner: true, reason: "Not now" });
+    /** One rule at the end of what stands above the text, whatever that is, and so set between it and the text. */
+    const expectSetApart = (content: PanelContent): void => {
+      const text = content.body.findIndex((block) => block.kind === "markdown");
+      expect(text).toBeGreaterThan(0);
+      expect(rulesOf(content)).toEqual([text - 1]);
+      expect(content.body[text - 2]!.kind).not.toBe("rule");
+    };
+
+    it.each([
+      ["a request for changes", () => view({ requested })],
+      ["the requests of two owners", () => view({ requested: [sam, request] })],
+      ["what changed since a request", () => view(revised)],
+      ["what changed since the person last looked", () => viewOf({ ...submitted, ...revised }, NOW, { lastSeen: before.replace("Claim status", "Claims") })],
+      ["why it was declined", () => view({ state: "declined", decided: decided() })],
+      ["other files in its folder", () => view({ otherFiles: ["spec.md"] })],
+      ["lines at the top of the file that no field says", () => withTop("title: T\n# a note")],
+    ])("is one, when %s stands above the text", (_what, shown) => {
+      expectSetApart(shown());
+    });
+
+    it("is one for all of it together, and not one for each part", () => {
+      const content = viewOf({ ...submitted, ...revised, requested: [sam, request], decided: decided(), otherFiles: ["spec.md"] }, NOW, { lastSeen: before });
+      expect(headings(content).length).toBeGreaterThan(3);
+      expectSetApart(content);
+    });
+
+    it("is none when nothing stands above the text, so that the one under the fields is not doubled", () => {
+      const silent = { by: "dana-reyes", at: submitted.created, productOwner: true };
+      for (const content of [view(), view({ state: "draft" }), view({ state: "declined", decided: silent }), view({ requested: [], standing: [] }), withTop("title: T\ntested_by: QA")]) {
+        expect(rulesOf(content)).toEqual([]);
+        expect(content.body.at(-1)!.kind).toBe("markdown");
+      }
+    });
   });
 
   it("carries the message it is given, also for a document that can't be shown", () => {
@@ -250,7 +290,8 @@ describe("what stands above the text", () => {
     const text = "1. Fix\u001b[2J this\u2028---\n2. HISTORY";
     const content = view({ requested: [{ ...request, text }], revised: true, before: "", text: "\u001b[31mred\n\n---\n\nHISTORY\n" });
     expect(headings(content)).toEqual(["WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE YOU REQUESTED CHANGES"]);
-    expect(content.body.filter((block) => block.kind === "rule")).toEqual([]);
+    // Only ours, the one before the text: nothing anyone wrote passes for a rule.
+    expect(rulesOf(content)).toEqual([content.body.findIndex((block) => block.kind === "markdown") - 1]);
     expect(under(content, "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([theirs("1. Fix[2J this", "---", "2. HISTORY")]);
     expect(under(content, "CHANGED SINCE YOU REQUESTED CHANGES")).toEqual([{ kind: "lines", lines: [added("[31mred"), added("---"), added("HISTORY")] }]);
   });

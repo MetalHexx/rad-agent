@@ -97,7 +97,7 @@ function requestedBlocks(text: string): Block[] {
   return items === undefined ? [theirWords(text)] : items.map((item) => ({ kind: "lines", lines: [item] }));
 }
 
-/** What stands above the text: what the person needs to know before they read it. */
+/** What stands above the text: what the person needs to know before they read it, closed by one rule that sets it apart from the text. No rule when nothing stands there: the fields already have one under them. */
 function aheadOfText(item: ItemDetail, lastSeen: string | undefined, topLines: readonly Line[]): Block[] {
   const { login } = item.team;
   const { requested, decided } = item;
@@ -110,7 +110,7 @@ function aheadOfText(item: ItemDetail, lastSeen: string | undefined, topLines: r
   if (latest !== undefined && item.revised) blocks.push(heading(words.changedSinceRequest(latest.by, login)), changedBlock(words.changedSince(item.before, item.text)));
   if (item.otherFiles.length > 0) blocks.push(heading(words.OTHER_FILES), sentence(words.OTHER_FILES_TOO), { kind: "lines", lines: movedIn(asWritten(item.otherFiles)) });
   if (topLines.length > 0) blocks.push(heading(words.ALSO_AT_THE_TOP), { kind: "lines", lines: topLines });
-  return blocks;
+  return blocks.length === 0 ? blocks : [...blocks, { kind: "rule" }];
 }
 
 /** What is particular to one showing of an item. */
