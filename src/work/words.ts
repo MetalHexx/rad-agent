@@ -277,8 +277,20 @@ export function acceptWaiting(o: { approved: boolean; asked: readonly string[]; 
   return `${first} ${second} ${o.url}`;
 }
 
+/**
+ * A notice the person has already read on screen, as the agent is told it: said back a second time it is the same news twice.
+ * Only for a success; a failure goes to the agent as it is, which has to explain it.
+ */
+export const readOnScreen = (text: string): string => `The person has read this on screen: ${text} Don't repeat it: one short line at most.`;
+
 export const NO_CHANGES_GIVEN = "Say at least one change, so the person knows what to do. Nothing was sent.";
-export const changesRequested = (author: string, count: number): string => `Asked ${clean(author)} for ${plural(count, "change", "changes")}.`;
+/**
+ * For the agent only: it says what happened and that it is finished, in plain statements, because a hint of something
+ * pending gets repeated as if it were. True of its one caller, the `request_changes` action, which confirms on screen first.
+ */
+export const changesRequested = (author: string, count: number): string =>
+  `Sent to GitHub after the person confirmed the list on screen. ${clean(author)} was asked for ${plural(count, "change", "changes")} and will see it in /work. ` +
+  "No further step is left for the person; one short line from you is enough.";
 export const requestChangesRefused = (quoted: string): string => `GitHub wouldn't take it${quoted === "" ? "" : `: ${quoted}`}. No changes were requested.`;
 /** A list of changes as it is written on GitHub. `numberedLines` (`written.ts`) reads them back. */
 export const numbered = (changes: readonly string[]): string => changes.map((change, index) => `${index + 1}. ${change}`).join("\n");
@@ -405,6 +417,9 @@ export const NOT_WHAT_THEY_SAW = "Nothing was sent: the text changed since the p
 export const COULDNT_DO = "That didn't work, and what it did is not known. Look at the item again before trying anything else.";
 export const SAID_NO = "The person said no. Nothing was done.";
 export const NO_DOMAINS_KEPT = "No registry is connected, so the domains were left out.";
+/** With a search's rows: a person says "the spreadsheet one", and more than one intent may fit. Words only; the box before anything is sent stays the last check. */
+export const NARROW_FIRST =
+  "If it isn't certain which one they mean, say which you found (title, who asked, date) and let them confirm before you write or send anything for it. Open it on their screen only if they want to read it.";
 
 export const SAVE_OVER_TITLE = "Save over someone else's intent?";
 export const saveOverMessage = (title: string, author: string): string => `"${titleWords(title)}" was asked for by ${clean(author)}. Save a new version over it?`;

@@ -61,10 +61,12 @@ describe("what goes with an item that is handed over", () => {
     );
   });
 
-  it("has the agent ask what needs to change for Request changes, and names who will see it", () => {
-    expect(handOverText("request-changes", item())).toBe(
-      "dana-reyes wants to request changes on this work item, which erin-ng asked for. Ask what needs to change unless they have said. Write it up as the instructions below say, show it, and when they agree send it with work_item (action request_changes). That shows it to them once more on screen for a yes before erin-ng sees anything.",
+  it("has the agent ask what needs to change for Request changes, and says the person confirms it on screen", () => {
+    const told = handOverText("request-changes", item());
+    expect(told).toBe(
+      "dana-reyes wants to request changes on this work item, which erin-ng asked for. Ask what needs to change unless they have said. Write it up as the instructions below say, show it, and when they agree send it with work_item (action request_changes). Sending it brings up a box on dana-reyes's screen, and erin-ng gets the list only if dana-reyes says yes there.",
     );
+    expect(told).not.toContain("once more");
   });
 
   const SAVE = "Show the new text and ask whether it reads right. Save it only after they say yes, with work_item (action save, with this id).";

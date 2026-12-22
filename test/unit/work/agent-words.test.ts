@@ -1,11 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { itemForAgent, openedForAgent, savedForAgent, type AgentItem } from "../../../src/work/agent-words.js";
+import { foundWords, itemForAgent, openedForAgent, savedForAgent, type AgentItem, type FoundRow, type Opened } from "../../../src/work/agent-words.js";
+import { NARROW_FIRST } from "../../../src/work/words.js";
 
 const URL = "https://github.com/Acme/team/pull/1";
 
 /** An intent as the agent is given it, waiting for a decision unless `over` says otherwise. */
 const agentReads = (over: Partial<AgentItem>): string =>
   itemForAgent({ id: "2026-12-17-t", author: "erin-ng", state: "waiting", text: "Body\n", url: URL, revised: false, history: [], ...over });
+
+describe("what a search tells the agent about the intents it found", () => {
+  const row: FoundRow = { id: "2026-12-17-export", title: "Export to a spreadsheet", who: "erin-ng", date: "2026-12-17", state: "waiting", domains: [] };
+  const found = (items: readonly FoundRow[], total = items.length) => ({ items, total, looked: total, of: total });
+
+  it("asks it to say which one it found and let the person confirm, before it writes or sends anything", () => {
+    for (const items of [[row], [row, { ...row, id: "2026-12-18-export-csv" }]]) expect(foundWords(found(items), 1)).toContain(NARROW_FIRST);
+    expect(NARROW_FIRST).toMatch(/which one/);
+    expect(NARROW_FIRST).toMatch(/title, who asked, date/);
+    expect(NARROW_FIRST).toMatch(/before you write or send anything/);
+    expect(NARROW_FIRST).toMatch(/only if they want to read it/);
+  });
+
+  it("says it once, ahead of the rows, so the rows stay the last thing", () => {
+    const words = foundWords(found([row]), 1);
+    expect(words.split(NARROW_FIRST)).toHaveLength(2);
+    expect(words.indexOf(NARROW_FIRST)).toBeLessThan(words.indexOf(row.id));
+  });
+
+  it("says nothing of it when nothing was found, or the page is past the end", () => {
+    expect(foundWords(found([]), 1)).not.toContain(NARROW_FIRST);
+    expect(foundWords(found([], 12), 4)).not.toContain(NARROW_FIRST);
+  });
+});
 
 describe("the changes that were asked for, as the agent reads them", () => {
   it("says so when the request for changes has no text", () => {
@@ -96,8 +121,35 @@ describe("what the agent is told once an intent was on screen", () => {
   it("is what the person did, and who speaks next", () => {
     expect(openedForAgent({ kind: "closed" })).toBe("The person closed the panel. No decision was made.");
     expect(openedForAgent({ kind: "handed over", action: "request-changes" })).toBe("The person chose Request changes. The next message says what to do; say nothing until then.");
-    expect(openedForAgent({ kind: "done", text: "Declined." })).toBe("Declined.");
     expect(openedForAgent({ kind: "not done", text: "GitHub said no." })).toBe("GitHub said no.");
+  });
+
+  it("gives a notice the person has read as read, so that the agent says it once at most", () => {
+    const notice = "Submitted to dana-reyes and sam-ortiz. They'll see it in /work.";
+    const toldAfterSave = savedForAgent(saved, { kind: "done", text: notice });
+    for (const told of [openedForAgent({ kind: "done", text: notice }), toldAfterSave]) {
+      expect(told).toContain(notice);
+      expect(told).toMatch(/has read this on screen/);
+      expect(told).toMatch(/Don't repeat it: one short line at most\.$/);
+      expect(told).not.toMatch(/Nothing was done/);
+    }
+    expect(toldAfterSave).toBe(`${lead} ${openedForAgent({ kind: "done", text: notice })}`);
+  });
+
+  it("gives a failure as it is, with no talk of what was read", () => {
+    for (const told of [openedForAgent({ kind: "not done", text: "GitHub said no." }), savedForAgent(saved, { kind: "not done", text: "GitHub said no." })]) {
+      expect(told).toContain("GitHub said no.");
+      expect(told).not.toMatch(/read this on screen|Don't repeat/);
+    }
+  });
+
+  it("never tells the agent to do anything over, whatever came of it", () => {
+    const kinds: Opened[] = [{ kind: "closed" }, { kind: "handed over", action: "revise" }, { kind: "done", text: "Accepted." }, { kind: "not done", text: "GitHub said no." }, { kind: "unseen", text: "T" }];
+    for (const opened of kinds) {
+      for (const told of [openedForAgent(opened), savedForAgent(saved, opened)]) {
+        expect(told.replace("Don't save it again", ""), opened.kind).not.toMatch(/again|redo|retry|re-?send/i);
+      }
+    }
   });
 
   it("is the intent as data when there was no screen", () => {
@@ -109,7 +161,6 @@ describe("what the agent is told once an intent was on screen", () => {
   it("says after a save that it is saved, whatever came of it, so that it isn't saved again", () => {
     expect(savedForAgent(saved, { kind: "closed" })).toBe(`${lead} The person closed the panel. No decision was made. It's in /work. Don't save it again.`);
     expect(savedForAgent(saved, { kind: "handed over", action: "revise" })).toBe(`${lead} The person chose Revise. The next message says what to do; say nothing until then.`);
-    expect(savedForAgent(saved, { kind: "done", text: "Submitted to dana-reyes." })).toBe(`${lead} The person then chose: Submitted to dana-reyes.`);
     expect(savedForAgent(saved, { kind: "not done", text: "Nothing was done." })).toBe(`${lead} Don't save it again. What came after that didn't work: Nothing was done.`);
     expect(savedForAgent({ ...saved, started: true, notes: ["The domains were left out."] }, { kind: "closed" })).toMatch(/^Started ".*\. The domains were left out\. The person closed/);
   });

@@ -81,7 +81,7 @@ export function handOverText(what: HandedOver, item: ItemDetail): string {
       return (
         `${person} wants to request changes on this work item, which ${author} asked for. Ask what needs to change unless they have said. ` +
         "Write it up as the instructions below say, show it, and when they agree send it with work_item (action request_changes). " +
-        `That shows it to them once more on screen for a yes before ${author} sees anything.`
+        `Sending it brings up a box on ${person}'s screen, and ${author} gets the list only if ${person} says yes there.`
       );
     case "revise": {
       const todo =

@@ -7,7 +7,7 @@ import type { ChangedLine } from "./changes.js";
 import type { HistoryEntry } from "./history.js";
 import type { HandedOver, WorkState } from "./state.js";
 import { cleanBlock, dataBlock, titleWords } from "./text.js";
-import { CHANGE_WORDS, LABELS, STATE_SHORT, changedLine, changedSince, didWords, plural, requestedText, stateWords, unreadableWords, type Decider } from "./words.js";
+import { CHANGE_WORDS, LABELS, NARROW_FIRST, STATE_SHORT, changedLine, changedSince, didWords, plural, readOnScreen, requestedText, stateWords, unreadableWords, type Decider } from "./words.js";
 
 /** What the agent reads of one item: the facts as fixed words, and the text, the requested changes, what changed since and the history as data. */
 export interface AgentItem {
@@ -70,7 +70,7 @@ export function foundWords(found: { items: readonly FoundRow[]; total: number; l
       `${clean(row.id)} | ${titleWords(row.title)} | ${clean(row.who)} | ${clean(row.date)} | ${STATE_SHORT[row.state]} | ${row.domains.length === 0 ? "no domains" : row.domains.map(clean).join(", ")}${row.excerpt === undefined ? "" : ` | ${oneLineOf(row.excerpt, 200)}`}`,
   );
   const more = page < pages ? ` Ask for page ${page + 1} to see more.` : "";
-  return `${plural(found.total, "item matches", "items match")}; page ${page} of ${pages}. ${scope}${more}\n${dataBlock("The items found: id, title, who asked, date, state, domains", rows.join("\n"))}`;
+  return `${plural(found.total, "item matches", "items match")}; page ${page} of ${pages}. ${scope}${more} ${NARROW_FIRST}\n${dataBlock("The items found: id, title, who asked, date, state, domains", rows.join("\n"))}`;
 }
 
 /** How it went once an intent was put in front of the person. */
@@ -93,7 +93,9 @@ export function openedForAgent(opened: Opened): string {
       return `The person chose ${LABELS[opened.action]}. The next message says what to do; say nothing until then.`;
     case "unseen":
       return dataBlock("There is no screen here, so the person hasn't seen this", opened.text);
-    default:
+    case "done":
+      return readOnScreen(opened.text);
+    case "not done":
       return opened.text;
   }
 }
@@ -104,8 +106,6 @@ export function savedForAgent(o: { started: boolean; title: string; id: string; 
   switch (opened.kind) {
     case "closed":
       return `${saved} ${CLOSED} It's in /work. Don't save it again.`;
-    case "done":
-      return `${saved} The person then chose: ${opened.text}`;
     case "not done":
       return `${saved} Don't save it again. What came after that didn't work: ${opened.text}`;
     default:

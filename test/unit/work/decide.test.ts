@@ -6,7 +6,7 @@ import { accept, askToLook, decline, requestChanges, submit } from "../../../src
 import { documentPathOf, branchOf } from "../../../src/work/id.js";
 import { actionsFor, fetchItem } from "../../../src/work/item.js";
 import { saveWork, startWork } from "../../../src/work/save.js";
-import { declineMessage, requestChangesMessage } from "../../../src/work/words.js";
+import { changesRequested, declineMessage, requestChangesMessage } from "../../../src/work/words.js";
 import { DAY, SOLO, TEAM, read, seed, setup, type Harness } from "./harness.js";
 
 const ID = "2026-12-17-claim-status";
@@ -45,7 +45,7 @@ describe("the whole cycle on GitHub", () => {
     const asDana = await read(h, ID);
     expect(actionsFor(asDana)).toEqual(["accept", "request-changes", "ask", "decline", "github", "close"]);
     const requested = await requestChanges(asDana, ["Say what counts as a claim", "Name an owner"], h.env());
-    expect(requested).toEqual({ ok: true, text: "Asked erin-ng for 2 changes." });
+    expect(requested).toEqual({ ok: true, text: changesRequested("erin-ng", 2) });
     expect(h.repo.pulls[0]!.reviews.at(-1)).toMatchObject({ user: "dana-reyes", state: "CHANGES_REQUESTED", body: "1. Say what counts as a claim\n2. Name an owner", commit: h.repo.head(`work/${ID}`) });
 
     h.as("erin-ng");

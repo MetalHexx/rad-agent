@@ -332,7 +332,9 @@ describe("work_item: request_changes and look", () => {
     const t = build("dana-reyes");
     await t.item({ action: "read", id: ID });
     t.answers.confirm.push(true);
-    expect(await t.item(request)).toBe("Asked erin-ng for 2 changes.");
+    const told = await t.item(request);
+    expect(told).toBe(words.changesRequested("erin-ng", 2));
+    expect(told).toMatch(/^Sent to GitHub .*erin-ng was asked for 2 changes/);
     expect((await read(h, ID)).state).toBe("needs-revision");
   });
 
@@ -372,7 +374,7 @@ describe("work_item: request_changes and look", () => {
     expect(t.confirms).toEqual([]);
     expect((await read(h, ID)).state).toBe("waiting");
     // Now they have seen it.
-    expect(await t.item(request)).toBe("Asked erin-ng for 2 changes.");
+    expect(await t.item(request)).toBe(words.changesRequested("erin-ng", 2));
   });
 
   it("says the changes are still in the chat when GitHub can't be reached", async () => {

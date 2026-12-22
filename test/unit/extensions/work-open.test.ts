@@ -130,7 +130,7 @@ describe("how it went", () => {
     t.answers.confirm.push(true);
     const show = { action: "show", id: ID };
     expect(await t.item(show)).toBe("The person chose Request changes. The next message says what to do; say nothing until then.");
-    expect(await t.item(show)).toMatch(/^Accepted: Claim status is now part of the team's work\./);
+    expect(await t.item(show)).toMatch(/^The person has read this on screen: Accepted: Claim status is now part of the team's work\..*Don't repeat it/);
     expect(await t.item({ ...show, id: "2026-12-17-nothing" })).toBe(GONE);
   });
 
@@ -148,7 +148,7 @@ describe("how it went", () => {
     t.answers.select.push(pick("revise"), pick("submit"));
     const text = { action: "save", title: "Claim status", text: BODY };
     expect(await t.item(text)).toBe(`Started "Claim status" as ${ID}. The person chose Revise. The next message says what to do; say nothing until then.`);
-    expect(await t.item({ ...text, id: ID, text: "New text\n" })).toMatch(new RegExp(`^Saved "Claim status" as ${ID}\\. The person then chose: Submitted to dana-reyes and sam-ortiz\\.`));
+    expect(await t.item({ ...text, id: ID, text: "New text\n" })).toMatch(new RegExp(`^Saved "Claim status" as ${ID}\\. .*has read this on screen: Submitted to dana-reyes and sam-ortiz\\. .*Don't repeat it`));
   });
 });
 

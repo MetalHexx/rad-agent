@@ -3,6 +3,7 @@ import { PRODUCT } from "../../../src/product.js";
 import {
   askComment,
   boardNotice,
+  changesRequested,
   didWords,
   handedOverWords,
   listLabel,
@@ -126,6 +127,18 @@ describe("what the person is told about an action", () => {
     expect(handedOverWords("revise", { author, next: "submit" })).toBe("The agent will revise this with you. Nothing is submitted until you choose Submit.");
     expect(handedOverWords("revise", { author, next: "accept" })).toBe("The agent will revise this with you. Nothing is accepted until you choose Accept.");
     expect(handedOverWords("revise", { author })).toBe("The agent will revise this with you.");
+  });
+});
+
+describe("what the agent is told once changes were requested", () => {
+  it.each([[1, "1 change"], [2, "2 changes"]])("says it was sent, to whom, how many, where they see it and that nothing is left to do: %i", (count, many) => {
+    const told = changesRequested("erin-ng", count);
+    expect(told).toMatch(/^Sent to GitHub after the person confirmed the list on screen\./);
+    expect(told).toContain(`erin-ng was asked for ${many}`);
+    expect(told).toMatch(/see it in \/work/);
+    expect(told).toMatch(/No further step is left for the person/);
+    expect(told).toMatch(/one short line from you is enough\.$/);
+    expect(told).not.toMatch(/Nothing|until|before/i);
   });
 });
 
