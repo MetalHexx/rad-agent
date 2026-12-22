@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { isRepoName, repoFromAddress, sameLogin } from "../../../src/github/address.js";
+import { isLogin, isRepoName, repoFromAddress, sameLogin } from "../../../src/github/address.js";
+
+describe("isLogin", () => {
+  it("accepts a login with letters, digits, hyphens and underscores (a managed company account has one)", () => {
+    for (const text of ["dana-reyes", "Dana", "jane_acme", "a", "x".repeat(39)]) expect(isLogin(text)).toBe(true);
+  });
+
+  it("refuses anything else", () => {
+    for (const text of ["", "jane acme", "jane/acme", "@jane", "jane.acme", "x".repeat(40), "jane\n"]) expect(isLogin(text)).toBe(false);
+  });
+});
 
 describe("repoFromAddress", () => {
   it.each([

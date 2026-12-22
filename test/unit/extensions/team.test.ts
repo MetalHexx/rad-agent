@@ -199,6 +199,16 @@ describe("/team, connected", () => {
     expect(permissionChecks()).toBe(1);
   });
 
+  it("adds someone whose GitHub name has an underscore, as a managed company account does", async () => {
+    world.addUser("jane_acme");
+    world.repo(REPO).access["jane_acme"] = "write";
+    const s = start("dana-reyes", { select: [words.OPTION_ADD, words.OPTION_MEMBER, words.OPTION_APPROVE_NOW], input: ["jane_acme", ""], confirm: [true] });
+    await s.run();
+    expect(s.notes()).toEqual(["Done. jane_acme is on the team."]);
+    expect(world.repo(REPO).file("team/team.yml")).toMatch(/github: jane_acme\n/);
+    expect(permissionChecks()).toBe(1);
+  });
+
   it.each([
     ["removing", { select: [words.OPTION_REMOVE, pick("Dana Reyes")] }],
     ["demoting", { select: [words.OPTION_ROLES, pick("Dana Reyes")], input: [""] }],

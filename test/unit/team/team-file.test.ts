@@ -59,6 +59,10 @@ describe("reading the team file", () => {
     ]);
   });
 
+  it("reads a GitHub name with an underscore, as a managed company account has", () => {
+    expect(read("members:\n  - github: jane_acme\n    roles: [product-owner]\n").members).toEqual([{ name: "jane_acme", github: "jane_acme", roles: ["product-owner"] }]);
+  });
+
   it("skips what it does not know, whatever YAML it holds", () => {
     const team = read(
       [

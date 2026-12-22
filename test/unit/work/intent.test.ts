@@ -56,6 +56,10 @@ describe("readIntent", () => {
     });
   });
 
+  it("reads an asker whose GitHub name has an underscore", () => {
+    expect(readIntent("---\ntitle: Claim status\nasked_by: jane_acme\n---\n\n# Claim status\n")).toMatchObject({ askedBy: "jane_acme" });
+  });
+
   it("reads a heading from a very long line in one pass", () => {
     expect(readIntent(`# a${" ".repeat(100_000)}x`)?.title.length).toBeGreaterThan(1);
     expect(readIntent(`# a ${"#".repeat(100_000)}`)?.title).toBe("a");

@@ -3,8 +3,9 @@ const REPO_NAME = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 // A GitHub address for a repo: `[https://][www.]github.com/owner/name` or `git@github.com:owner/name`, with an optional `.git` and trailing slash.
 const GITHUB_ADDRESS = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|git@github\.com:)([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i;
 
-// An account or organization name as GitHub allows one.
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
+// An account name as GitHub allows one. A managed company account (`name_company`) has an underscore. The owner part of a
+// repo address above has none yet, so a repo owned by such an account can't be named here; an organization has no underscore.
+const LOGIN = /^[A-Za-z0-9_-]{1,39}$/;
 
 /** Whether `text` could be a GitHub login. */
 export function isLogin(text: string): boolean {

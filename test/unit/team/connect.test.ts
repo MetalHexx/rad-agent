@@ -220,6 +220,16 @@ describe("setting up a repo that has no team file", () => {
     expect(readSeen(dir, "Acme/team")?.productOwner).toBe(false);
   });
 
+  it("lists a named product owner whose GitHub name has an underscore, as a managed company account does", async () => {
+    world.addUser("jane_acme");
+    const repo = world.addRepo("Acme/team", { files: { "README.md": "x" }, access: { ...WRITER, jane_acme: "write" } });
+    await run(person(world, { select: [words.OPTION_HAVE], input: ["Acme/team", "@jane_acme"], confirm: [true] }).ui);
+    expect(teamOf(repo.file("team/team.yml")).members).toEqual([
+      { name: "jane_acme", github: "jane_acme", roles: [PRODUCT_OWNER] },
+      { name: "casey", github: "casey", roles: [] },
+    ]);
+  });
+
   it.each([
     ["has only read access", "reader-ray", "reader-ray can't write"],
     ["is not on GitHub", "no-such-person", "isn't a GitHub account"],
@@ -295,6 +305,14 @@ describe("creating a repo for the team", () => {
     expect(await run(ui)).toEqual({ kind: "not-now" });
     expect(seen.selects[1]!.options).toEqual(["casey", "acme-co", words.OPTION_ANOTHER]);
     expect(world.requests.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  it("does not offer a managed company account's own name as the owner, which a repo address cannot hold", async () => {
+    world.login = "jane_acme";
+    world.addOrg("acme-co");
+    const { ui, seen } = person(world, { select: [words.OPTION_CREATE, undefined] });
+    expect(await run(ui)).toEqual({ kind: "not-now" });
+    expect(seen.selects[1]!.options).toEqual(["acme-co", words.OPTION_ANOTHER]);
   });
 
   it("creates it under an organization, with the chosen name", async () => {

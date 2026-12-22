@@ -437,6 +437,16 @@ describe("requesting changes, declining and asking", () => {
     expect((await askToLook(await read(h, ID), "dana-reyes", undefined, h.env())).ok).toBe(true);
   });
 
+  it("asks someone whose GitHub name has an underscore, as a managed company account does", async () => {
+    const h = setup();
+    h.repo.access["jane_acme"] = "write";
+    await seed(h, ID, { author: "erin-ng" });
+    h.as("dana-reyes");
+    const asked = await askToLook(await read(h, ID), "@jane_acme", undefined, h.env());
+    expect(asked.ok).toBe(true);
+    expect(h.repo.pulls[0]!.requested).toEqual(["jane_acme"]);
+  });
+
   it("lets an owner who was already asked to look again be asked, while another's request still stands", async () => {
     const h = setup();
     await seed(h, "2026-12-10-two-owners", { author: "erin-ng" });

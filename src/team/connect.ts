@@ -106,8 +106,13 @@ export async function connectRepo(ui: Dialogs, o: ConnectEnv, repo: string): Pro
   return setUp(ui, o, now, owner, false);
 }
 
+/** The repo's name when the person doesn't choose one. */
+const SUGGESTED_NAME = `${PRODUCT.command}-team`;
+
 async function chooseOwner(ui: Dialogs, o: ConnectEnv, who: { login: string; orgs: string[] }): Promise<string | ConnectOutcome> {
-  const picked = await ui.select(words.OWNER_TITLE, [who.login, ...who.orgs, words.OPTION_ANOTHER]);
+  // A repo address has no underscore in its owner, so a managed company account's own name (`name_company`) can't hold the new repo.
+  const owners = [who.login, ...who.orgs].filter((owner) => isRepoName(`${owner}/${SUGGESTED_NAME}`));
+  const picked = await ui.select(words.OWNER_TITLE, [...owners, words.OPTION_ANOTHER]);
   if (picked === undefined) return NOT_NOW;
   if (picked !== words.OPTION_ANOTHER) return picked;
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
@@ -129,12 +134,11 @@ async function createNew(ui: Dialogs, o: ConnectEnv): Promise<ConnectOutcome> {
   const owner = await chooseOwner(ui, o, who.value);
   if (typeof owner !== "string") return owner;
 
-  const suggestion = `${PRODUCT.command}-team`;
   let name: string | undefined;
   for (let attempt = 0; attempt < 2 && name === undefined; attempt += 1) {
-    const typed = await ui.input(words.NAME_TITLE, suggestion);
+    const typed = await ui.input(words.NAME_TITLE, SUGGESTED_NAME);
     if (typed === undefined) return NOT_NOW;
-    const candidate = typed.trim() === "" ? suggestion : typed.trim();
+    const candidate = typed.trim() === "" ? SUGGESTED_NAME : typed.trim();
     if (isRepoName(`${owner}/${candidate}`)) name = candidate;
     else ui.notify(words.BAD_NAME, "warning");
   }

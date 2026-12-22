@@ -26,6 +26,7 @@ describe("fetchRepoAccess", () => {
 describe("fetchLogin", () => {
   it("returns a valid login and rejects a malformed one", async () => {
     expect(await fetchLogin(real(recorder(() => json({ login: "ann-1" })).fetch))).toBe("ann-1");
+    expect(await fetchLogin(real(recorder(() => json({ login: "jane_acme" })).fetch))).toBe("jane_acme");
     for (const login of ["a b", "", "x".repeat(40), 5, HOSTILE]) {
       expect(await kindOf(fetchLogin(real(recorder(() => json({ login })).fetch)))).toBe("bad-response");
     }
@@ -58,6 +59,10 @@ describe("fetchUser", () => {
     const { fetch, calls } = recorder(() => json({ login: "Ann-Lee" }));
     expect(await fetchUser(real(fetch), "ann lee/../x")).toBe("Ann-Lee");
     expect(calls[0]!.url).toBe(`${GITHUB_API}/users/ann%20lee%2F..%2Fx`);
+  });
+
+  it("returns a login with an underscore, as a managed company account has", async () => {
+    expect(await fetchUser(real(recorder(() => json({ login: "jane_acme" })).fetch), "jane_acme")).toBe("jane_acme");
   });
 
   it("is undefined when there is no such account, and rejects a malformed login", async () => {
