@@ -134,6 +134,22 @@ function earlierFacts(previous: string | undefined): { known: Map<string, string
 }
 
 /**
+ * `text` without the copies of the top block that open it, one after the other. The agent is shown the whole document
+ * and may save it back whole, but `writeIntent` writes the top block itself, from the title, the domains and the
+ * document it replaces: what a copy says is never used, so a copy only stands twice. A block counts only when the facts
+ * reader takes it for one; a rule and prose, a `---` further down and lines that are not facts stay as they are.
+ */
+export function withoutTopBlock(text: string): string {
+  let rest = text;
+  for (;;) {
+    const { facts, body } = splitFacts(rest.replace(/^(?:[ \t]*\r?\n)+/, ""));
+    const keys = keysIn(facts, 0, facts.length);
+    if (!keys.ok || keys.keys.length === 0) return rest;
+    rest = body;
+  }
+}
+
+/**
  * The document for `i`. Facts of `previous` that this code does not know are kept as they were, and so are the
  * author and the date when `i` carries none (a person's own line is never dropped for being unreadable).
  */
@@ -147,6 +163,6 @@ export function writeIntent(i: Intent, previous?: string): string {
   else lines.push(...(earlier.known.get("date") ?? []));
   if (domains.length > 0) lines.push(`domains: [${domains.map(flowItem).join(", ")}]`);
   lines.push(...earlier.other, "---");
-  const body = i.body.replace(/^(?:[ \t]*\r?\n)+/, "");
+  const body = withoutTopBlock(i.body).replace(/^(?:[ \t]*\r?\n)+/, "");
   return `${lines.join("\n")}\n${body === "" ? "" : `\n${body.endsWith("\n") ? body : `${body}\n`}`}`;
 }

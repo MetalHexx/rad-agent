@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readIntent, writeIntent } from "../../../src/work/intent.js";
+import { readIntent, withoutTopBlock, writeIntent } from "../../../src/work/intent.js";
 
 const DOC = `---
 version: 1
@@ -95,5 +95,59 @@ describe("writeIntent", () => {
   it("puts the text after one blank line and ends with a line break", () => {
     expect(writeIntent({ version: 1, title: "T", domains: [], body: "\n\nHello" })).toBe("---\nversion: 1\ntitle: T\n---\n\nHello\n");
     expect(writeIntent({ version: 1, title: "T", domains: [], body: "" })).toBe("---\nversion: 1\ntitle: T\n---\n");
+  });
+});
+
+/** The top block as the agent is shown it, and may save it back with the text. */
+const COPY = "---\nversion: 1\ntitle: Claim status\nasked_by: dana-reyes\ndate: 2026-12-17\n---\n";
+
+describe("withoutTopBlock", () => {
+  it("removes a copy of the top block at the start of the text, and nothing else", () => {
+    expect(withoutTopBlock(`${COPY}\n# Claim status\n\nText.\n`)).toBe("\n# Claim status\n\nText.\n");
+  });
+
+  it("removes it after blank lines, and a copy that is written with Windows line breaks", () => {
+    expect(withoutTopBlock(`\n \n${COPY}Text.\n`)).toBe("Text.\n");
+    expect(withoutTopBlock("---\r\nversion: 1\r\ntitle: T\r\n---\r\n\r\nText.\r\n")).toBe("\r\nText.\r\n");
+  });
+
+  it("removes every copy that stands at the start, so that doing it again changes nothing", () => {
+    const once = withoutTopBlock(`${COPY}${COPY}\nText.\n`);
+    expect(once).toBe("\nText.\n");
+    expect(withoutTopBlock(once)).toBe(once);
+  });
+
+  it("leaves a text that has no top block exactly as it is", () => {
+    for (const text of ["", "Text.\n", "\n\n# Title\n\nText.\n", "version: 1\ntitle: T\n", "No rule here\n---\nversion: 1\n---\n"]) expect(withoutTopBlock(text)).toBe(text);
+  });
+
+  it("leaves a rule, a block that is not facts, an empty one and one that is never closed", () => {
+    for (const text of [
+      "---\n\nSome words, then a rule.\n\n---\nMore.\n",
+      "---\nA line of prose, not a fact.\n---\nMore.\n",
+      "---\n---\nMore.\n",
+      "---\nversion: 1\ntitle: T\n\nNever closed.\n",
+    ]) expect(withoutTopBlock(text)).toBe(text);
+  });
+});
+
+describe("writeIntent, given the whole document as the text", () => {
+  it("writes the top block once, from the title and the document it replaces, never from the copy", () => {
+    const copy = "---\nversion: 1\ntitle: A title the agent changed in the copy\nasked_by: someone-else\ndate: 2020-01-01\ntested_by: nobody\n---\n";
+    const text = writeIntent({ version: 1, title: "Claim status, revised", domains: [], body: `${copy}\nNew text.\n` }, DOC);
+    expect(text.match(/^version: /gm)).toHaveLength(1);
+    expect(text).toContain("title: Claim status, revised");
+    expect(text).toContain("asked_by: dana-reyes");
+    expect(text).toContain("date: 2026-12-17");
+    expect(text).toContain("reviewer: sam-ortiz");
+    expect(text).not.toMatch(/someone-else|2020-01-01|nobody|changed in the copy/);
+    expect(readIntent(text)).toMatchObject({ title: "Claim status, revised", askedBy: "dana-reyes", body: "New text.\n" });
+  });
+
+  it("writes what it wrote before for a text that has no top block, and the same again when the result is written again", () => {
+    const intent = { version: 1, title: "T", domains: [], body: "Hello\n" };
+    const text = writeIntent(intent);
+    expect(text).toBe("---\nversion: 1\ntitle: T\n---\n\nHello\n");
+    expect(writeIntent({ ...intent, body: text })).toBe(text);
   });
 });

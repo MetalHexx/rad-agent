@@ -167,6 +167,21 @@ describe("work_item: save", () => {
     expect(t.session.read.get(ID)).toBe((await read(h, ID)).blob);
   });
 
+  it("writes the top block once when the agent saves the whole document back, for a new item and over one", async () => {
+    const t = build("erin-ng");
+    const whole = (body: string) => `---\nversion: 1\ntitle: Claim status\nasked_by: erin-ng\ndate: 2026-12-17\n---\n\n${body}`;
+    await t.item({ action: "save", title: "Claim status", text: whole("# Claim status\n\nFirst.\n") });
+    expect(documentOf(ID)!.match(/^version: /gm)).toHaveLength(1);
+    expect(documentOf(ID)).toContain("First.");
+    await t.item({ action: "read", id: ID });
+    await t.item({ action: "save", id: ID, title: "Claim status", text: whole("# Claim status\n\nSecond.\n") });
+    const saved = documentOf(ID)!;
+    expect(saved.match(/^version: /gm)).toHaveLength(1);
+    expect(saved.match(/^---$/gm)).toHaveLength(2);
+    expect(saved).toContain("Second.");
+    expect(saved).not.toContain("First.");
+  });
+
   it("needs a screen, a title and a text, and writes nothing without them", async () => {
     const before = repoState(h);
     expect(await build("erin-ng", { mode: "print" }).item({ action: "save", title: "T", text: "x" })).toBe(words.NO_SCREEN);

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { GitHubError } from "../../../src/github/client.js";
 import { accept, decline, submit } from "../../../src/work/decide.js";
+import type { ItemDetail } from "../../../src/work/item.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
 import { readIntent } from "../../../src/work/intent.js";
 import { saveWork, startWork } from "../../../src/work/save.js";
 import { DAY, SOLO, read, setup, type Harness } from "./harness.js";
 
 const ID = "2026-12-17-claim-status";
+/** The top block as the agent is shown it, once for each time it copied it. */
+const copies = (count: number): string => "---\nversion: 1\ntitle: Claim status\nasked_by: erin-ng\ndate: 2026-12-17\n---\n\n".repeat(count);
 
 async function started(h: Harness, title = "Claim status", body = "Text\n") {
   const result = await startWork(h.src, { title, body }, DAY);
@@ -26,6 +29,27 @@ describe("startWork", () => {
     expect(h.repo.commitCount(branchOf(ID))).toBe(h.repo.commitCount("main") + 1);
     expect(readIntent(h.repo.file(documentPathOf(ID), branchOf(ID))!)).toMatchObject({ title: "Claim status", askedBy: "erin-ng", date: "2026-12-17", body: "Text\n" });
     expect(item).toMatchObject({ state: "draft", author: "erin-ng" });
+  });
+
+  it("writes the top block once when the text it is given is the whole document", async () => {
+    const h = setup();
+    h.as("erin-ng");
+    const whole = "---\nversion: 1\ntitle: Claim status\nasked_by: erin-ng\ndate: 2026-12-17\n---\n\n# Claim status\n\nText\n";
+    const item = await started(h, "Claim status", whole);
+    const text = h.repo.file(documentPathOf(ID), branchOf(ID))!;
+    expect(text.match(/^---$/gm)).toHaveLength(2);
+    expect(text.match(/^version: /gm)).toHaveLength(1);
+    expect(readIntent(text)).toMatchObject({ title: "Claim status", askedBy: "erin-ng", body: "# Claim status\n\nText\n" });
+    expect(item.intent.body).toBe("# Claim status\n\nText\n");
+  });
+
+  it.each([2, 3])("writes no top block of the text's own when it opens with %i of them", async (count) => {
+    const h = setup();
+    h.as("erin-ng");
+    await started(h, "Claim status", `${copies(count)}# Claim status\n\nText\n`);
+    const text = h.repo.file(documentPathOf(ID), branchOf(ID))!;
+    expect(text.match(/^version: /gm)).toHaveLength(1);
+    expect(readIntent(text)).toMatchObject({ title: "Claim status", askedBy: "erin-ng", body: "# Claim status\n\nText\n" });
   });
 
   it("numbers a name that is taken: by a branch, a folder on main or a declined pull request", async () => {
@@ -113,6 +137,51 @@ describe("saveWork", () => {
     expect(h.repo.pulls[0]!.title).toBe("Claim status, revised");
     expect(saved.item.title).toBe("Claim status, revised");
     expect(saved.item.id).toBe(ID);
+  });
+
+  it("writes the top block once when the text it is given is the whole document, and keeps the team's own entries once", async () => {
+    const h = setup();
+    h.as("erin-ng");
+    const draft = await started(h);
+    h.repo.write(documentPathOf(ID), draft.text.replace("---\nversion", "---\ntested_by: the QA team\nversion"), branchOf(ID));
+    await submit(await read(h, ID), h.env());
+    const waiting = await read(h, ID);
+    const whole = `${waiting.text.split("\n---\n")[0]}\n---\n\n# Claim status\n\nNew text\n`;
+    expect(whole.match(/^tested_by: /gm)).toHaveLength(1);
+    const saved = await saveWork(h.src, { id: ID, blob: waiting.blob }, { title: "Claim status", body: whole });
+    if (!saved.ok) throw new Error(saved.text);
+    const text = h.repo.file(documentPathOf(ID), branchOf(ID))!;
+    expect(text.match(/^version: /gm)).toHaveLength(1);
+    expect(text.match(/^tested_by: /gm)).toHaveLength(1);
+    expect(readIntent(text)).toMatchObject({ title: "Claim status", askedBy: "erin-ng", date: "2026-12-17", body: "# Claim status\n\nNew text\n" });
+    expect(saved.item.intent.body).toBe("# Claim status\n\nNew text\n");
+  });
+
+  it.each([2, 3])("writes no top block of the text's own when it opens with %i of them", async (count) => {
+    const h = setup();
+    h.as("erin-ng");
+    const draft = await started(h);
+    const saved = await saveWork(h.src, { id: ID, blob: draft.blob }, { title: "Claim status", body: `${copies(count)}# Claim status\n\nNew text\n` });
+    if (!saved.ok) throw new Error(saved.text);
+    const text = h.repo.file(documentPathOf(ID), branchOf(ID))!;
+    expect(text.match(/^version: /gm)).toHaveLength(1);
+    expect(readIntent(text)).toMatchObject({ title: "Claim status", askedBy: "erin-ng", body: "# Claim status\n\nNew text\n" });
+  });
+
+  it("heals a document that already holds its top block twice, whether the agent saves it whole or as the text it reads", async () => {
+    const h = setup();
+    h.as("erin-ng");
+    const draft = await started(h);
+    for (const asBody of [(doc: ItemDetail) => doc.text, (doc: ItemDetail) => doc.intent.body]) {
+      h.repo.write(documentPathOf(ID), `${draft.text.split("\n---\n")[0]}\n---\n\n${copies(1)}# Claim status\n\nText\n`, branchOf(ID));
+      const doubled = await read(h, ID);
+      expect(doubled.text.match(/^version: /gm)).toHaveLength(2);
+      const saved = await saveWork(h.src, { id: ID, blob: doubled.blob }, { title: "Claim status", body: asBody(doubled) });
+      if (!saved.ok) throw new Error(saved.text);
+      const text = h.repo.file(documentPathOf(ID), branchOf(ID))!;
+      expect(text.match(/^version: /gm)).toHaveLength(1);
+      expect(readIntent(text)).toMatchObject({ title: "Claim status", askedBy: "erin-ng", date: "2026-12-17", body: "# Claim status\n\nText\n" });
+    }
   });
 
   it("says so when someone else's save comes right after it", async () => {
