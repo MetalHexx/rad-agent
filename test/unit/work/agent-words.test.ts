@@ -6,7 +6,7 @@ const URL = "https://github.com/Acme/team/pull/1";
 
 /** An intent as the agent is given it, waiting for a decision unless `over` says otherwise. */
 const agentReads = (over: Partial<AgentItem>): string =>
-  itemForAgent({ id: "2026-12-17-t", author: "erin-ng", state: "waiting", text: "Body\n", url: URL, revised: false, history: [], ...over });
+  itemForAgent({ id: "2026-12-17-t", author: "erin-ng", state: "waiting", text: "Body\n", url: URL, requested: [], revised: false, history: [], ...over });
 
 describe("what a search tells the agent about the intents it found", () => {
   const row: FoundRow = { id: "2026-12-17-export", title: "Export to a spreadsheet", who: "erin-ng", date: "2026-12-17", state: "waiting", domains: [] };
@@ -34,15 +34,37 @@ describe("what a search tells the agent about the intents it found", () => {
 
 describe("the changes that were asked for, as the agent reads them", () => {
   it("says so when the request for changes has no text", () => {
-    const forAgent = agentReads({ state: "needs-revision", requestedChanges: { by: "dana-reyes", text: " \n" } });
+    const forAgent = agentReads({ state: "needs-revision", requested: [{ by: "dana-reyes", text: " \n" }] });
     expect(forAgent).toContain("The changes dana-reyes asked for.");
     expect(forAgent).toContain("They didn't say what to change.");
   });
 
   it("says once it was submitted again that they were asked for before that", () => {
-    const forAgent = agentReads({ requestedChanges: { by: "dana-reyes", text: "1. Name an owner" } });
+    const forAgent = agentReads({ requested: [{ by: "dana-reyes", text: "1. Name an owner" }] });
     expect(forAgent).toContain("The changes dana-reyes asked for, before it was submitted again.");
     expect(forAgent).toContain("1. Name an owner");
+  });
+
+  it("is one block of data for each request, newest first, the text of each only in its own", () => {
+    const forAgent = agentReads({
+      state: "needs-revision",
+      requested: [
+        { by: "sam-ortiz", text: "Who is the user?" },
+        { by: "dana-reyes", text: "1. Name an owner" },
+      ],
+    });
+    const blocks = [...forAgent.matchAll(/The changes (\S+) asked for\..*\n(~+)\n([\s\S]*?)\n\2/g)].map(([, by, , text]) => [by, text]);
+    expect(blocks).toEqual([
+      ["sam-ortiz", "Who is the user?"],
+      ["dana-reyes", "1. Name an owner"],
+    ]);
+    expect(forAgent.indexOf("The changes dana-reyes asked for")).toBeLessThan(forAgent.indexOf("The history, oldest first"));
+  });
+
+  it("says of each that they were asked for before it was submitted again, once it was", () => {
+    const forAgent = agentReads({ requested: [{ by: "sam-ortiz", text: "A" }, { by: "dana-reyes", text: "B" }] });
+    expect(forAgent).toContain("The changes sam-ortiz asked for, before it was submitted again.");
+    expect(forAgent).toContain("The changes dana-reyes asked for, before it was submitted again.");
   });
 });
 
@@ -81,9 +103,9 @@ describe("the history", () => {
 });
 
 describe("what the agent is told changed since changes were requested", () => {
-  const requestedChanges = { by: "dana-reyes", text: "1. Name an owner" };
+  const requested = [{ by: "dana-reyes", text: "1. Name an owner" }];
   const before = "---\nversion: 1\ntitle: Old\ndomains: [claims]\n---\n\nNobody owns it.\n\nThe rest.\n";
-  const revised = (now: string, over: Partial<AgentItem> = {}): string => agentReads({ requestedChanges, revised: true, before, text: now, ...over });
+  const revised = (now: string, over: Partial<AgentItem> = {}): string => agentReads({ requested, revised: true, before, text: now, ...over });
   /** What is inside the block, after its first line and between its fences. */
   const inside = (forAgent: string): string => /What changed since dana-reyes requested changes\..*\n(~+)\n([\s\S]*?)\n\1/.exec(forAgent)![2]!;
 
@@ -101,8 +123,19 @@ describe("what the agent is told changed since changes were requested", () => {
     expect(inside(revised(before.replace(/\n\n/g, "\n\n\n")))).toBe("It was saved again, but none of its words changed.");
   });
 
+  it("is one block for the latest of two requests, after both, and says which it is of", () => {
+    const forAgent = revised("---\nversion: 1\ntitle: New\ndomains: [claims]\n---\n\nDana owns it.\n\nThe rest.\n", {
+      requested: [{ by: "sam-ortiz", text: "Who is the user?" }, ...requested],
+    });
+    expect(forAgent.match(/What changed since/g)).toHaveLength(1);
+    expect(forAgent).toContain("What changed since sam-ortiz requested changes.");
+    const at = (text: string): number => forAgent.indexOf(text);
+    expect(at("The changes dana-reyes asked for")).toBeLessThan(at("What changed since"));
+    expect(at("What changed since")).toBeLessThan(at("The history, oldest first"));
+  });
+
   it("is left out of one that wasn't revised", () => {
-    expect(agentReads({ requestedChanges })).not.toContain("What changed since");
+    expect(agentReads({ requested })).not.toContain("What changed since");
   });
 
   it("stays in its block and within its size, whatever was written", () => {

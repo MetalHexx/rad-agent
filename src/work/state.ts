@@ -104,6 +104,9 @@ export function stateOf(item: ItemOnGitHub, isProductOwner: (login: string) => b
 export const latestOf = <T extends Reviewed>(reviews: readonly T[]): T | undefined =>
   reviews.reduce<T | undefined>((latest, review) => (latest === undefined || review.at >= latest.at ? review : latest), undefined);
 
+/** Some reviews, the newest first. Of two made at the same time the one later in the list comes first, as `latestOf` takes it. */
+export const newestFirst = <T extends Reviewed>(reviews: readonly T[]): T[] => [...reviews].reverse().sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? 1 : -1));
+
 /** The people an item is with now. */
 export interface ItemPeople {
   /** The product owners it waits for. Empty unless it is waiting, and when the team has none but its author. */

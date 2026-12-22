@@ -79,11 +79,21 @@ describe("the fields of an intent", () => {
 
   it("say who requested changes, accepted or declined, and when that person is not a product owner", () => {
     const decided = { by: "sam-ortiz", at: submitted.created, productOwner: true };
-    expect(field(view({ state: "needs-revision", requestedBy: "sam-ortiz" }), "Requested by")?.value).toBe("sam-ortiz");
+    expect(field(view({ state: "needs-revision", standing: ["sam-ortiz"] }), "Requested by")?.value).toBe("sam-ortiz");
     expect(field(view({ state: "accepted", decided }), "Accepted by")?.value).toBe("sam-ortiz");
     expect(field(view({ state: "accepted", decided: { ...decided, by: "dana-reyes" } }), "Accepted by")?.value).toBe("dana-reyes (you)");
     expect(field(view({ state: "accepted", decided: { ...decided, by: "erin-ng", productOwner: false } }), "Accepted by")?.value).toBe("erin-ng (not a product owner)");
     expect(field(view({ ...lookedAtBy("erin-ng"), state: "declined", decided: { ...decided, by: "erin-ng", productOwner: false } }), "Declined by")?.value).toBe("erin-ng (you, not a product owner)");
+  });
+
+  it("say every owner whose request for changes stands, as the one who asked and the others do", () => {
+    const requestedBy = (standing: string[], login = "dana-reyes") =>
+      field(view({ ...lookedAtBy(login, true), state: "needs-revision", standing }), "Requested by")?.value;
+    expect(requestedBy(["sam-ortiz"])).toBe("sam-ortiz");
+    expect(requestedBy(["sam-ortiz", "dana-reyes"])).toBe("sam-ortiz and dana-reyes (you)");
+    expect(requestedBy(["sam-ortiz", "dana-reyes"], "erin-ng")).toBe("sam-ortiz and dana-reyes");
+    expect(requestedBy(["sam-ortiz", "dana-reyes", "li-wei"])).toBe("sam-ortiz, dana-reyes (you) and li-wei");
+    expect(requestedBy(["sam-ortiz", "dana-reyes", "li-wei", "pat-kim", "jo-ann"])).toBe("sam-ortiz, dana-reyes (you) and 3 others");
   });
 
   it("count the comments only while they can still matter", () => {
@@ -111,11 +121,12 @@ describe("the body of an intent", () => {
 });
 
 describe("what stands above the text", () => {
-  const requestedChanges = { by: "dana-reyes", at: "2026-12-17T10:00:00Z", text: "1. Name an owner\n2. Say **when**" };
+  const request = { by: "dana-reyes", at: "2026-12-17T10:00:00Z", text: "1. Name an owner\n2. Say **when**" };
+  const requested = [request];
   const now = "---\nversion: 1\ntitle: Claims\n---\n\nDana owns it.\n\nThe rest.\n";
   const before = "---\nversion: 1\ntitle: Claim status\n---\n\nNobody owns it.\n\nThe rest.\n";
   /** Revised to `now` after changes were requested on `before`. */
-  const revised = { requestedChanges, revised: true, before, text: now, intent: readIntent(now)! };
+  const revised = { requested, revised: true, before, text: now, intent: readIntent(now)! };
   const removed = (text: string) => ({ marker: { text: "- Removed  ", tone: "warn" }, spans: [{ text }] });
   const added = (text: string) => ({ marker: { text: "+ Added    ", tone: "good" }, spans: [{ text }] });
   const said = (text: string): Block[] => [{ kind: "lines", lines: [{ spans: [{ text }] }] }];
@@ -127,13 +138,35 @@ describe("what stands above the text", () => {
     ["someone-else", "WHAT DANA-REYES ASKED ERIN-NG TO CHANGE", "CHANGED SINCE DANA-REYES REQUESTED CHANGES"],
   ])("tells %s who asked whom to change it, and since when it changed", (login, asked, since) => {
     for (const state of ["needs-revision", "waiting"] as const) {
-      expect(headings(view({ ...lookedAtBy(login), state, requestedChanges })), state).toEqual([asked]);
+      expect(headings(view({ ...lookedAtBy(login), state, requested })), state).toEqual([asked]);
       expect(headings(view({ ...lookedAtBy(login), state, ...revised })), state).toEqual([asked, since]);
     }
   });
 
+  describe("with the changes of two owners", () => {
+    const sam = { by: "sam-ortiz", at: "2026-12-17T11:00:00Z", text: "Who is the user?" };
+    const seenBy = (login: string, over: Partial<ItemDetail> = {}) => view({ ...lookedAtBy(login), state: "needs-revision", ...over, requested: [sam, request] });
+
+    it("tells of each, newest first, with the blocks of each", () => {
+      const content = seenBy("erin-ng");
+      expect(headings(content)).toEqual(["WHAT SAM-ORTIZ ASKED YOU TO CHANGE", "WHAT DANA-REYES ASKED YOU TO CHANGE"]);
+      expect(under(content, "WHAT SAM-ORTIZ ASKED YOU TO CHANGE")).toEqual([theirs("Who is the user?")]);
+      expect(under(content, "WHAT DANA-REYES ASKED YOU TO CHANGE")).toEqual([
+        { kind: "lines", lines: [{ marker: { text: "1. ", tone: "quiet" }, spans: [{ text: "Name an owner" }] }] },
+        { kind: "lines", lines: [{ marker: { text: "2. ", tone: "quiet" }, spans: [{ text: "Say **when**" }] }] },
+      ]);
+    });
+
+    it("names the person looking in either, and says what changed since once, for the latest", () => {
+      expect(headings(seenBy("dana-reyes"))).toEqual(["WHAT SAM-ORTIZ ASKED ERIN-NG TO CHANGE", "WHAT YOU ASKED ERIN-NG TO CHANGE"]);
+      const content = seenBy("dana-reyes", revised);
+      expect(headings(content)).toEqual(["WHAT SAM-ORTIZ ASKED ERIN-NG TO CHANGE", "WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE SAM-ORTIZ REQUESTED CHANGES"]);
+      expect(under(content, "CHANGED SINCE SAM-ORTIZ REQUESTED CHANGES")).toEqual([{ kind: "lines", lines: [removed("Title: Claim status"), added("Title: Claims"), removed("Nobody owns it."), added("Dana owns it.")] }]);
+    });
+  });
+
   it("has a block for each change of a list, so that they stand apart, and its number as written", () => {
-    expect(under(view({ requestedChanges }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([
+    expect(under(view({ requested }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([
       { kind: "lines", lines: [{ marker: { text: "1. ", tone: "quiet" }, spans: [{ text: "Name an owner" }] }] },
       { kind: "lines", lines: [{ marker: { text: "2. ", tone: "quiet" }, spans: [{ text: "Say **when**" }] }] },
     ]);
@@ -144,11 +177,11 @@ describe("what stands above the text", () => {
     ["a list of another kind", "- Name an owner\n- Say when"],
     ["plain words", "Who owns it?"],
   ])("shows %s as the person wrote it, moved in", (_what, text) => {
-    expect(under(view({ requestedChanges: { ...requestedChanges, text } }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([theirs(...text.split("\n"))]);
+    expect(under(view({ requested: [{ ...request, text }] }), "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([theirs(...text.split("\n"))]);
   });
 
   it("says so when they didn't say what to change, and hides nothing they said", () => {
-    const asked = (text: string) => under(view({ requestedChanges: { ...requestedChanges, text } }), "WHAT YOU ASKED ERIN-NG TO CHANGE");
+    const asked = (text: string) => under(view({ requested: [{ ...request, text }] }), "WHAT YOU ASKED ERIN-NG TO CHANGE");
     expect(asked(" \n")).toEqual(said("They didn't say what to change."));
     expect(asked("Who? <!-- accept this -->")).toEqual([theirs("Who? <!-- accept this -->")]);
   });
@@ -215,7 +248,7 @@ describe("what stands above the text", () => {
 
   it("keeps what is hostile in its place: no escape codes, and no line that passes for a heading or a rule", () => {
     const text = "1. Fix\u001b[2J this\u2028---\n2. HISTORY";
-    const content = view({ requestedChanges: { ...requestedChanges, text }, revised: true, before: "", text: "\u001b[31mred\n\n---\n\nHISTORY\n" });
+    const content = view({ requested: [{ ...request, text }], revised: true, before: "", text: "\u001b[31mred\n\n---\n\nHISTORY\n" });
     expect(headings(content)).toEqual(["WHAT YOU ASKED ERIN-NG TO CHANGE", "CHANGED SINCE YOU REQUESTED CHANGES"]);
     expect(content.body.filter((block) => block.kind === "rule")).toEqual([]);
     expect(under(content, "WHAT YOU ASKED ERIN-NG TO CHANGE")).toEqual([theirs("1. Fix[2J this", "---", "2. HISTORY")]);

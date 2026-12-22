@@ -39,7 +39,7 @@ function ourFields(item: ItemDetail, now: Date): Field[] {
     { label: FIELDS.updated, value: words.agoWords(item.updated, now) },
   ];
   if (domains.length > 0) fields.push({ label: domains.length === 1 ? FIELDS.domain : FIELDS.domains, value: domains.join(", ") });
-  if (item.requestedBy !== undefined) fields.push({ label: FIELDS.requestedBy, value: words.personWords(item.requestedBy, login) });
+  if (item.standing.length > 0) fields.push({ label: FIELDS.requestedBy, value: words.requestersWords(item.standing.map((name) => words.personWords(name, login))) });
   if (decided !== undefined) fields.push({ label: state === "declined" ? FIELDS.declinedBy : FIELDS.acceptedBy, value: words.personWords(decided.by, login, decided.productOwner) });
   if (state === "waiting" || state === "needs-revision") fields.push({ label: FIELDS.comments, value: item.comments === 0 ? words.NO_COMMENTS : String(item.comments) });
   return fields;
@@ -100,15 +100,14 @@ function requestedBlocks(text: string): Block[] {
 /** What stands above the text: what the person needs to know before they read it. */
 function aheadOfText(item: ItemDetail, lastSeen: string | undefined, topLines: readonly Line[]): Block[] {
   const { login } = item.team;
-  const { requestedChanges, decided } = item;
+  const { requested, decided } = item;
   const blocks: Block[] = [];
   const sinceLook = lastSeen === undefined ? words.NOTHING_CHANGED : words.changedSince(lastSeen, item.text);
   if (sinceLook !== words.NOTHING_CHANGED) blocks.push(heading(words.CHANGED_SINCE_LOOK), changedBlock(sinceLook));
   if (decided?.reason !== undefined) blocks.push(heading(words.whyDeclined(decided.by, login)), theirWords(decided.reason));
-  if (requestedChanges !== undefined) {
-    blocks.push(heading(words.askedToChange(requestedChanges.by, item.author, login)), ...requestedBlocks(requestedChanges.text));
-    if (item.revised) blocks.push(heading(words.changedSinceRequest(requestedChanges.by, login)), changedBlock(words.changedSince(item.before, item.text)));
-  }
+  for (const request of requested) blocks.push(heading(words.askedToChange(request.by, item.author, login)), ...requestedBlocks(request.text));
+  const [latest] = requested;
+  if (latest !== undefined && item.revised) blocks.push(heading(words.changedSinceRequest(latest.by, login)), changedBlock(words.changedSince(item.before, item.text)));
   if (item.otherFiles.length > 0) blocks.push(heading(words.OTHER_FILES), sentence(words.OTHER_FILES_TOO), { kind: "lines", lines: movedIn(asWritten(item.otherFiles)) });
   if (topLines.length > 0) blocks.push(heading(words.ALSO_AT_THE_TOP), { kind: "lines", lines: topLines });
   return blocks;

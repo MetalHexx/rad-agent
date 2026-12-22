@@ -180,7 +180,27 @@ describe("the message after a save", () => {
   it("says of a revision that nobody was asked to look again, by who requested the changes", async () => {
     await needsRevision();
     expect(await saveOver(build("erin-ng"))).toEqual(["Saved. dana-reyes hasn't been asked to look again. Choose Submit to send it."]);
-    expect(await saveOver(build("dana-reyes"), "Newer text\n")).toEqual(["Saved. Choose Submit to send it for review again."]);
+  });
+
+  it("says of a revision by the owner who requested the changes that Accept is what is left", async () => {
+    await needsRevision();
+    expect(await saveOver(build("dana-reyes"))).toEqual(["Saved. Choose Accept when it's ready."]);
+  });
+
+  it("offers the owner who requested the changes Submit after the author's revision, and Accept after their own", async () => {
+    await needsRevision();
+    await saveOver(build("erin-ng"));
+    const buttons = (t: Built): string[] => t.selects.at(-1)!.options;
+
+    const reading = build("dana-reyes");
+    await open(reading);
+    expect(buttons(reading)).toContain(LABELS.submit);
+    expect(buttons(reading)).not.toContain(LABELS.accept);
+
+    const saving = build("dana-reyes");
+    await saveOver(saving, "Newer text\n");
+    expect(buttons(saving)).toContain(LABELS.accept);
+    expect(buttons(saving)).not.toContain(LABELS.submit);
   });
 
   it("says no more than that it is saved when there is nothing new to submit", async () => {
@@ -224,6 +244,19 @@ describe("the message after a save", () => {
     expect(panels[0]!.text()).toMatch(/> Saved as a draft\. Nobody has been asked to look at it yet\. Choose Submit to send it\.[\s\S]*First version\./);
     panels[0]!.component.handleInput("\u001b");
     await saving;
+  });
+});
+
+describe("what the person is told when they choose Revise", () => {
+  it.each([
+    ["erin-ng", "Submit", "submitted"],
+    ["dana-reyes", "Accept", "accepted"],
+  ])("on a request for changes, names the button that takes %s further: %s", async (login, label, done) => {
+    await needsRevision();
+    const t = build(login);
+    t.answers.select.push(pick("revise"));
+    expect(await open(t)).toEqual({ kind: "handed over", action: "revise" });
+    expect(t.notes()).toEqual([`The agent will revise this with you. Nothing is ${done} until you choose ${label}.`]);
   });
 });
 

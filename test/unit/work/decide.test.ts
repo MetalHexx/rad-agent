@@ -50,7 +50,7 @@ describe("the whole cycle on GitHub", () => {
 
     h.as("erin-ng");
     const back = await read(h, ID);
-    expect(back).toMatchObject({ state: "needs-revision", revised: false, requestedChanges: { by: "dana-reyes", text: "1. Say what counts as a claim\n2. Name an owner" } });
+    expect(back).toMatchObject({ state: "needs-revision", revised: false, requested: [{ by: "dana-reyes", text: "1. Say what counts as a claim\n2. Name an owner" }] });
     expect(actionsFor(back)).toEqual(["revise", "ask", "github", "close"]);
 
     const revised = await saveWork(h.src, { id: ID, blob: back.blob }, { title: "Claim status", body: "# Claim status\n\nA claim is a request for payment.\n", domains: ["claims"] });
@@ -65,7 +65,7 @@ describe("the whole cycle on GitHub", () => {
     h.as("dana-reyes");
     const ready = await read(h, ID);
     expect(ready).toMatchObject({ state: "waiting", standing: [], needsApproval: true, strays: false });
-    expect(ready).toMatchObject({ requestedChanges: back.requestedChanges, revised: true, before: back.text });
+    expect(ready).toMatchObject({ requested: back.requested, revised: true, before: back.text });
     expect(actionsFor(ready)).toEqual(["accept", "request-changes", "ask", "decline", "github", "close"]);
     const accepted = await accept(ready, h.env());
     expect(accepted.ok).toBe(true);
@@ -80,9 +80,45 @@ describe("the whole cycle on GitHub", () => {
     expect(done).toMatchObject({ state: "accepted", decided: { by: "dana-reyes", productOwner: true } });
     expect(done.text).toBe(revised.item.text);
     expect(done).toMatchObject({ waitingOn: [], standing: [], revised: false });
-    expect(done).not.toHaveProperty("requestedChanges");
+    expect(done.requested).toEqual([]);
     expect(done.history.map((row) => row.what)).toEqual(["submitted", "requested changes", "revised", "submitted again", "accepted"]);
     expect(h.world.unexpected).toEqual([]);
+  });
+
+  it.each([0, 1])("an owner who requested changes and revised it themselves accepts it at once, where main needs %i approvals", async (approvals) => {
+    const h = setup({ approvals });
+    await submittedByErin(h);
+    h.as("dana-reyes");
+    expect((await requestChanges(await read(h, ID), ["Say what counts as a claim"], h.env())).ok).toBe(true);
+    const back = await read(h, ID);
+    const revised = await saveWork(h.src, { id: ID, blob: back.blob }, { title: "Claim status", body: "# Claim status\n\nA claim is a request for payment.\n", domains: ["claims"] });
+    if (!revised.ok) throw new Error(revised.text);
+    expect(revised.item).toMatchObject({ state: "needs-revision", revised: true, standing: ["dana-reyes"] });
+    expect(actionsFor(revised.item)).toEqual(["accept", "revise", "ask", "decline", "github", "close"]);
+
+    expect((await accept(revised.item, h.env())).ok).toBe(true);
+    expect(reviewEvents(h)).toEqual(["REQUEST_CHANGES", "APPROVE"]);
+    expect(h.repo.pulls[0]).toMatchObject({ merged: true });
+    expect(h.repo.file(documentPathOf(ID), "main")).toContain("A claim is a request for payment.");
+    expect(await read(h, ID)).toMatchObject({ state: "accepted", decided: { by: "dana-reyes", productOwner: true } });
+    expect(h.world.unexpected).toEqual([]);
+  });
+
+  it("does not accept for the owner who requested changes when the author made the revision: they look again first", async () => {
+    const h = setup();
+    await submittedByErin(h);
+    h.as("dana-reyes");
+    await requestChanges(await read(h, ID), ["Say what counts as a claim"], h.env());
+    h.as("erin-ng");
+    const back = await read(h, ID);
+    const revised = await saveWork(h.src, { id: ID, blob: back.blob }, { title: "Claim status", body: "# Claim status\n\nA claim is a request for payment.\n", domains: ["claims"] });
+    if (!revised.ok) throw new Error(revised.text);
+
+    h.as("dana-reyes");
+    const asDana = await read(h, ID);
+    expect(actionsFor(asDana)).toEqual(["submit", "revise", "ask", "decline", "github", "close"]);
+    expect(await accept(asDana, h.env())).toMatchObject({ ok: false, text: expect.stringContaining("can't accept") });
+    expect(merges(h)).toHaveLength(0);
   });
 
   it("starts and accepts by one product owner alone", async () => {

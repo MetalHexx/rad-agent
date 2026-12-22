@@ -3,11 +3,11 @@ import { COMMIT, type GitHubSource } from "../github/client.js";
 import type { MergeMethod } from "../github/repos.js";
 import type { TeamNow } from "../team/shared.js";
 import type { WorkItem } from "./board.js";
-import { MAX_HISTORY_TEXT, findDeclineComment, historyOf, type HistoryEntry } from "./history.js";
+import { MAX_HISTORY_TEXT, findDeclineComment, historyOf, lastSaver, type HistoryEntry } from "./history.js";
 import { branchOf, documentPathOf, documentUrl, folderOf, isWorkId, parseId, pullUrl } from "./id.js";
 import { readIntent, cleanTitle, type Intent } from "./intent.js";
 import { fetchItemData, fetchTexts, type BlobRead, type PullData } from "./queries.js";
-import { itemOf, latestOf, latestRequests, ownersOf, peopleOf, pickPull, standingRequests, stateOf, type ActionId, type WorkState } from "./state.js";
+import { itemOf, latestRequests, newestFirst, ownersOf, peopleOf, pickPull, standingRequests, stateOf, type ActionId, type WorkState } from "./state.js";
 import { cleanBlock, titleWords } from "./text.js";
 import { SOMEONE, declineReasonOf } from "./words.js";
 
@@ -32,15 +32,16 @@ export interface ItemDetail extends WorkItem {
   /** The item's page on GitHub: its pull request, or its document while it has none and once it is accepted. */
   url: string;
   /**
-   * While it is open, the latest changes a product owner requested and has not approved since. Ones that still stand
-   * come before ones it was submitted again after. `commit` is the version they were requested on.
+   * While it is open, the changes product owners requested and have not approved since, the newest first: every one that
+   * still stands, or, when none does, only the latest of those it was submitted again after. Empty when there is none.
+   * `commit` is the version a request was made on.
    */
-  requestedChanges?: RequestedChanges;
-  /** The product owners whose request for changes still stands (see `standingRequests`): none once it was submitted again. */
+  requested: RequestedChanges[];
+  /** The product owners whose request for changes still stands (see `standingRequests`), the newest request first: none once it was submitted again. */
   standing: string[];
-  /** The document has changed since `requestedChanges`. */
+  /** The document has changed since the latest request, `requested[0]`. */
   revised: boolean;
-  /** The text `requestedChanges` was about, when it differs. */
+  /** The text the latest request was about, when it differs. */
   before?: string;
   history: HistoryEntry[];
   decided?: { by: string; at: string; productOwner: boolean; reason?: string };
@@ -85,11 +86,11 @@ function mergeMethodOf(methods: { squash: boolean; merge: boolean; rebase: boole
 const textOf = (read: BlobRead): string => (read.kind === "text" ? read.text : "");
 const blobOf = (read: BlobRead): string => (read.kind === "none" ? "" : read.oid);
 
-/** See `ItemDetail.requestedChanges`. A request no longer stands once its author is asked to look again, but it still says what was asked. */
-function requestedOn(pull: PullData, isProductOwner: (login: string) => boolean): RequestedChanges | undefined {
-  const review = latestOf(standingRequests(pull, isProductOwner)) ?? latestOf(latestRequests(pull.reviews, isProductOwner));
-  if (review === undefined) return undefined;
-  return { by: review.login, at: review.at, text: cleanBlock(review.body), ...(review.commit !== undefined ? { commit: review.commit } : {}) };
+/** See `ItemDetail.requested`. A request no longer stands once its author is asked to look again, but the latest still says what was asked. */
+function requestsOn(pull: PullData, isProductOwner: (login: string) => boolean): RequestedChanges[] {
+  const standing = newestFirst(standingRequests(pull, isProductOwner));
+  const asked = standing.length > 0 ? standing : newestFirst(latestRequests(pull.reviews, isProductOwner)).slice(0, 1);
+  return asked.map((review) => ({ by: review.login, at: review.at, text: cleanBlock(review.body), ...(review.commit !== undefined ? { commit: review.commit } : {}) }));
 }
 
 /** See `ItemDetail.url`. What was accepted is read in its document; anything else that was submitted, where people talk about it. */
@@ -139,8 +140,8 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
   const head = open?.headOid ?? data.ref?.oid ?? pull?.headOid;
   const blob = blobOf(source);
 
-  const requestedChanges = open === undefined ? undefined : requestedOn(open, owner);
-  const revision: Revision = unreadable ? { revised: false } : await revisionSince(src, id, requestedChanges?.commit, { head, blob });
+  const requested = open === undefined ? [] : requestsOn(open, owner);
+  const revision: Revision = unreadable ? { revised: false } : await revisionSince(src, id, requested[0]?.commit, { head, blob });
 
   const reason = pull === undefined ? undefined : findDeclineComment(pull);
   let decided: ItemDetail["decided"];
@@ -174,8 +175,8 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
     blob,
     ...(head !== undefined ? { head } : {}),
     url: urlOf(id, team, { state, onMain, pull }),
-    ...(requestedChanges !== undefined ? { requestedChanges } : {}),
-    standing: open === undefined ? [] : standingRequests(open, owner).map((review) => review.login),
+    requested,
+    standing: open === undefined ? [] : newestFirst(standingRequests(open, owner)).map((review) => review.login),
     ...revision,
     history: historyOf(pull, reason, owner),
     ...(decided !== undefined ? { decided } : {}),
@@ -190,14 +191,16 @@ export async function fetchItem(src: GitHubSource, id: string): Promise<ItemDeta
 /**
  * What a person can do with an item, by state, role and whether it is theirs. A product owner decides what is waiting
  * (but cannot request changes on their own: GitHub refuses it), a person who is not one can only ask; someone's draft
- * is theirs to submit; an intent that needs revision can be submitted again once it is revised. `ask`
- * is Ask Agent, which works on a draft too; asking a teammate to look (`askToLook`) is no button and does not.
+ * is theirs to submit; an intent that needs revision can be submitted again once it is revised, unless the product
+ * owner whose request is the only one standing made the revision themselves (`savedBy`, by default whoever made the
+ * latest): nobody is left to look again, so they accept it at once. `ask` is Ask Agent, which works on a draft too;
+ * asking a teammate to look (`askToLook`) is no button and does not.
  */
-export function actionsFor(item: ItemDetail): ActionId[] {
+export function actionsFor(item: ItemDetail, savedBy: string | undefined = lastSaver(item.history)): ActionId[] {
   const tail: ActionId[] = ["github", "close"];
   if (item.unreadable === true) return tail;
-  const owner = item.team.productOwner;
-  const mine = sameLogin(item.author, item.team.login);
+  const { login, productOwner: owner } = item.team;
+  const mine = sameLogin(item.author, login);
   switch (item.state) {
     case "draft":
       if (!mine) return ["ask", "revise", ...tail];
@@ -207,15 +210,21 @@ export function actionsFor(item: ItemDetail): ActionId[] {
       return mine ? ["accept", "ask", "decline", ...tail] : ["accept", "request-changes", "ask", "decline", ...tail];
     case "needs-revision": {
       const rest: ActionId[] = owner ? ["revise", "ask", "decline", ...tail] : ["revise", "ask", ...tail];
-      return item.revised ? ["submit", ...rest] : rest;
+      if (!item.revised) return rest;
+      const fixedByRequester = owner && item.standing.every((who) => sameLogin(who, login)) && savedBy !== undefined && sameLogin(savedBy, login);
+      return [fixedByRequester ? "accept" : "submit", ...rest];
     }
     default:
       return ["ask", ...tail];
   }
 }
 
-/** The button a person takes an item further with: Submit or Accept. Someone else's draft, for one, gives them neither. */
-export const nextFor = (item: ItemDetail): "submit" | "accept" | undefined => actionsFor(item).find((action) => action === "submit" || action === "accept");
+/**
+ * The button a person takes an item further with: Submit or Accept. Someone else's draft, for one, gives them neither.
+ * `savedBy` is as for `actionsFor`.
+ */
+export const nextFor = (item: ItemDetail, savedBy?: string): "submit" | "accept" | undefined =>
+  actionsFor(item, savedBy).find((action) => action === "submit" || action === "accept");
 
-/** The same once the item is revised, when it can be submitted again. */
-export const nextOnceRevised = (item: ItemDetail): "submit" | "accept" | undefined => nextFor({ ...item, revised: true });
+/** The same once the item is revised, when it can be submitted again: by the person looking, who is the one about to save it. */
+export const nextOnceRevised = (item: ItemDetail): "submit" | "accept" | undefined => nextFor({ ...item, revised: true }, item.team.login);

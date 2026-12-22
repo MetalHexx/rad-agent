@@ -155,7 +155,7 @@ describe("the changes that were requested", () => {
     await requestReviews(h.src, 1, ["dana-reyes"]);
 
     const now = await read(h, ID);
-    expect(now).toMatchObject({ state: "waiting", waitingOn: ["dana-reyes"], standing: [], requestedChanges: { by: "dana-reyes", text: "From dana-reyes" }, revised: true, before: then.text });
+    expect(now).toMatchObject({ state: "waiting", waitingOn: ["dana-reyes"], standing: [], requested: [{ by: "dana-reyes", text: "From dana-reyes" }], revised: true, before: then.text });
     expect(now).not.toHaveProperty("requestedBy");
     expect(actionsFor(now)).toEqual(["ask", "github", "close"]);
   });
@@ -164,30 +164,75 @@ describe("the changes that were requested", () => {
     const h = await changesRequestedBy("dana-reyes");
     await requestReviews(h.src, 1, ["dana-reyes"]);
     const now = await read(h, ID);
-    expect(now).toMatchObject({ state: "waiting", requestedChanges: { by: "dana-reyes" }, revised: false });
+    expect(now).toMatchObject({ state: "waiting", requested: [{ by: "dana-reyes" }], revised: false });
     expect(now).not.toHaveProperty("before");
   });
 
   it("are the ones that still stand, even when someone asked again requested theirs later", async () => {
     const h = await changesRequestedBy("dana-reyes", "sam-ortiz");
-    expect((await read(h, ID)).requestedChanges?.by).toBe("sam-ortiz");
     await requestReviews(h.src, 1, ["sam-ortiz"]);
-    expect(await read(h, ID)).toMatchObject({ state: "needs-revision", requestedBy: "dana-reyes", requestedChanges: { by: "dana-reyes" } });
+    expect(await read(h, ID)).toMatchObject({ state: "needs-revision", requestedBy: "dana-reyes", standing: ["dana-reyes"], requested: [{ by: "dana-reyes" }] });
     await requestReviews(h.src, 1, ["dana-reyes"]);
-    expect(await read(h, ID)).toMatchObject({ state: "waiting", requestedChanges: { by: "sam-ortiz" } });
+    expect(await read(h, ID)).toMatchObject({ state: "waiting", standing: [], requested: [{ by: "sam-ortiz" }] });
+  });
+
+  it("are every one that stands, newest first, when two owners requested changes", async () => {
+    const h = await changesRequestedBy("dana-reyes", "sam-ortiz");
+    const item = await read(h, ID);
+    expect(item).toMatchObject({ state: "needs-revision", standing: ["sam-ortiz", "dana-reyes"], revised: false });
+    expect(item.requested).toEqual([
+      { by: "sam-ortiz", at: expect.any(String), text: "From sam-ortiz", commit: item.head },
+      { by: "dana-reyes", at: expect.any(String), text: "From dana-reyes", commit: item.head },
+    ]);
+    expect(item.requested[0]!.at > item.requested[1]!.at).toBe(true);
+  });
+
+  it("say what changed since the latest request only, on the version it was made on", async () => {
+    const h = setup();
+    await seed(h, ID, { title: "Claim status" });
+    const first = await read(h, ID);
+    h.as("dana-reyes");
+    await submitReview(h.src, 1, { event: "REQUEST_CHANGES", body: "From dana-reyes", commit: first.head! });
+    h.repo.write(documentPathOf(ID), `${first.text}\nSecond.\n`, branchOf(ID));
+    const second = await read(h, ID);
+    h.as("sam-ortiz");
+    await submitReview(h.src, 1, { event: "REQUEST_CHANGES", body: "From sam-ortiz", commit: second.head! });
+
+    const asked = await read(h, ID);
+    expect(asked.requested.map((request) => request.commit)).toEqual([second.head, first.head]);
+    expect(asked).toMatchObject({ state: "needs-revision", revised: false });
+    expect(asked).not.toHaveProperty("before");
+
+    h.repo.write(documentPathOf(ID), `${second.text}\nThird.\n`, branchOf(ID));
+    expect(await read(h, ID)).toMatchObject({ revised: true, before: second.text });
+  });
+
+  it("stay in the history, each of them, also those that no longer stand", async () => {
+    const h = await changesRequestedBy("dana-reyes", "sam-ortiz");
+    await requestReviews(h.src, 1, ["sam-ortiz"]);
+    const item = await read(h, ID);
+    expect(item.requested.map((request) => request.by)).toEqual(["dana-reyes"]);
+    expect(item.history.filter((entry) => entry.what === "requested changes").map((entry) => [entry.who, entry.text])).toEqual([
+      ["dana-reyes", "From dana-reyes"],
+      ["sam-ortiz", "From sam-ortiz"],
+    ]);
+  });
+
+  it("are none while nobody requested any", async () => {
+    const h = setup();
+    await seed(h, ID);
+    expect(await read(h, ID)).toMatchObject({ state: "waiting", requested: [], standing: [] });
   });
 
   it("are settled by that person's approval, and gone once it is decided", async () => {
     const approved = await changesRequestedBy("dana-reyes");
     approved.as("dana-reyes");
     await submitReview(approved.src, 1, { event: "APPROVE", commit: (await read(approved, ID)).head! });
-    expect(await read(approved, ID)).toMatchObject({ state: "waiting", revised: false });
-    expect(await read(approved, ID)).not.toHaveProperty("requestedChanges");
+    expect(await read(approved, ID)).toMatchObject({ state: "waiting", revised: false, requested: [] });
 
     const declined = await changesRequestedBy("dana-reyes");
     await updatePull(declined.src, 1, { state: "closed" });
-    expect(await read(declined, ID)).toMatchObject({ state: "declined", standing: [] });
-    expect(await read(declined, ID)).not.toHaveProperty("requestedChanges");
+    expect(await read(declined, ID)).toMatchObject({ state: "declined", standing: [], requested: [] });
   });
 });
 
@@ -263,12 +308,14 @@ describe("straysOf", () => {
   for (const [name, pull, expected] of table) it(`${name}: ${expected ? "strays" : "does not"}`, () => expect(straysOf(pull, ID)).toBe(expected));
 });
 
-/** Just what the actions depend on. */
-function item(o: { state: WorkState; owner: boolean; mine: boolean; revised?: boolean; unreadable?: boolean }): ItemDetail {
+/** Just what the actions depend on. `standing` is who asked for changes (someone else by default), `savedBy` who saved the latest revision. */
+function item(o: { state: WorkState; owner: boolean; mine: boolean; revised?: boolean; unreadable?: boolean; standing?: readonly string[]; savedBy?: string }): ItemDetail {
   return {
     state: o.state,
     author: o.mine ? "me" : "them",
     revised: o.revised ?? false,
+    standing: [...(o.standing ?? ["dana-reyes"])],
+    history: o.savedBy === undefined ? [] : [{ who: o.savedBy, at: "2026-12-17T10:00:00Z", what: "revised" }],
     team: { login: "me", productOwner: o.owner },
     ...(o.unreadable ? { unreadable: true } : {}),
   } as ItemDetail;
@@ -289,6 +336,14 @@ describe("actionsFor", () => {
     ["needing revision, to anyone else", { state: "needs-revision", owner: false, mine: true }, ["revise", "ask", ...tail]],
     ["revised, to an owner", { state: "needs-revision", owner: true, mine: false, revised: true }, ["submit", "revise", "ask", "decline", ...tail]],
     ["revised, to anyone else", { state: "needs-revision", owner: false, mine: true, revised: true }, ["submit", "revise", "ask", ...tail]],
+    ["revised by the owner who asked for the changes, to them", { state: "needs-revision", owner: true, mine: false, revised: true, standing: ["me"], savedBy: "me" }, ["accept", "revise", "ask", "decline", ...tail]],
+    ["revised by the owner who asked for the changes, whatever the case of their name", { state: "needs-revision", owner: true, mine: false, revised: true, standing: ["ME"], savedBy: "Me" }, ["accept", "revise", "ask", "decline", ...tail]],
+    ["revised by the author, to the owner who asked for the changes", { state: "needs-revision", owner: true, mine: false, revised: true, standing: ["me"], savedBy: "them" }, ["submit", "revise", "ask", "decline", ...tail]],
+    ["revised by the owner while another owner's request stands too", { state: "needs-revision", owner: true, mine: false, revised: true, standing: ["me", "sam-ortiz"], savedBy: "me" }, ["submit", "revise", "ask", "decline", ...tail]],
+    ["revised by an owner who didn't ask for the changes", { state: "needs-revision", owner: true, mine: false, revised: true, standing: ["sam-ortiz"], savedBy: "me" }, ["submit", "revise", "ask", "decline", ...tail]],
+    ["revised, with nobody on record who saved it", { state: "needs-revision", owner: true, mine: false, revised: true, standing: ["me"] }, ["submit", "revise", "ask", "decline", ...tail]],
+    ["revised by someone who is not an owner, to them", { state: "needs-revision", owner: false, mine: true, revised: true, standing: ["dana-reyes"], savedBy: "me" }, ["submit", "revise", "ask", ...tail]],
+    ["not revised yet, by the owner who asked for the changes", { state: "needs-revision", owner: true, mine: false, standing: ["me"], savedBy: "me" }, ["revise", "ask", "decline", ...tail]],
     ["accepted", { state: "accepted", owner: true, mine: false }, ["ask", ...tail]],
     ["declined", { state: "declined", owner: false, mine: true }, ["ask", ...tail]],
     ["one that cannot be read", { state: "waiting", owner: true, mine: false, unreadable: true }, tail],
@@ -307,10 +362,22 @@ describe("nextOnceRevised", () => {
     ["a product owner's own draft", { state: "draft", owner: true, mine: true }, "accept"],
     ["someone else's draft", { state: "draft", owner: false, mine: false }, undefined],
     ["one that needs revision and isn't revised yet", { state: "needs-revision", owner: false, mine: true }, "submit"],
+    ["the owner who is the only one asking for changes", { state: "needs-revision", owner: true, mine: false, standing: ["me"] }, "accept"],
+    ["that owner, though the author saved the last revision: they are the one about to save", { state: "needs-revision", owner: true, mine: false, standing: ["me"], savedBy: "them" }, "accept"],
+    ["the author of one that needs revision, an owner's request standing", { state: "needs-revision", owner: false, mine: true, standing: ["dana-reyes"] }, "submit"],
+    ["someone who is not an owner", { state: "needs-revision", owner: false, mine: false, standing: ["dana-reyes"] }, "submit"],
+    ["an owner who did not ask for the changes", { state: "needs-revision", owner: true, mine: false, standing: ["sam-ortiz"] }, "submit"],
+    ["one of two owners who asked for changes", { state: "needs-revision", owner: true, mine: false, standing: ["me", "sam-ortiz"] }, "submit"],
   ] as const)("for %s", (_name, o, expected) => expect(nextOnceRevised(item(o))).toBe(expected));
 
   it("is not there yet while it still has to be revised", () => {
     expect(nextFor(item({ state: "needs-revision", owner: false, mine: true }))).toBeUndefined();
     expect(nextFor(item({ state: "needs-revision", owner: false, mine: true, revised: true }))).toBe("submit");
+  });
+
+  it("goes by who really saved the latest revision once it is saved", () => {
+    const revised = { state: "needs-revision", owner: true, mine: false, revised: true, standing: ["me"] } as const;
+    expect(nextFor(item({ ...revised, savedBy: "me" }))).toBe("accept");
+    expect(nextFor(item({ ...revised, savedBy: "them" }))).toBe("submit");
   });
 });

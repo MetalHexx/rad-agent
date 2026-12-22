@@ -171,6 +171,21 @@ describe("what the panel says after a save", () => {
     expect(savedMessage({ ...waiting, waitingOn: ["a", "b", "c", "d"] }, undefined)).toBe("Saved. a, b and 2 others will see the new version.");
     expect(savedMessage({ ...waiting, waitingOn: [] }, undefined)).toBe("Saved.");
     // Saved as it was: there is nothing new to submit.
-    expect(savedMessage({ ...draft, state: "needs-revision", requestedBy: "dana-reyes" }, undefined)).toBe("Saved.");
+    expect(savedMessage({ ...draft, state: "needs-revision", standing: ["dana-reyes"] }, undefined)).toBe("Saved.");
+    // Revised by the owner who asked for the changes: nobody is left to look again.
+    expect(savedMessage({ ...draft, state: "needs-revision", standing: ["dana-reyes"] }, "accept")).toBe("Saved. Choose Accept when it's ready.");
+  });
+
+  it("names every owner who has not been asked to look again, and never the person who is saving", async () => {
+    const h = setup();
+    const id = "2026-12-17-claim-status";
+    await seed(h, id, { submitted: false });
+    const draft = await read(h, id);
+    const saving = (login: string, standing: string[]) => savedMessage({ ...draft, state: "needs-revision", standing, team: { ...draft.team, login, productOwner: login !== "erin-ng" } }, "submit");
+    expect(saving("erin-ng", ["dana-reyes"])).toBe("Saved. dana-reyes hasn't been asked to look again. Choose Submit to send it.");
+    expect(saving("dana-reyes", ["dana-reyes"])).toBe("Saved. Choose Submit to send it for review again.");
+    expect(saving("erin-ng", ["sam-ortiz", "dana-reyes"])).toBe("Saved. sam-ortiz and dana-reyes haven't been asked to look again. Choose Submit to send it.");
+    expect(saving("dana-reyes", ["dana-reyes", "sam-ortiz"])).toBe("Saved. sam-ortiz hasn't been asked to look again. Choose Submit to send it.");
+    expect(saving("erin-ng", ["a", "b", "c", "d"])).toBe("Saved. a, b and 2 others haven't been asked to look again. Choose Submit to send it.");
   });
 });

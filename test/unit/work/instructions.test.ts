@@ -40,14 +40,17 @@ describe("who the person is", () => {
 
 describe("what goes with an item that is handed over", () => {
   /** Just what the text depends on. */
-  const item = (o: { author?: string; login?: string; owner?: boolean; state?: ItemDetail["state"]; by?: string } = {}): ItemDetail =>
-    ({
+  const item = (o: { author?: string; login?: string; owner?: boolean; state?: ItemDetail["state"]; by?: string | string[]; standing?: string[] } = {}): ItemDetail => {
+    const requested = [o.by ?? []].flat().map((by) => ({ by, at: "2026-12-17T12:00:00Z", text: "1. Name an owner" }));
+    return {
       state: o.state ?? "waiting",
       author: o.author ?? "erin-ng",
       revised: false,
+      standing: o.standing ?? requested.map((request) => request.by),
       team: { login: o.login ?? "dana-reyes", productOwner: o.owner ?? true },
-      ...(o.by !== undefined ? { requestedChanges: { by: o.by, at: "2026-12-17T12:00:00Z", text: "1. Name an owner" } } : {}),
-    }) as ItemDetail;
+      requested,
+    } as ItemDetail;
+  };
 
   const PEOPLE: Array<[string, NonNullable<Parameters<typeof item>[0]>, string]> = [
     ["the person who asked, a product owner too", { author: "Dana-Reyes" }, "dana-reyes asked for it and is a product owner."],
@@ -77,6 +80,21 @@ describe("what goes with an item that is handed over", () => {
     );
   });
 
+  it("has the agent show the changes of every owner who requested some, as the sentence for one does", () => {
+    const revising = { login: "erin-ng", owner: false, state: "needs-revision" } as const;
+    const shown = (by: string[]) => /Show them the changes (.*?) asked for, then work through them together and leave the rest of the text alone\./.exec(handOverText("revise", item({ ...revising, by })))?.[1];
+    expect(shown(["dana-reyes"])).toBe("dana-reyes");
+    expect(shown(["sam-ortiz", "dana-reyes"])).toBe("sam-ortiz and dana-reyes");
+    expect(shown(["sam-ortiz", "dana-reyes", "li-wei"])).toBe("sam-ortiz, dana-reyes and li-wei");
+    expect(shown(["sam-ortiz", "dana-reyes", "li-wei", "pat-kim"])).toBe("sam-ortiz, dana-reyes and 2 others");
+  });
+
+  it("says Accept comes after a revision by the product owner who requested the changes, and Submit once another owner's request stands too", () => {
+    const asked = { login: "dana-reyes", state: "needs-revision", by: "dana-reyes" } as const;
+    expect(handOverText("revise", item(asked)).endsWith(`${SAVE} Saving doesn't accept it: the panel opens again and they choose Accept there.`)).toBe(true);
+    expect(handOverText("revise", item({ ...asked, standing: ["dana-reyes", "sam-ortiz"] })).endsWith(`${SAVE} Saving doesn't send it to anyone: the panel opens again and they choose Submit there.`)).toBe(true);
+  });
+
   it("talks of no changes when nobody requested any, and says Accept comes after on a product owner's own draft", () => {
     expect(handOverText("revise", item({ author: "dana-reyes", state: "draft" }))).toBe(
       `dana-reyes wants to revise this work item. Nobody has requested changes to it, so don't talk about any. Say "Here it is. What would you like to change?" and change only what they ask for. ${SAVE} Saving doesn't accept it: the panel opens again and they choose Accept there.`,
@@ -93,6 +111,17 @@ describe("what goes with an item that is handed over", () => {
       const text = handOverText(what, item({ author: long, login: `${long}y`, owner: false, state: "needs-revision", by: long }));
       expect(text.length, what).toBeLessThanOrEqual(1200);
       expect(text, what).not.toMatch(/[<\n]/);
+    }
+  });
+
+  it("stays within 1,200 characters when many owners requested changes, however long their names are", () => {
+    const long = `<b>${"x".repeat(300)}\n`;
+    // Three names are the longest it spells out; past that the rest are counted.
+    for (const count of [3, 6]) {
+      const by = Array.from({ length: count }, (_, i) => `${long}${i}`);
+      const text = handOverText("revise", item({ author: long, login: `${long}y`, owner: false, state: "needs-revision", by }));
+      expect(text.length).toBeLessThanOrEqual(1200);
+      expect(text).not.toMatch(/[<\n]/);
     }
   });
 });

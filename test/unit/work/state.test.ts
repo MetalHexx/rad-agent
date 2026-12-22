@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TeamNow } from "../../../src/team/shared.js";
-import { itemOf, latestRequests, peopleOf, pickPull, stateOf, type ItemOnGitHub, type WorkState } from "../../../src/work/state.js";
+import { itemOf, latestOf, latestRequests, newestFirst, peopleOf, pickPull, stateOf, type ItemOnGitHub, type WorkState } from "../../../src/work/state.js";
 
 const owner = (login: string): boolean => ["dana", "sam"].includes(login);
 const review = (login: string, state: string, at: string) => ({ login, state, at });
@@ -41,6 +41,15 @@ describe("latestRequests", () => {
     const [first, last] = [review("dana", "CHANGES_REQUESTED", "2"), review("dana", "CHANGES_REQUESTED", "4")];
     const others = [review("sam", "CHANGES_REQUESTED", "3"), review("sam", "APPROVED", "5"), review("erin", "CHANGES_REQUESTED", "6")];
     expect(latestRequests([first, ...others, last, review("dana", "COMMENTED", "7")], owner)).toEqual([last]);
+  });
+});
+
+describe("newestFirst", () => {
+  it("puts the newest review first, and of two made at the same time the one later in the list, which is the one latestOf takes", () => {
+    const [old, tied, tiedLater, newest] = [review("dana", "CHANGES_REQUESTED", "2"), review("sam", "CHANGES_REQUESTED", "3"), review("erin", "CHANGES_REQUESTED", "3"), review("pat", "CHANGES_REQUESTED", "4")];
+    expect(newestFirst([tied, old, newest, tiedLater])).toEqual([newest, tiedLater, tied, old]);
+    expect(newestFirst([old, tied, tiedLater])[0]).toBe(latestOf([old, tied, tiedLater]));
+    expect(newestFirst([])).toEqual([]);
   });
 });
 

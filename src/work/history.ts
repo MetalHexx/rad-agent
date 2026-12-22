@@ -47,6 +47,9 @@ export const foldRevisions = (story: readonly HistoryEntry[]): HistoryEntry[] =>
     return entry.what !== "revised" || next?.what !== "revised" || !sameLogin(entry.who, next.who);
   });
 
+/** Who made the latest revision, or nobody when it was not revised since it was submitted. Saves by two people are never folded into one. */
+export const lastSaver = (history: readonly HistoryEntry[]): string | undefined => history.findLast((entry) => entry.what === "revised")?.who;
+
 type Owners = (login: string) => boolean;
 
 /** The request for changes a review request answers: the last thing the product owner who is asked had decided by then. */

@@ -76,7 +76,7 @@ describe("fetchBoard", () => {
     expect(h.world.handle("POST", `/repos/${REPO}/pulls/${number}/reviews`, { event: "COMMENT", body: "Which claims?" }).status).toBe(200);
 
     const item = await read(h, id);
-    expect(item).toMatchObject({ state: "waiting", standing: [], requestedChanges: { by: "dana-reyes" } });
+    expect(item).toMatchObject({ state: "waiting", standing: [], requested: [{ by: "dana-reyes" }] });
     expect(actionsFor(item)).toContain("accept");
     expect((await fetchBoard(h.src)).waitingForMe).toEqual([expect.objectContaining({ id, state: "waiting" })]);
     h.as("erin-ng");

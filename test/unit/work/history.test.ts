@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { requestReviews, submitReview } from "../../../src/github/pulls.js";
 import { accept, askToLook, requestChanges, submit } from "../../../src/work/decide.js";
-import { approvedToAccept, findDeclineComment, foldRevisions, historyOf, looks, resubmissions, revisions, type Did, type HistoryEntry } from "../../../src/work/history.js";
+import { approvedToAccept, findDeclineComment, foldRevisions, historyOf, lastSaver, looks, resubmissions, revisions, type Did, type HistoryEntry } from "../../../src/work/history.js";
 import { branchOf } from "../../../src/work/id.js";
 import type { PullData } from "../../../src/work/queries.js";
 import { saveWork } from "../../../src/work/save.js";
@@ -118,6 +118,23 @@ describe("revisions", () => {
     const [submitted, commented] = [entry("submitted", ERIN, 0), entry("commented", DANA, 500)];
     const saves = [entry("revised", ERIN, 1), entry("revised", "Erin-Ng", 400), entry("revised", SAM, 401)];
     expect(foldRevisions([submitted, ...saves, commented])).toEqual([submitted, saves[1], saves[2], commented]);
+  });
+});
+
+describe("lastSaver", () => {
+  it("is who made the latest revision, whatever happened since", () => {
+    const story = [entry("submitted", ERIN, 0), entry("revised", ERIN, 10), entry("revised", DANA, 20), entry("commented", SAM, 30), entry("requested changes", SAM, 40)];
+    expect(lastSaver(story)).toBe(DANA);
+  });
+
+  it("is nobody when it was never revised", () => {
+    expect(lastSaver([entry("submitted", ERIN, 0), entry("approved", DANA, 5)])).toBeUndefined();
+    expect(lastSaver([])).toBeUndefined();
+  });
+
+  it("is the later one of two people who saved a minute apart, as their saves are not folded", () => {
+    const pull = pullWith({ commits: [commit(ERIN, 10), commit(DANA, 11)] });
+    expect(lastSaver(historyOf(pull, undefined, owner))).toBe(DANA);
   });
 });
 

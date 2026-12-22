@@ -6,6 +6,7 @@ import { sameLogin } from "../github/address.js";
 import { clean } from "../github/text.js";
 import { nextOnceRevised, type ItemDetail } from "./item.js";
 import type { HandedOver } from "./state.js";
+import { requestersWords } from "./words.js";
 
 export const TOPICS = ["interview", "intent", "briefing", "request-changes"] as const;
 export type Topic = (typeof TOPICS)[number];
@@ -85,9 +86,9 @@ export function handOverText(what: HandedOver, item: ItemDetail): string {
       );
     case "revise": {
       const todo =
-        item.requestedChanges === undefined
+        item.requested.length === 0
           ? `Nobody has requested changes to it, so don't talk about any. Say "Here it is. What would you like to change?" and change only what they ask for.`
-          : `Show them the changes ${clean(item.requestedChanges.by)} asked for, then work through them together and leave the rest of the text alone.`;
+          : `Show them the changes ${requestersWords(item.requested.map((request) => request.by))} asked for, then work through them together and leave the rest of the text alone.`;
       return `${person} wants to revise this work item. ${todo} ${savingWords(item)}`;
     }
   }

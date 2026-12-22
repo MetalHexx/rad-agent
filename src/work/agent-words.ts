@@ -9,7 +9,7 @@ import type { HandedOver, WorkState } from "./state.js";
 import { cleanBlock, dataBlock, titleWords } from "./text.js";
 import { CHANGE_WORDS, LABELS, NARROW_FIRST, STATE_SHORT, changedLine, changedSince, didWords, plural, readOnScreen, requestedText, stateWords, unreadableWords, type Decider } from "./words.js";
 
-/** What the agent reads of one item: the facts as fixed words, and the text, the requested changes, what changed since and the history as data. */
+/** What the agent reads of one item: the facts as fixed words, and the text, the requested changes (the newest first), what changed since and the history as data. */
 export interface AgentItem {
   id: string;
   author: string;
@@ -17,7 +17,7 @@ export interface AgentItem {
   text: string;
   url: string;
   unreadable?: true;
-  requestedChanges?: { by: string; text: string };
+  requested: ReadonlyArray<{ by: string; text: string }>;
   revised: boolean;
   before?: string;
   history: readonly HistoryEntry[];
@@ -36,12 +36,10 @@ export function itemForAgent(item: AgentItem): string {
   if (item.unreadable === true) return unreadableWords(item.url);
   // The title and the domains are someone's own words too, and the text has them at its top: they are said only there.
   const parts = [`Work item ${clean(item.id)}. Asked by ${clean(item.author)}. State: ${stateWords(item.state, item.decided)}.`, dataBlock("The intent's document", item.text)];
-  if (item.requestedChanges !== undefined) {
-    const by = clean(item.requestedChanges.by);
-    const since = item.state === "needs-revision" ? "" : ", before it was submitted again";
-    parts.push(dataBlock(`The changes ${by} asked for${since}`, cleanBlock(requestedText(item.requestedChanges.text))));
-    if (item.revised) parts.push(dataBlock(`What changed since ${by} requested changes`, cleanBlock(changedForAgent(changedSince(item.before, item.text)))));
-  }
+  const since = item.state === "needs-revision" ? "" : ", before it was submitted again";
+  for (const request of item.requested) parts.push(dataBlock(`The changes ${clean(request.by)} asked for${since}`, cleanBlock(requestedText(request.text))));
+  const [latest] = item.requested;
+  if (latest !== undefined && item.revised) parts.push(dataBlock(`What changed since ${clean(latest.by)} requested changes`, cleanBlock(changedForAgent(changedSince(item.before, item.text)))));
   const history = item.history.map((row) => `${clean(row.who)} (${clean(row.at)}) ${didWords(row)}${row.text === undefined ? "" : `: ${oneLineOf(row.text, MAX_WRITTEN, CUT)}`}`);
   parts.push(dataBlock("The history, oldest first", history.length === 0 ? "Nothing yet." : history.join("\n")));
   return parts.join("\n\n");

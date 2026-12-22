@@ -81,8 +81,11 @@ export interface Listed {
   requestedBy?: string;
 }
 
-/** The most names that are spelled out of those an item waits for. */
+/** The most names that are spelled out of those an item waits for, or of those who asked for changes to it. */
 const WAITING_NAMES = 2;
+
+/** The product owners who requested changes, for a field and for what the agent is told. */
+export const requestersWords = (names: readonly string[]): string => joinedNames(names, WAITING_NAMES);
 
 /** Who a waiting item waits for, to the person looking: any product owner can decide, so for them it is "you". */
 const waitingWords = (waitingOn: readonly string[], productOwner: boolean): string => {
@@ -164,12 +167,15 @@ export const requestedText = (text: string): string => (text.trim() === "" ? CHA
  * What the panel says over an intent that was just saved: a save goes to nobody, so what is left to do. `next` is the
  * button the person takes it further with, if they have one.
  */
-export function savedMessage(item: Pick<Listed, "state" | "author" | "waitingOn" | "requestedBy"> & { team: TeamNow }, next: "submit" | "accept" | undefined): string {
-  const { state, author, waitingOn, requestedBy, team } = item;
-  if (state === "needs-revision" && requestedBy !== undefined && next === "submit") {
-    if (sameLogin(requestedBy, team.login)) return `Saved. Choose ${LABELS.submit} to send it for review again.`;
-    return `Saved. ${clean(requestedBy)} hasn't been asked to look again. Choose ${LABELS.submit} to send it.`;
+export function savedMessage(item: Pick<Listed, "state" | "author" | "waitingOn"> & { standing: readonly string[]; team: TeamNow }, next: "submit" | "accept" | undefined): string {
+  const { state, author, waitingOn, standing, team } = item;
+  if (state === "needs-revision" && standing.length > 0 && next === "submit") {
+    // Submitting asks every owner but the author, so the ones who still have to be asked are those whose request stands and who are not saving.
+    const others = standing.filter((who) => !sameLogin(who, team.login));
+    if (others.length === 0) return `Saved. Choose ${LABELS.submit} to send it for review again.`;
+    return `Saved. ${requestersWords(others)} ${others.length === 1 ? "hasn't" : "haven't"} been asked to look again. Choose ${LABELS.submit} to send it.`;
   }
+  if (state === "needs-revision" && next === "accept") return `Saved. Choose ${LABELS.accept} when it's ready.`;
   if (state === "draft") {
     if (next === "submit") return `Saved as a draft. Nobody has been asked to look at it yet. Choose ${LABELS.submit} to send it.`;
     if (next === "accept") return `Saved as a draft. Choose ${LABELS.accept} when it's ready.`;
