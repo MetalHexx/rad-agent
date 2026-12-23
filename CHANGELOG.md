@@ -5,6 +5,8 @@ How to write an entry is in the [release skill](.claude/skills/release/reference
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 **From a half-formed idea to a decision your team can see.**
 
 Ideas get lost in chat threads. Now you tell the agent your idea and it helps you write it up as an intent:
