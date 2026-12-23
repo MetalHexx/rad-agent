@@ -1,63 +1,68 @@
 # Changelog
 
 Changes to Rad Agent that you notice, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
+How to write an entry is in [docs/maintaining.md](docs/maintaining.md#writing-the-changelog).
 
 ## [Unreleased]
 
+**From a half-formed idea to a decision your team can see.**
+
+Ideas get lost in chat threads. Now you tell the agent your idea and it helps you write it up as an intent:
+the problem, who has it, what better looks like. Your product owners accept it, ask for changes or decline it
+without leaving Rad Agent, and GitHub keeps the record of who asked, who looked and who decided. It all lives
+in one shared repo, with no new service to run.
+
+<p align="center">
+<img src="assets/changelog/0.4.0-intent-panel.png" width="720" alt="An intent in the /work panel: its status and people, what the product owner asked to change, the write-up with problem, outcome and open questions, the history, and buttons to revise, ask the agent or decline">
+<br><em>An intent in <code>/work</code>: where it stands, what was asked, the write-up and its history.</em>
+</p>
+
 ### Added
 
-- **A shared repo for your team:** `/team` connects the GitHub repo your team shares, or creates a private
-  one after your yes. Its team file says who is on the team and who the product owners are, and changing it
-  is a pull request. Everyone needs write access to the repo
-  ([team](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#team)).
-- **Write up an idea with the agent:** the agent offers, once, to turn your idea into an intent, a short
-  document of what is wanted and why. It asks questions, and saves the intent to a branch of the shared repo
-  only after you say yes
-  ([the agent's side](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#the-agents-side)).
-- **`/work`, one list for your team's intents:** what waits for you, what else is open, and "New Intent".
-  Opening one shows where it stands, who asked, what changed since and its whole history
-  ([work](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#work)).
-- **Product owners decide in `/work`:** accept (which merges it), request changes or decline with a reason,
-  each after one question. A product owner's own intent is accepted on the spot. GitHub keeps who asked,
-  who looked and who accepted
-  ([teams and work items](https://github.com/MetalHexx/rad-agent/blob/main/README.md#teams-and-work-items)).
-- **Revise and submit again:** when changes are requested, the author is told at startup. The agent shows
-  what was asked for and works through it with them, and a text that was already revised stays as it is.
-  When two product owners ask for changes, both requests show above the text
-  ([work](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#work)).
-- **Ask Agent:** open an intent and the agent speaks first, with where it stands, what needs your judgment
-  and a suggested next step. It only recommends; a person decides
-  ([the agent's side](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#the-agents-side)).
-- **A line at startup** when something waits for you or one of your intents needs revision, and again after
-  `/new` ([the startup notice](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#the-startup-notice)).
-- **Tell the agent how your team writes ideas up:** its instructions come in three layers, Rad Agent's, your
-  team's (kept in the team repo) and your own. Change them by asking the agent, which shows what changes first
-  ([three layers](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#the-agents-instructions-three-layers)).
-- **The agent can't make your decisions:** it can't accept, decline or submit an intent, and while a repo is
-  connected Rad Agent stops its shell commands that would merge the shared repo's pull requests or push to
-  its main branch. That is a safety net, not a lock: turn on branch protection where your plan has it
-  ([the guard](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#the-guard)).
+#### Write it up
+
+- **Your idea, written up with you:** tell the agent, and it asks what a good write-up needs.
+- **Nothing is saved without your yes,** and nothing is submitted until you submit it.
+- **Your team's way of writing:** give the agent instructions for the whole team, or just for you.
+
+#### Decide in one place
+
+- **`/work`:** one list of what waits for you, with the full history of every intent.
+- **Accept, request changes or decline:** each after one question, and a decline also asks why.
+- **See what changed since you asked:** a revision shows what moved, line by line.
+- **Revise with the agent:** it walks you through what was asked and changes only what you say.
+- **Ask Agent:** a short catch-up on where an intent stands and what needs your call.
+- **A heads-up at startup** when something waits for you or needs your revision.
+
+<p align="center">
+<img src="assets/changelog/0.4.0-what-changed.png" width="720" alt="What the product owner asked the author to change, and below it the lines that were removed and added since">
+<br><em>What was asked, and exactly what changed since.</em>
+</p>
+
+#### Set up your team
+
+- **`/team`:** connect your team's GitHub repo, or create a private one. A team file says who decides.
+- **The agent can't decide for you:** no accepting, declining or submitting, and its merges are blocked.
+
+**Get started:** type `/team` to connect your team's repo, then tell the agent an idea. Everyone needs write access to it.
+[Teams and work items](README.md#teams-and-work-items) | [Settings](docs/settings.md#work)
 
 ## [0.3.0] - 2026-12-15
 
+**Add to your repo registry from the chat, not just read it.**
+
+Until now the agent could read your registry but not change it. Now it can add to it: privately on your machine,
+or for the whole team through a pull request that you approve, after the registry's own checks have run.
+A new repo gets registered the moment you meet it.
+
 ### Added
 
-- **Your own repos in the registry:** ask the agent to add, change, move or remove a repo or domain for you
-  alone. It asks first, the entry stays on your machine, and it is marked "personal" wherever it shows
-  ([repo registry](https://github.com/MetalHexx/rad-agent/blob/main/README.md#repo-registry)).
-- **Add the repo you are standing in:** adding from inside a repo records its folder in the same yes. In a
-  GitHub repo the registry doesn't know, the agent offers once a session to add it, and always asks first
-  ([repo registry](https://github.com/MetalHexx/rad-agent/blob/main/README.md#repo-registry)).
-- **Change your team's registry with a pull request:** a change to the shared registry becomes a pull request
-  that you approve before anything is pushed. It asks for an optional reason, and the pull request says what
-  changes, why, who reviews it and what was checked. It needs git with a name and email set, git credentials
-  that can push to the registry, and a GitHub sign-in
-  ([repo registry](https://github.com/MetalHexx/rad-agent/blob/main/README.md#repo-registry)).
-- **A warning when you don't own the files, and an offer to merge when you do:** the agent warns when a
-  change touches files you don't own. When you do own them and the checks have passed, it offers to merge,
-  with a yes of its own, and can delete the branch after
-  ([repo registry](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#repo-registry)).
-- **Changes that wait on a pull request are tracked:** an entry waiting on a pull request shows as pending
-  and steps aside once the shared registry has it. If the pull request is closed instead, you choose to keep
-  the entry as personal or drop it. `/repo-registry` shows how many are waiting
-  ([repo registry](https://github.com/MetalHexx/rad-agent/blob/main/docs/settings.md#repo-registry)).
+- **Personal entries:** add, change, move or remove repos and domains just for you. They stay on your machine.
+- **Add the repo you're in:** one yes records it and its folder. The agent offers when it doesn't know a repo.
+- **Shared changes as pull requests:** you approve first, and the registry's checks run before the push.
+- **Knows who owns what:** warns when you don't own the files a change touches, offers to merge when you do.
+- **Pending changes tracked:** entries waiting on a pull request show as pending; a closed one asks keep or drop.
+
+**Get started:** type `/repo-registry`, then ask the agent to add the repo you're in. Shared changes need git set up
+with your name and email, push access to the registry and a GitHub sign-in.
+[Repo registry](README.md#repo-registry)

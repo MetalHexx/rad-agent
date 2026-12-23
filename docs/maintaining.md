@@ -87,6 +87,53 @@ A release is created by either of two triggers, both handled by `release.yml`:
 
 Either way the full matrix runs on the tagged commit, the updater is exercised from the previously published release, and only then is the GitHub release created. You can also run the workflow by hand with `workflow_dispatch`.
 
+### Writing the changelog
+
+`CHANGELOG.md` is for the people who use Rad Agent: a release's entry should make them want to update, and show why it matters to them. It reads like a short pitch, not a list of commits.
+
+- `## [Unreleased]` stays on top. A release renames it `## [X.Y.Z] - YYYY-MM-DD`.
+- **Headline:** one bold line on what the release lets you do. Then two or three sentences: the problem people had, what is different now, why that matters to them.
+- **Bullets:** one line each. A bold lead, then what you get. Say what the person gets or sees, never how the code does it. Several commits make one bullet.
+- **Sections** in this order, and only the ones with lines: Added, Changed, Fixed, Removed. A fix says what went wrong for the person. A known issue says what to do about it. Group an Added list with `####` labels when it passes six bullets.
+- **Left out:** tests, CI, refactors, and fixes to something that was never released. A feature built over several rounds in one release is one bullet, not its repairs.
+- **Pictures:** at most two, from the real app on the final build, showing what the headline promises. Keep them in `assets/changelog/` as `X.Y.Z-what.png`, 720 pixels wide in the entry, with a one-line caption. Nothing private in them: no email, token or path from a real machine.
+- **Links and pictures** use relative paths, so they work on any branch. A link points at a heading that exists. Text is plain ASCII.
+- **Get started:** end with one line on the command to type or the page to read, and what the person needs first.
+
+The template, as it should look when filled in:
+
+```markdown
+## [X.Y.Z] - YYYY-MM-DD
+
+**What this release lets you do.**
+
+Two or three sentences: the problem, what is different now, why it matters to you.
+
+<p align="center">
+<img src="assets/changelog/X.Y.Z-what.png" width="720" alt="What the picture shows">
+<br><em>A caption saying what to look at.</em>
+</p>
+
+### Added
+
+- **What you get:** what it does for you, in one line.
+
+### Changed
+
+- **What works differently:** and what to do about it, if anything.
+
+### Fixed
+
+- **What went wrong for you** no longer happens.
+
+### Removed
+
+- **What is gone:** and what to use instead.
+
+**Get started:** the command to type or the page to read, and what you need first.
+[Page](docs/page.md#heading)
+```
+
 ### The first live run of the upgrade check
 
 The first release has no earlier release, so `upgrade-from-published` is skipped and the release publishes without it. The check first runs for real on the **second** release, after that release's tag already exists, so a fault in it would hold the release back at the last step.
