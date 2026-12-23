@@ -35,3 +35,18 @@ function joinWords(parts) {
   if (parts.length <= 1) return parts.join("");
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
+
+/**
+ * The changelog bullets for the release a bump makes, in the changelog's voice: what a person who updates would notice,
+ * not the pins that moved. Takes what `planBump` takes.
+ *
+ * @param {Parameters<typeof planBump>[0]} found
+ * @returns {string[]}
+ */
+export function bumpBullets({ pi, tools }) {
+  const bullets = [];
+  if (pi) bullets.push(`**Built on pi ${pi.target}:** the agent engine, updated from ${pi.current}.`);
+  const changed = TOOL_IDS.filter((id) => tools[id]).map((id) => `${TOOLS[id].name} ${tools[id].target}`);
+  if (changed.length > 0) bullets.push(`**Bundled tools updated:** ${changed.join(", ")}.`);
+  return bullets;
+}

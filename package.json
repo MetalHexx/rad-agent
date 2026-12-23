@@ -14,7 +14,8 @@
     "test:e2e": "vitest run test/e2e",
     "package": "node scripts/package.mjs",
     "render": "node scripts/render.mjs",
-    "render:check": "node scripts/render.mjs --check"
+    "render:check": "node scripts/render.mjs --check",
+    "changelog:check": "node scripts/changelog.mjs check"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.8.0",

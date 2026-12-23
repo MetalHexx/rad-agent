@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planBump } from "../../scripts/lib/bump-plan.mjs";
+import { bumpBullets, planBump } from "../../scripts/lib/bump-plan.mjs";
 
 const pi = { current: "1.8.0", target: "1.9.0", publishedAt: "2026-12-01T00:00:00Z" };
 const rg = { current: "16.0.0", target: "16.0.1", publishedAt: "2026-12-02T00:00:00Z" };
@@ -42,6 +42,27 @@ describe("planBump", () => {
       "pi 1.8.0 -> 1.9.0 (published 2026-12-01T00:00:00Z)",
       "ripgrep 16.0.0 -> 16.0.1 (published 2026-12-02T00:00:00Z)",
       "fd 10.5.2 -> 10.6.0 (published 2026-12-03T00:00:00Z)",
+    ]);
+  });
+});
+
+describe("bumpBullets", () => {
+  it("says nothing when nothing moved", () => {
+    expect(bumpBullets({ pi: null, tools: { rg: null, fd: null } })).toEqual([]);
+  });
+
+  it("names the new pi version and the one it replaces", () => {
+    expect(bumpBullets({ pi, tools: { rg: null, fd: null } })).toEqual(["**Built on pi 1.9.0:** the agent engine, updated from 1.8.0."]);
+  });
+
+  it("names each moved tool by its plain name, in a stable order", () => {
+    expect(bumpBullets({ pi: null, tools: { fd, rg } })).toEqual(["**Bundled tools updated:** ripgrep 16.0.1, fd 10.6.0."]);
+  });
+
+  it("lists pi first, then the tools", () => {
+    expect(bumpBullets({ pi, tools: { rg, fd: null } })).toEqual([
+      "**Built on pi 1.9.0:** the agent engine, updated from 1.8.0.",
+      "**Bundled tools updated:** ripgrep 16.0.1.",
     ]);
   });
 });
