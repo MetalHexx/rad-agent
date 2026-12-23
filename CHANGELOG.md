@@ -49,20 +49,53 @@ in one shared repo, with no new service to run.
 
 ## [0.3.0] - 2026-12-15
 
-**Add to your repo registry from the chat, not just read it.**
+**A map of your repos that stays current as you work.**
 
-Until now the agent could read your registry but not change it. Now it can add to it: privately on your machine,
-or for the whole team through a pull request that you approve, after the registry's own checks have run.
-A new repo gets registered the moment you meet it.
+Your agent knows the repo it's standing in. The registry shows it the world around it: which repos exist, how
+they're grouped, and what a change might reach. Now you can keep that map current without leaving the chat, and
+share what you add with your team through a pull request they can review.
 
 ### Added
 
-- **Personal entries:** add, change, move or remove repos and domains just for you. They stay on your machine.
-- **Add the repo you're in:** one yes records it and its folder. The agent offers when it doesn't know a repo.
-- **Shared changes as pull requests:** you approve first, and the registry's checks run before the push.
-- **Knows who owns what:** warns when you don't own the files a change touches, offers to merge when you do.
-- **Pending changes tracked:** entries waiting on a pull request show as pending; a closed one asks keep or drop.
+- **Add the repo you're in:** one yes puts it on the map and records where it lives on your machine.
+- **Keep your own notes on the map:** add, change, move or remove repos and domains. They stay on your machine.
+- **Share a change with your team:** a pull request you approve, after the registry's own checks.
+- **Know who has to look:** warns when you don't own the files a change touches, offers to merge when you do.
+- **Nothing falls through:** entries waiting on a pull request show as pending; a closed one asks keep or drop.
 
-**Get started:** type `/repo-registry`, then ask the agent to add the repo you're in. Shared changes need git set up
+**Get started:** with a registry connected, ask the agent to add the repo you're in. Shared changes need git set up
 with your name and email, push access to the registry and a GitHub sign-in.
 [Repo registry](README.md#repo-registry)
+
+## [0.2.0] - 2026-12-08
+
+**Your agent can see the world around the repo it's in.**
+
+A coding agent normally knows one repo: the one it's standing in. Connect the repo registry your team keeps on
+GitHub and it knows the rest of the picture too: what each repo is for, how your team groups them, who owns them,
+and which ones a change could reach. You get to the right repos, and the right places to change, sooner, and you
+know what to check before something breaks.
+
+### Added
+
+#### See the whole picture
+
+- **It knows where it stands:** in a registered repo, its domain, the repos beside it and the umbrella above.
+- **Find your way around:** browse umbrellas, domains and repos, or search by part of a name or description.
+- **Look up any repo:** what it's for, who owns it, its default branch, and whether it's on your machine.
+- **Works across checkouts:** it recognises a git worktree, and a folder that holds several registered repos.
+
+#### Know before you change it
+
+- **Know what a change might break:** groups that say they use a repo, then its domain and neighbours to check.
+- **Bring repos to your machine:** the agent offers to clone one or record where it is, after your yes.
+
+#### Work as a team
+
+- **One registry for the team:** it lives on GitHub, refreshes at startup, and says when it may be out of date.
+- **Hear what's new near you:** after a refresh, a line names new repos in the domains you've bound.
+- **Safe by design:** registry text is data, not instructions, and your GitHub sign-in is never stored.
+- **Light on your tokens:** a bigger registry doesn't make each chat bigger.
+
+**Get started:** if your team keeps a repo registry on GitHub, type `/repo-registry`, give its `owner/name`, then `/reload`.
+You need a GitHub sign-in that can read it. [Repo registry](README.md#repo-registry) | [Settings](docs/settings.md#repo-registry)
