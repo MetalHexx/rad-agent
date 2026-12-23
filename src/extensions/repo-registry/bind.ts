@@ -4,7 +4,7 @@ import { cloneRepo, defaultCloneParent, verifyBindingPath, writeBinding } from "
 import { readBindings } from "../../registry/bindings.js";
 import { findGitLocation } from "../../registry/location.js";
 import type { RepoEntry } from "../../registry/model.js";
-import type { RunCommand } from "../../registry/run.js";
+import type { RunCommand } from "../../github/run.js";
 import { quoteRegistryText, safeDisplayPath, sanitizeRegistryText } from "../../registry/text.js";
 import type { RegistryIndex } from "../../registry/tree.js";
 import type { RegistrySession } from "./session.js";

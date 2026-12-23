@@ -79,20 +79,52 @@ export function mixRgb(from: Rgb, to: Rgb, amount: number): Rgb {
   return from.map((v, i) => Math.round(v + (to[i]! - v) * amount)) as unknown as Rgb;
 }
 
-function sequence(kind: "fg" | "bg", rgb: Rgb, mode: ColorMode): string {
-  if (mode === "none") return "";
-  const base = kind === "fg" ? 38 : 48;
-  return mode === "truecolor" ? `\u001b[${base};2;${rgb[0]};${rgb[1]};${rgb[2]}m` : `\u001b[${base};5;${rgbToAnsi256(rgb)}m`;
+type Layer = "fg" | "bg";
+
+/** The code that ends a layer's colour, and the codes that have a say in it: a full reset, the end, or a colour. */
+const LAYERS: Record<Layer, { set: number; end: string; codes: RegExp }> = {
+  fg: { set: 38, end: "39", codes: /^(?:0*|3\d|9[0-7])$/ },
+  bg: { set: 48, end: "49", codes: /^(?:0*|4\d|10[0-7])$/ },
+};
+
+function sequence(layer: Layer, rgb: Rgb, mode: Exclude<ColorMode, "none">): string {
+  const { set } = LAYERS[layer];
+  return mode === "truecolor" ? `\u001b[${set};2;${rgb[0]};${rgb[1]};${rgb[2]}m` : `\u001b[${set};5;${rgbToAnsi256(rgb)}m`;
 }
 
-const RESET_FG = "\u001b[39m";
-const RESET_BG = "\u001b[49m";
+const STYLE = /\u001b\[([\d;]*)m/g;
+/** A colour by number: what follows the 38 or 48 is no code of its own. */
+const BY_NUMBER = /\b([34]8);(?:5;\d+|2;\d+;\d+;\d+)/g;
 
-/** Paints text in brand colours. A foreground reset leaves any surrounding background in place. */
+/** Whether a sequence's codes leave the layer without a colour, so that the terminal's own shows. The last one with a say decides. */
+function ends(layer: Layer, codes: string): boolean {
+  const last = codes.replace(BY_NUMBER, "$1").split(";").findLast((code) => LAYERS[layer].codes.test(code));
+  return last !== undefined && (/^0*$/.test(last) || last === LAYERS[layer].end);
+}
+
+type Style = (text: string) => string;
+
+/**
+ * Paints text in one colour. The colour is opened again after anything inside that ends it: another painted piece, or
+ * the full reset that pi puts after a line it cuts. Without that, the rest of the line would show the terminal's own.
+ */
+function inColour(layer: Layer, rgb: Rgb, mode: ColorMode): Style {
+  if (mode === "none") return (text) => text;
+  const open = sequence(layer, rgb, mode);
+  const close = `\u001b[${LAYERS[layer].end}m`;
+  return (text) => `${open}${text.replace(STYLE, (code, codes: string) => (ends(layer, codes) ? `${code}${open}` : code))}${close}`;
+}
+
+/** How far the quiet grey is from the brand's text colour toward its panel colour: secondary, and still easy to read there. */
+const QUIET = 0.4;
+
+/** Paints text in brand colours. Painted text can hold other painted text: each layer comes back where the inner one ends. */
 export interface Painter {
   readonly mode: ColorMode;
   fg(role: BrandRole, text: string): string;
   bg(role: BrandRole, text: string): string;
+  /** Secondary text on a panel: a grey made of the brand's own text and panel colours. */
+  quiet(text: string): string;
   /** Bold is not a colour, so it stays on in every mode: it is how emphasis survives a monochrome terminal. */
   bold(text: string): string;
   /** One colour per line, blending from one role to another from the first line to the last. */
@@ -100,18 +132,17 @@ export interface Painter {
 }
 
 export function createPainter(mode: ColorMode, colors: BrandColors = BRAND.colors): Painter {
-  const rgb = (role: BrandRole) => hexToRgb(colors[role]);
+  const rgb = (role: BrandRole): Rgb => hexToRgb(colors[role]);
+  const byRole = (layer: Layer) => Object.fromEntries(BRAND_ROLES.map((role) => [role, inColour(layer, rgb(role), mode)])) as Record<BrandRole, Style>;
+  const [fg, bg] = [byRole("fg"), byRole("bg")];
   return {
     mode,
-    fg: (role, text) => (mode === "none" ? text : `${sequence("fg", rgb(role), mode)}${text}${RESET_FG}`),
-    bg: (role, text) => (mode === "none" ? text : `${sequence("bg", rgb(role), mode)}${text}${RESET_BG}`),
+    fg: (role, text) => fg[role](text),
+    bg: (role, text) => bg[role](text),
+    quiet: inColour("fg", mixRgb(rgb("text"), rgb("panel"), QUIET), mode),
     bold: (text) => `\u001b[1m${text}\u001b[22m`,
     gradient: (lines, from, to) =>
-      lines.map((line, i) => {
-        if (mode === "none") return line;
-        const amount = lines.length > 1 ? i / (lines.length - 1) : 0;
-        return `${sequence("fg", mixRgb(rgb(from), rgb(to), amount), mode)}${line}${RESET_FG}`;
-      }),
+      lines.map((line, i) => inColour("fg", mixRgb(rgb(from), rgb(to), lines.length > 1 ? i / (lines.length - 1) : 0), mode)(line)),
   };
 }
 

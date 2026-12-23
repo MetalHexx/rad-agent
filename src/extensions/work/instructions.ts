@@ -1,0 +1,142 @@
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { proposeChange, type TeamChange } from "../../team/change.js";
+import {
+  MAX_LAYER,
+  composeInstructions,
+  fetchTeamLayers,
+  layerPath,
+  readPersonLayer,
+  removePersonLayer,
+  replacesDefault,
+  writePersonLayer,
+  writeTeamLayer,
+} from "../../team/instructions.js";
+import { fetchTeam, withGitHub } from "../../team/shared.js";
+import { layersWords } from "../../work/agent-words.js";
+import { productAreasText, registryDomains } from "../../work/domains.js";
+import * as layerWords from "../../work/instruction-words.js";
+import { DEFAULTS, talkingTo, type Topic } from "../../work/instructions.js";
+import { NOT_CONNECTED, NO_SCREEN, SAID_NO, stillInChat } from "../../work/words.js";
+import { settleChange } from "../settle-change.js";
+import { onTeamRepo, type WorkSession } from "./session.js";
+
+/** The local folders the agent's side works with. */
+export interface WorkFolders {
+  /** `builtinDir(stateDir, "work")`: the person's own instructions live under it. */
+  workDir: string;
+  /** `builtinDir(stateDir, "repo-registry")`: the registry's local copy, read and never fetched. */
+  registryDir: string;
+}
+
+// ---- reading and composing -------------------------------------------------------------------------------------------
+
+/** The team's file for each topic, or none: a failure to read them only means the default and the person's own are used. */
+async function teamLayers(session: WorkSession, topics: readonly Topic[]): ReturnType<typeof fetchTeamLayers> {
+  const got = await onTeamRepo(session, "read the team's instructions", (src) => fetchTeamLayers(src, topics));
+  return got.ok ? got.value : {};
+}
+
+/** The three layers of each topic composed, one after the other. */
+export async function composedInstructions(session: WorkSession, workDir: string, topics: readonly Topic[]): Promise<string> {
+  const team = await teamLayers(session, topics);
+  return topics
+    .map((topic) => {
+      const layer = team[topic];
+      const person = readPersonLayer(workDir, topic);
+      const text = composeInstructions({
+        fallback: DEFAULTS[topic],
+        ...(layer !== undefined ? { team: { text: layer.text, replaces: layer.replaces } } : {}),
+        ...(person !== undefined ? { person } : {}),
+      });
+      return topics.length === 1 ? text : `Instructions for ${topic}:\n${text}`;
+    })
+    .join("\n\n");
+}
+
+/** The instructions for the topics, with the product areas when a registry is connected. */
+export async function instructionsWithAreas(session: WorkSession, o: WorkFolders, topics: readonly Topic[]): Promise<string> {
+  const text = await composedInstructions(session, o.workDir, topics);
+  const areas = registryDomains(o.registryDir);
+  return areas === undefined || areas.length === 0 ? text : `${text}\n\n${productAreasText(areas)}`;
+}
+
+/** What the agent is told when someone is about to write an idea up. Who they are is only said when it is already known. */
+export async function instructionsToStart(session: WorkSession, o: WorkFolders): Promise<string> {
+  const text = await instructionsWithAreas(session, o, ["interview", "intent"]);
+  const seen = session.seen();
+  return seen === undefined ? text : `${talkingTo(seen.login)}\n\n${text}`;
+}
+
+/** The three layers of one topic side by side, for the agent to say what each one holds. */
+export async function readLayers(session: WorkSession, workDir: string, topic: Topic): Promise<string> {
+  const team = (await teamLayers(session, [topic]))[topic];
+  const person = readPersonLayer(workDir, topic);
+  return layersWords(topic, {
+    fallback: DEFAULTS[topic],
+    ...(team !== undefined ? { team: { text: team.text, replaces: team.replaces } } : {}),
+    ...(person !== undefined ? { person } : {}),
+  });
+}
+
+// ---- changing --------------------------------------------------------------------------------------------------------
+
+/** What becomes of the text that was added for a topic: other text, or none. */
+export type LayerEdit = { text: string } | { remove: true };
+
+/** Changes or removes the person's own layer of a topic (the default), or proposes the same for the team's, after the person's yes. */
+export async function changeLayer(session: WorkSession, workDir: string, at: { topic: Topic; layer: unknown }, edit: LayerEdit, ctx: ExtensionContext): Promise<string> {
+  if (!ctx.hasUI) return NO_SCREEN;
+  const { topic, layer } = at;
+  const after = "remove" in edit ? undefined : edit.text.trim();
+  if (after !== undefined && [...after].length > MAX_LAYER) return layerWords.layerTooLong(MAX_LAYER);
+  if (layer === undefined || layer === "person") return changePersonLayer(session, workDir, topic, after, ctx);
+  return layer === "team" ? proposeTeamLayer(session, topic, after, ctx) : layerWords.UNKNOWN_LAYER;
+}
+
+const confirmed = (change: layerWords.LayerChange, replaces: boolean, ctx: ExtensionContext): Promise<boolean> =>
+  ctx.ui.confirm(`${layerWords.changeTitle(change)}?`, layerWords.changeMessage(change, replaces));
+
+async function changePersonLayer(session: WorkSession, workDir: string, topic: Topic, after: string | undefined, ctx: ExtensionContext): Promise<string> {
+  const change: layerWords.LayerChange = { topic, before: readPersonLayer(workDir, topic), after };
+  if (after === undefined) {
+    if (change.before === undefined) return layerWords.nothingToRemove(change);
+    if (!(await confirmed(change, false, ctx))) return SAID_NO;
+    return removePersonLayer(workDir, topic) ? layerWords.OWN_REMOVED : layerWords.COULDNT_CHANGE_FILE;
+  }
+  // The question says what the text is added to, and that is the team's choice.
+  const team = (await teamLayers(session, [topic]))[topic];
+  if (!(await confirmed(change, replacesDefault(team), ctx))) return SAID_NO;
+  return writePersonLayer(workDir, topic, after) ? layerWords.OWN_SAVED : layerWords.COULDNT_CHANGE_FILE;
+}
+
+/** Opens a pull request that changes or removes the team's text, only when the file is still the one the person was shown. */
+async function proposeTeamLayer(session: WorkSession, topic: Topic, after: string | undefined, ctx: ExtensionContext): Promise<string> {
+  const failed = (text: string): string => (after === undefined ? text : stillInChat(text));
+  const shared = session.shared();
+  if (shared === undefined) return failed(NOT_CONNECTED);
+  const looked = await withGitHub(shared, "read the team's instructions", async (src) => (await fetchTeamLayers(src, [topic]))[topic]);
+  if (!looked.ok) return failed(looked.text);
+  const shown = looked.value;
+  const change: layerWords.LayerChange = { topic, repo: shared.repo, before: shown === undefined || shown.text.trim() === "" ? undefined : shown.text, after };
+  const described = { path: layerPath(topic), title: layerWords.changeTitle(change), what: layerWords.changeSummary(change) };
+  let file: TeamChange;
+  if (after === undefined) {
+    if (shown === undefined || change.before === undefined) return layerWords.nothingToRemove(change);
+    file = { ...described, remove: true, sha: shown.sha };
+  } else {
+    const text = writeTeamLayer(after, shown);
+    if (text === undefined) return layerWords.BEGINS_WITH_FACTS;
+    file = { ...described, text, ...(shown !== undefined ? { sha: shown.sha } : {}) };
+  }
+  if (!(await confirmed(change, shown?.replaces === true, ctx))) return SAID_NO;
+
+  const proposed = await withGitHub(shared, "open the change", async (src) => {
+    const fresh = (await fetchTeamLayers(src, [topic]))[topic];
+    return fresh?.sha === shown?.sha ? proposeChange(src, await fetchTeam(src), file, session.now()) : undefined;
+  });
+  if (!proposed.ok) return failed(proposed.text);
+  const opened = proposed.value;
+  if (opened === undefined) return layerWords.changedSinceShown(topic);
+  if (!opened.ok) return opened.text;
+  return (await settleChange(ctx, opened, { done: layerWords.teamDone(change), shared, sleep: session.sleep })).text;
+}

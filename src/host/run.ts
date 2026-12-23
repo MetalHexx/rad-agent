@@ -4,18 +4,22 @@ import { join } from "node:path";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { createBrandingExtension } from "../extensions/branding/index.js";
 import { createRepoRegistryExtension } from "../extensions/repo-registry/index.js";
+import { createTeamExtension } from "../extensions/team/index.js";
+import { createWorkExtension } from "../extensions/work/index.js";
 import { createWelcomeExtension } from "../extensions/welcome/index.js";
 import { findInstallRoot, findRunningBuild, installLayout } from "../layout.js";
 import { PRODUCT, githubApiBaseUrl, releasesBaseUrl, resolveStateDir } from "../product.js";
 import { REPO_REGISTRY } from "../registry/settings.js";
+import { TEAM } from "../team/settings.js";
 import { createUpdateNoticeExtension, isOn } from "../update/notice.js";
 import { VERSION } from "../version.js";
+import { WORK } from "../work/words.js";
 import { routeArgs } from "./args.js";
 import { applyEnvironmentPlan, planPiEnvironment } from "./environment.js";
 import { findGitBash, readShellPathSetting } from "./git-bash.js";
 import { createLaunchNoticesExtension } from "./launch-notices.js";
 import { desiredNpmCommand, desiredShellPath, tryEnsureManagedSetting } from "./managed-settings.js";
-import { loadPi } from "./pi-runtime.js";
+import { loadPi, type PiRuntime } from "./pi-runtime.js";
 
 /**
  * Starts pi's full CLI in-process as this product. Environment, process title and managed settings
@@ -65,11 +69,11 @@ export async function run(argv: string[]): Promise<void> {
     return;
   }
 
-  const extensionFactories = (piVersion: string): InlineExtension[] => [
+  const extensionFactories = (pi: PiRuntime): InlineExtension[] => [
     {
       name: "branding",
       builtin: true,
-      factory: createBrandingExtension({ product: PRODUCT, version: VERSION, piVersion }),
+      factory: createBrandingExtension({ product: PRODUCT, version: VERSION, piVersion: pi.version }),
     },
     { name: "welcome", builtin: true, factory: createWelcomeExtension({ product: PRODUCT }) },
     {
@@ -80,6 +84,27 @@ export async function run(argv: string[]): Promise<void> {
         stateDir,
         env: process.env,
         githubApi: githubApiBaseUrl(process.env),
+      }),
+    },
+    {
+      name: TEAM,
+      builtin: true,
+      factory: createTeamExtension({
+        product: PRODUCT,
+        stateDir,
+        env: process.env,
+        githubApi: githubApiBaseUrl(process.env),
+      }),
+    },
+    {
+      name: WORK,
+      builtin: true,
+      factory: createWorkExtension({
+        product: PRODUCT,
+        stateDir,
+        env: process.env,
+        githubApi: githubApiBaseUrl(process.env),
+        textKit: () => pi.textKit(),
       }),
     },
     {
@@ -128,10 +153,10 @@ export async function run(argv: string[]): Promise<void> {
       process.exitCode = code;
       return;
     }
-    await pi.main(route.thenPi, { extensionFactories: extensionFactories(pi.version) });
+    await pi.main(route.thenPi, { extensionFactories: extensionFactories(pi) });
     return;
   }
 
   const pi = await loadPi();
-  await pi.main(route.args, { extensionFactories: extensionFactories(pi.version) });
+  await pi.main(route.args, { extensionFactories: extensionFactories(pi) });
 }

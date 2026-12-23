@@ -1,26 +1,12 @@
 import { ownershipOf, type Ownership } from "./codeowners.js";
-import { borrowGitHubToken } from "./credentials.js";
+import { borrowGitHubToken } from "../github/credentials.js";
 import { PRODUCT } from "../product.js";
-import {
-  RegistryFetchError,
-  deleteBranch,
-  fetchChecks,
-  fetchCodeowners,
-  fetchErrorWords,
-  fetchLogin,
-  fetchPull,
-  fetchPullFiles,
-  fetchRepoAccess,
-  fetchTeamMembership,
-  mergePull,
-  type ChecksState,
-  type FetchLike,
-  type GitHubSource,
-  type MergeMethod,
-  type PullState,
-} from "./github.js";
+import { GitHubError, fetchErrorWords, type FetchLike, type GitHubSource } from "../github/client.js";
+import { fetchChecks, fetchCodeowners, type ChecksState } from "./github.js";
+import { fetchLogin, fetchRepoAccess, fetchTeamMembership, type MergeMethod } from "../github/repos.js";
+import { deleteBranch, fetchPull, fetchPullFiles, mergePull, type PullState } from "../github/pulls.js";
 import { pullUrl } from "./personal.js";
-import type { RunCommand } from "./run.js";
+import type { RunCommand } from "../github/run.js";
 import { quoteRegistryText } from "./text.js";
 
 export interface PullsEnv {
@@ -60,8 +46,8 @@ async function removeBranch(src: GitHubSource, branch: string): Promise<BranchOu
     if (result.ok) return "deleted";
     return /does not exist/i.test(result.message) ? "gone" : "failed";
   } catch (error) {
-    if (error instanceof RegistryFetchError && error.kind === "access") return "refused";
-    return error instanceof RegistryFetchError && error.kind === "not-found" ? "gone" : "failed";
+    if (error instanceof GitHubError && error.kind === "access") return "refused";
+    return error instanceof GitHubError && error.kind === "not-found" ? "gone" : "failed";
   }
 }
 

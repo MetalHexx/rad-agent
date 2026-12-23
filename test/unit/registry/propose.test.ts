@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Change } from "../../../src/registry/change.js";
 import type { RepoFields } from "../../../src/registry/checks.js";
-import { GITHUB_API, type FetchLike } from "../../../src/registry/github.js";
+import { GITHUB_API, type FetchLike } from "../../../src/github/client.js";
 import { openChange, prepareChange, type ProposeEnv } from "../../../src/registry/propose.js";
 import { pullUrl } from "../../../src/registry/personal.js";
-import { runCommand, type RunCommand, type RunOptions, type RunResult } from "../../../src/registry/run.js";
+import { runCommand, type RunCommand, type RunOptions, type RunResult } from "../../../src/github/run.js";
 import { registryFiles, type RegistryFiles } from "../../../src/registry/store.js";
 import { PRODUCT } from "../../../src/product.js";
 import { makeRegistrySource, type RegistrySource } from "../../support/registry-source.js";
@@ -288,13 +288,14 @@ describe("prepareChange and openChange against a registry", () => {
   });
 
   describe("openChange", () => {
-    it("names the pushed branch when only the pull request fails", async () => {
+    it("names the pushed branch when only the pull request fails, and what to do before why", async () => {
       const ready = await prepared();
-      pullOutcome = { status: 422, body: JSON.stringify({ message: "Validation Failed" }) };
+      pullOutcome = { status: 401, body: JSON.stringify({ message: "Bad credentials" }) };
       const opened = await openChange(ready, env());
       if (opened.ok) throw new Error("expected a failure");
-      expect(opened.text).toContain(ready.branch);
-      expect(opened.text).toMatch(/was pushed/);
+      expect(opened.text).toBe(
+        `the branch ${ready.branch} was pushed to example/registry, but the pull request couldn't be opened; open one from that branch by hand. Why it failed: GitHub didn't accept your sign-in. Run "gh auth login" in a terminal, then try again`,
+      );
       expect(source.branches()).toContain(ready.branch);
     });
 

@@ -18,3 +18,9 @@ export function planBump(found: {
   pi: Move | null;
   tools: Partial<Record<"rg" | "fd", Move | null>>;
 }): BumpPlan | undefined;
+
+/** The changelog bullets for the release a bump makes: one for pi, one for the tools, each only when it moved. */
+export function bumpBullets(found: {
+  pi: Move | null;
+  tools: Partial<Record<"rg" | "fd", Move | null>>;
+}): string[];

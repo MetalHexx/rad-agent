@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { planBump } from "./lib/bump-plan.mjs";
+import { bumpBullets, planBump } from "./lib/bump-plan.mjs";
+import { addBumpEntry, dateOf } from "./lib/changelog.mjs";
 import { PI_PACKAGE, coolingOffCutoff, eligibleVersions, nextPatch, pickBumpTarget } from "./lib/pi-bump-core.mjs";
 import { pickToolTarget } from "./lib/tools-bump-core.mjs";
 import { fetchReleases, repinTools } from "./lib/tools-pin.mjs";
@@ -10,6 +11,7 @@ import { TOOL_IDS, parseToolsPin } from "./lib/tools.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TOOLS_FILE = join(root, "build", "tools.json");
+const CHANGELOG_FILE = join(root, "CHANGELOG.md");
 const USAGE = "usage: node scripts/pi-bump.mjs [--apply] [--json]";
 
 /** Every argument is a package spec, a flag or a validated version, so none needs shell quoting on Windows. */
@@ -80,7 +82,7 @@ function applyPiBump(target, now) {
   }
 }
 
-/** Moves whatever was found, then takes Rad Agent's next patch version so the merge makes a release. */
+/** Moves whatever was found, then takes Rad Agent's next patch version, with its changelog entry, so the merge makes a release. */
 async function applyBump({ pi, tools }, now) {
   if (pi) applyPiBump(pi.target, now);
 
@@ -90,7 +92,10 @@ async function applyBump({ pi, tools }, now) {
     await repinTools(TOOLS_FILE, moves, { token: githubToken(), log: (line) => console.error(line) });
   }
 
-  npm(["version", nextPatch(readJson(join(root, "package.json")).version), "--no-git-tag-version"]);
+  const version = nextPatch(readJson(join(root, "package.json")).version);
+  npm(["version", version, "--no-git-tag-version"]);
+  const entry = { version, date: dateOf(now), bullets: bumpBullets({ pi, tools }) };
+  writeFileSync(CHANGELOG_FILE, addBumpEntry(readFileSync(CHANGELOG_FILE, "utf8"), entry));
 }
 
 async function main(argv) {

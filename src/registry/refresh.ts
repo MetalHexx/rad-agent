@@ -1,4 +1,5 @@
-import { fetchPublishedCommit, fetchRegistryText, RegistryFetchError, type GitHubSource } from "./github.js";
+import { GitHubError, type GitHubSource } from "../github/client.js";
+import { fetchPublishedCommit, fetchRegistryText } from "./github.js";
 import { parseRegistry, type Registry } from "./model.js";
 import { readCopy, readSyncState, writeCopy, writeSyncState, type RefreshProblem, type RegistryFiles, type SyncState } from "./store.js";
 
@@ -67,7 +68,7 @@ export async function refreshRegistry(o: {
     writeSyncState(files, { publishedCommit: commit, fetchedAt: now.toISOString(), lastRefresh: { at: now.toISOString(), ok: true } });
     return { kind: "updated", ...(previous ? { previous } : {}), registry: parsed.registry };
   } catch (error) {
-    if (error instanceof RegistryFetchError) return fail(error.kind === "too-large" ? "invalid" : error.kind, error.message);
+    if (error instanceof GitHubError) return fail(error.kind === "too-large" ? "invalid" : error.kind, error.message);
     return fail("unreachable", error instanceof Error ? error.message : String(error));
   }
 }

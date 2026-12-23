@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBrandingExtension } from "../../../src/extensions/branding/index.js";
-import { createHeaderComponent, HEADER_HINT } from "../../../src/tui-components/header.js";
+import { createHeaderComponent } from "../../../src/tui-components/header.js";
 import { PRODUCT } from "../../../src/product.js";
 import { BANNER, BANNER_WIDTH } from "../../../src/tui-components/banner.js";
 import { createFakePi, fakeTheme, fakeThemeWithColour, stripAnsi } from "./fake-pi.js";
@@ -56,21 +56,20 @@ describe("header", () => {
     const component = factory({}, fakeTheme);
     expect(component.render(100).map(stripAnsi)).toContain(VERSIONS);
     expect(component.render(60).map(stripAnsi)).toContain(TITLE);
-    // The hint is styled by the theme pi passed in: the fake theme's "dim" is `[33m`.
-    expect(component.render(100).at(-1)).toBe(fakeTheme.fg("dim", HEADER_HINT));
+    // Styled by the theme pi passed in.
+    expect(component.render(100).at(-1)).toBe(fakeTheme.fg("muted", VERSIONS));
     expect(() => component.invalidate()).not.toThrow();
   });
 });
 
 describe("header: the banner", () => {
-  it("shows the banner, then the versions and a /login hint, when there is room", () => {
+  it("shows the banner and then the versions, and nothing else, when there is room", () => {
     const lines = createHeaderComponent(OPTIONS, fakeThemeWithColour("truecolor")).render(100).map(stripAnsi);
-    expect(lines).toHaveLength(1 + BANNER.length + 2);
+    expect(lines).toHaveLength(1 + BANNER.length + 1);
     expect(lines[0]).toBe("");
     expect(lines.slice(1, 1 + BANNER.length)).toEqual(BANNER.map((row) => row.padEnd(BANNER_WIDTH)));
     // The name is in the art, so the line under it is only the versions.
-    expect(lines[1 + BANNER.length]).toBe(VERSIONS);
-    expect(lines.at(-1)).toBe(HEADER_HINT);
+    expect(lines.at(-1)).toBe(VERSIONS);
   });
 
   it("paints the banner in the brand colours, top accent to bottom highlight, and the versions in pi's grey", () => {
@@ -95,12 +94,12 @@ describe("header: the banner", () => {
     const wide = component.render(100);
     expect(wide.slice(1, 1 + BANNER.length)).toEqual(BANNER.map((row) => row.padEnd(BANNER_WIDTH)));
     expect(wide.join("\n")).not.toMatch(COLOUR_ESCAPE);
-    expect(wide.map(stripAnsi)).toEqual(["", ...BANNER.map((row) => row.padEnd(BANNER_WIDTH)), VERSIONS, HEADER_HINT]);
+    expect(wide.map(stripAnsi)).toEqual(["", ...BANNER.map((row) => row.padEnd(BANNER_WIDTH)), VERSIONS]);
 
     // The one-line title is bold, which survives a monochrome terminal, and nothing else.
     const narrow = component.render(40);
     expect(narrow.join("\n")).not.toMatch(COLOUR_ESCAPE);
-    expect(narrow.map(stripAnsi)).toEqual(["", TITLE.slice(0, 40), HEADER_HINT]);
+    expect(narrow.map(stripAnsi)).toEqual(["", TITLE.slice(0, 40)]);
     expect(narrow[1]).toBe(fakeTheme.bold(TITLE.slice(0, 40)));
   });
 
@@ -114,12 +113,9 @@ describe("header: the banner", () => {
     const component = createHeaderComponent(OPTIONS, fakeTheme);
     for (const width of [BANNER_WIDTH - 1, 50, 30, 10]) {
       const lines = component.render(width).map(stripAnsi);
-      expect(lines).toHaveLength(3);
-      expect(lines[0]).toBe("");
-      expect(lines[1]).toBe(TITLE.slice(0, width));
-      expect(lines[2]).toBe(HEADER_HINT.slice(0, width));
+      expect(lines).toEqual(["", TITLE.slice(0, width)]);
     }
-    expect(component.render(BANNER_WIDTH).length).toBeGreaterThan(3);
+    expect(component.render(BANNER_WIDTH).length).toBeGreaterThan(2);
   });
 
   it("falls back to the one-line title under another product name, whatever the width", () => {
@@ -127,7 +123,7 @@ describe("header: the banner", () => {
     const component = createHeaderComponent(renamed, fakeTheme);
     for (const width of [200, 100, 66, 40]) {
       const lines = component.render(width).map(stripAnsi);
-      expect(lines).toEqual(["", "Other Agent  v0.1.0  (pi 1.8.0)".slice(0, width), HEADER_HINT.slice(0, width)]);
+      expect(lines).toEqual(["", "Other Agent  v0.1.0  (pi 1.8.0)".slice(0, width)]);
     }
   });
 

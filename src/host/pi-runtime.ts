@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
+import type { MarkdownStyles, TextKit } from "../tui-components/panel/text-kit.js";
 
 export interface PiRuntime {
   main(args: string[], options?: { extensionFactories?: InlineExtension[] }): Promise<void>;
   /** pi's own `VERSION` export, e.g. "1.8.0". */
   version: string;
+  /** Resolves to undefined when pi's drawing package can't be loaded. */
+  textKit(): Promise<TextKit | undefined>;
 }
 
 interface PiModule {
@@ -13,11 +16,63 @@ interface PiModule {
   VERSION?: string;
 }
 
-const PI_PACKAGE = "@earendil-works/pi-coding-agent";
+/** The parts of pi's drawing package the text kit uses. */
+interface PiTuiModule {
+  Markdown: new (text: string, paddingX: number, paddingY: number, theme: MarkdownStyles, textStyle: undefined, options: typeof AS_WRITTEN) => { render(width: number): readonly string[] };
+  visibleWidth(text: string): number;
+  truncateToWidth(text: string, max: number, ellipsis?: string, pad?: boolean): string;
+  wrapTextWithAnsi(text: string, width: number): string[];
+  setCapabilityOverrides(overrides: { hyperlinks?: boolean; images?: null }): void;
+}
 
-function toRuntime(mod: PiModule): PiRuntime | undefined {
+/** pi redraws maths as symbols, counts numbered lists anew and drops backslashes. The panel shows what someone wrote, so all three stay as they are. */
+const AS_WRITTEN = { renderLatex: false, preserveOrderedListMarkers: true, preserveBackslashEscapes: true } as const;
+
+const PI_PACKAGE = "@earendil-works/pi-coding-agent";
+const PI_TUI_PACKAGE = "@earendil-works/pi-tui";
+
+let tuiModule: Promise<PiTuiModule | undefined> | undefined;
+
+/**
+ * Loads pi's drawing package on first use, never at startup, and remembers the outcome. This is a second copy of a
+ * package pi carries inside its own bundle. That is safe only because nothing from this copy is ever handed to pi:
+ * the text kit returns strings, never components, keys or classes. Links always show their address beside their text.
+ */
+function loadTui(): Promise<PiTuiModule | undefined> {
+  tuiModule ??= (async () => {
+    try {
+      const mod = (await import(PI_TUI_PACKAGE)) as PiTuiModule;
+      mod.setCapabilityOverrides({ hyperlinks: false, images: null });
+      return mod;
+    } catch {
+      return undefined;
+    }
+  })();
+  return tuiModule;
+}
+
+/** `bundled`: `mod` is pi's bundled entry, which carries its own copy of the drawing package. */
+export function toRuntime(mod: PiModule, { bundled }: { bundled: boolean }): PiRuntime | undefined {
   if (typeof mod.main !== "function") return undefined;
-  return { main: mod.main, version: String(mod.VERSION ?? "") };
+  return {
+    main: mod.main,
+    version: String(mod.VERSION ?? ""),
+    async textKit() {
+      // Loaded by its public entry, pi draws with the very module `loadTui` changes a setting of: leave it alone.
+      if (!bundled) return undefined;
+      const tui = await loadTui();
+      if (!tui) return undefined;
+      return {
+        width: (text) => tui.visibleWidth(text),
+        cut: (text, columns) => tui.truncateToWidth(text, Math.max(0, columns), ""),
+        wrap: (text, columns) => tui.wrapTextWithAnsi(text, Math.max(1, columns)),
+        markdown(text, columns, styles) {
+          const limit = Math.max(1, columns);
+          return new tui.Markdown(text, 0, 0, styles, undefined, AS_WRITTEN).render(limit).map((line) => tui.truncateToWidth(line, limit, ""));
+        },
+      };
+    },
+  };
 }
 
 /**
@@ -28,10 +83,10 @@ export async function loadPi(): Promise<PiRuntime> {
   const entry = import.meta.resolve(PI_PACKAGE);
   const bundleUrl = new URL("./bundle/index.js", entry);
   if (existsSync(fileURLToPath(bundleUrl))) {
-    const runtime = toRuntime((await import(bundleUrl.href)) as PiModule);
+    const runtime = toRuntime((await import(bundleUrl.href)) as PiModule, { bundled: true });
     if (runtime) return runtime;
   }
-  const runtime = toRuntime((await import(PI_PACKAGE)) as PiModule);
+  const runtime = toRuntime((await import(PI_PACKAGE)) as PiModule, { bundled: false });
   if (!runtime) throw new Error(`${PI_PACKAGE} does not export a main function`);
   return runtime;
 }

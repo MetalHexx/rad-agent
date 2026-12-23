@@ -10,6 +10,7 @@ import {
   parseBrand,
   rgbToAnsi256,
 } from "../../../src/tui-components/brand.js";
+import { cellsOf } from "../../support/cells.js";
 import { stripAnsi } from "../extensions/fake-pi.js";
 
 describe("brand.json", () => {
@@ -76,6 +77,35 @@ describe("createPainter", () => {
     expect(paint.fg("accent", "hi")).toBe("hi");
     expect(paint.bg("panel", "hi")).toBe("hi");
     expect(paint.gradient(["a", "b"], "accent", "highlight")).toEqual(["a", "b"]);
+  });
+
+  it("opens its colour again after anything inside that ended it", () => {
+    const paint = createPainter("truecolor");
+    const [open, panel] = ["\u001b[38;2;236;232;248m", "\u001b[48;2;30;27;58m"];
+    for (const reset of ["\u001b[0m", "\u001b[m", "\u001b[39m", "\u001b[22;23;39m", "\u001b[31;0m"]) {
+      expect(paint.fg("text", `a${reset}b`), JSON.stringify(reset)).toBe(`${open}a${reset}${open}b\u001b[39m`);
+    }
+    for (const reset of ["\u001b[0m", "\u001b[m", "\u001b[49m"]) {
+      expect(paint.bg("panel", `a${reset}b`), JSON.stringify(reset)).toBe(`${panel}a${reset}${panel}b\u001b[49m`);
+    }
+    const nested = cellsOf(paint.bg("panel", paint.fg("text", `a${paint.fg("accent", `b${paint.quiet("c")}d`)}e`)));
+    expect(new Set(nested.map((cell) => cell.bg))).toEqual(new Set(["2;30;27;58"]));
+    expect(nested.map((cell) => cell.fg === "2;236;232;248")).toEqual([true, false, false, false, true]);
+    expect(nested[1]!.fg).toBe(nested[3]!.fg);
+  });
+
+  it("leaves a code alone that ends no colour of its own, a palette number that looks like one included", () => {
+    const paint = createPainter("truecolor");
+    for (const code of ["\u001b[1m", "\u001b[49m", "\u001b[38;5;39m", "\u001b[38;2;0;39;0m", "\u001b[48;5;0m", "\u001b[0;31m"]) {
+      expect(paint.fg("text", `a${code}b`), JSON.stringify(code)).toBe(`\u001b[38;2;236;232;248ma${code}b\u001b[39m`);
+    }
+    expect(paint.bg("panel", "a\u001b[39mb")).toBe("\u001b[48;2;30;27;58ma\u001b[39mb\u001b[49m");
+  });
+
+  it("makes its quiet grey from the brand's own text and panel colours", () => {
+    const [r, g, b] = mixRgb(hexToRgb(BRAND.colors.text), hexToRgb(BRAND.colors.panel), 0.4);
+    expect(createPainter("truecolor").quiet("hi")).toBe(`\u001b[38;2;${r};${g};${b}mhi\u001b[39m`);
+    expect(createPainter("none").quiet("hi")).toBe("hi");
   });
 
   it("keeps bold in every mode, because it is not a colour", () => {

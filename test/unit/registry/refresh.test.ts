@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FetchLike } from "../../../src/registry/github.js";
+import type { FetchLike } from "../../../src/github/client.js";
 import { refreshRegistry, type RefreshOutcome } from "../../../src/registry/refresh.js";
 import { readSyncState, registryFiles, type RegistryFiles } from "../../../src/registry/store.js";
 import { generateRegistry } from "../../support/registry-fixtures.js";

@@ -146,12 +146,12 @@ jobs:
           fi
           summary=$(printf '%s' "$result" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).lines.join('\n')")
           npm run render:check
-          git add package.json package-lock.json build/tools.json
+          git add package.json package-lock.json build/tools.json CHANGELOG.md
           git commit -m "$TITLE" \
             -m "$summary" \
             -m "Each of these satisfies the 3-day cooling-off period. Transitive pi dependencies were resolved with the same cutoff."
           {
-            echo "Moves these pins, updates the lockfile and tool checksums, and bumps Rad Agent's patch version:"
+            echo "Moves these pins, updates the lockfile and tool checksums, and bumps Rad Agent's patch version with its changelog entry:"
             echo
             printf '%s\n' "$summary" | sed 's/^/- /'
             echo
