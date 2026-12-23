@@ -47,7 +47,7 @@ const input = (value: string): Step => () => ({ value });
 type Script = (request: StubRequest) => StubReply | undefined;
 /** How many tool results the conversation holds: each script below reads it as "which step am I on". */
 const toolResults = (request: StubRequest): number => request.messages.filter((m) => (m as { role?: string }).role === "tool").length;
-/** The id the app told the model about, in the text it was handed or the answer to its save. */
+/** The id the app told the model about, in the text it was handed. */
 const idIn = (request: StubRequest): string => /(\d{4}-\d{2}-\d{2}-[a-z0-9-]+)/.exec(JSON.stringify(request.messages))?.[1] ?? "no-id-found";
 const toolCall = (name: string, args: Record<string, unknown>): StubReply => ({ toolCall: { name, arguments: args } });
 
@@ -188,7 +188,9 @@ describe("work, from the idea to the decision", () => {
       await finished(rpc);
       expect(h.repo.pulls).toHaveLength(1);
       expect(h.repo.pulls[0]!.requested).toEqual(["dana-reyes"]);
-      id = idIn(stub.requests.at(-1)!);
+      // Submit worked, so the agent's turn ended there: the model was asked twice (to load the tools and to save) and not a third time to say so.
+      expect(stub.requests).toHaveLength(2);
+      id = h.repo.branches().find((branch) => branch.startsWith("work/"))!.slice("work/".length);
       await rpc.close();
 
       // Dana: told at startup, opens it, hands it to the model, which requests two changes after a yes.
@@ -203,8 +205,11 @@ describe("work, from the idea to the decision", () => {
       await notice(rpc, "Tell the agent what needs to change");
       rpc.send({ type: "prompt", message: "It needs the cost of the extra checks and who may see a status." });
       await answer(confirm(true));
+      await notice(rpc, "Changes requested.");
       await finished(rpc);
       expect(h.repo.pulls[0]!.reviews.map((review) => review.state)).toEqual(["CHANGES_REQUESTED"]);
+      // The person was told on screen, so the agent's turn ended there: the model was asked once more, to send, and not again to say so.
+      expect(stub.requests).toHaveLength(3);
       await rpc.close();
 
       // Sam: told at startup, picks Revise, the model saves the new text, and Sam submits it again.
@@ -283,6 +288,86 @@ describe("work, from the idea to the decision", () => {
     },
     RUN,
   );
+
+  describe("a hand-over chosen on a panel the agent opened", () => {
+    /** The text of the last request's final message, which is what the model is answering. */
+    const lastSaid = (request: StubRequest): string => JSON.stringify((request.messages as unknown[]).at(-1));
+
+    it(
+      "Revise after a save: the model is asked once more, for the hand-over, and not first to say something about the save",
+      async () => {
+        const h = await twoPeople();
+        script = (request) => {
+          switch (toolResults(request)) {
+            case 0:
+              return toolCall("work_items", {});
+            case 1:
+              return toolCall("work_item", { action: "save", title: "Claim status", text: INTENT });
+            default:
+              return { text: "Here it is." };
+          }
+        };
+        h.world.login = "sam-ortiz";
+        const rpc = open();
+        const answer = answerer(rpc);
+        await started(rpc);
+        rpc.send({ type: "prompt", message: "I have an idea: show where a claim stands" });
+        await answer(select("Revise", "> Saved as a draft."));
+        await finished(rpc);
+
+        // To load the tools, to save, and to speak first on the hand-over: no fourth request to answer the save before it.
+        expect(stub.requests).toHaveLength(3);
+        expect(lastSaid(stub.requests.at(-1)!)).toContain("They want to revise this work item");
+        expectNoTrouble();
+      },
+      RUN,
+    );
+
+    describe("on someone else's waiting intent, shown by the agent to a product owner", () => {
+      async function shownToDana(button: string): Promise<void> {
+        const h = await twoPeople();
+        await seed(h, WAITING, { title: "Claim status", author: "sam-ortiz", body: INTENT });
+        h.world.login = "dana-reyes";
+        script = (request) => {
+          switch (toolResults(request)) {
+            case 0:
+              return toolCall("work_items", {});
+            case 1:
+              return toolCall("work_item", { action: "show", id: WAITING });
+            default:
+              return { text: "On it." };
+          }
+        };
+        const rpc = open();
+        const answer = answerer(rpc);
+        await started(rpc);
+        rpc.send({ type: "prompt", message: "Show me the claim status intent." });
+        await answer(select(button, "Claim status"));
+        await finished(rpc);
+        expectNoTrouble();
+      }
+
+      it(
+        "Ask Agent: the model is asked once more, for the hand-over, and the agent speaks first",
+        async () => {
+          await shownToDana("Ask Agent");
+          expect(stub.requests).toHaveLength(3);
+          expect(lastSaid(stub.requests.at(-1)!)).toContain("They chose Ask Agent");
+        },
+        RUN,
+      );
+
+      it(
+        "Request changes: the model is asked once more, with the hand-over in front of it",
+        async () => {
+          await shownToDana("Request changes");
+          expect(stub.requests).toHaveLength(3);
+          expect(lastSaid(stub.requests.at(-1)!)).toContain("They want to request changes");
+        },
+        RUN,
+      );
+    });
+  });
 
   it(
     "the gate holds: a made-up accept action and a merge command both fail, and the intent still waits",

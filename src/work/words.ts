@@ -290,13 +290,9 @@ export function acceptWaiting(o: { approved: boolean; asked: readonly string[]; 
 export const readOnScreen = (text: string): string => `The person has read this on screen: ${text} Don't repeat it: one short line at most.`;
 
 export const NO_CHANGES_GIVEN = "Say at least one change, so the person knows what to do. Nothing was sent.";
-/**
- * For the agent only: it says what happened and that it is finished, in plain statements, because a hint of something
- * pending gets repeated as if it were. True of its one caller, the `request_changes` action, which confirms on screen first.
- */
-export const changesRequested = (author: string, count: number): string =>
-  `Sent to GitHub after the person confirmed the list on screen. ${clean(author)} was asked for ${plural(count, "change", "changes")} and will see it in /work. ` +
-  "No further step is left for the person; one short line from you is enough.";
+/** What the person reads once their changes were sent, as the notice of a submit reads. The agent is told it as read on screen (`readOnScreen`) and says no more. */
+export const changesRequested = (author: string, url: string): string =>
+  `Changes requested. ${clean(author)} will see them the next time they open ${clean(PRODUCT.name)}, in /work. Follow it on GitHub: ${url}`;
 export const requestChangesRefused = (quoted: string): string => `GitHub wouldn't take it${quoted === "" ? "" : `: ${quoted}`}. No changes were requested.`;
 /** A list of changes as it is written on GitHub. `numberedLines` (`written.ts`) reads them back. */
 export const numbered = (changes: readonly string[]): string => changes.map((change, index) => `${index + 1}. ${change}`).join("\n");

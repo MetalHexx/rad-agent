@@ -45,7 +45,7 @@ describe("the whole cycle on GitHub", () => {
     const asDana = await read(h, ID);
     expect(actionsFor(asDana)).toEqual(["accept", "request-changes", "ask", "decline", "github", "close"]);
     const requested = await requestChanges(asDana, ["Say what counts as a claim", "Name an owner"], h.env());
-    expect(requested).toEqual({ ok: true, text: changesRequested("erin-ng", 2) });
+    expect(requested).toEqual({ ok: true, text: changesRequested("erin-ng", asDana.url) });
     expect(h.repo.pulls[0]!.reviews.at(-1)).toMatchObject({ user: "dana-reyes", state: "CHANGES_REQUESTED", body: "1. Say what counts as a claim\n2. Name an owner", commit: h.repo.head(`work/${ID}`) });
 
     h.as("erin-ng");

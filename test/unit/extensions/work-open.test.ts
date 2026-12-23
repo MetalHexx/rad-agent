@@ -4,9 +4,9 @@ import { openItem } from "../../../src/extensions/work/open.js";
 import { PANEL_OVERLAY_OPTIONS } from "../../../src/tui-components/panel/index.js";
 import { decline, requestChanges, submit } from "../../../src/work/decide.js";
 import { branchOf, documentPathOf } from "../../../src/work/id.js";
-import { GONE, LABELS } from "../../../src/work/words.js";
+import { GONE, LABELS, NOT_WHAT_THEY_SAW } from "../../../src/work/words.js";
 import { read, seed, type Harness } from "../work/harness.js";
-import { buildAgent, choose, connectedPlace, terminal, until, type Options, type Place } from "./work-harness.js";
+import { buildAgent, choose, connectedPlace, terminal, unreachable, until, type Options, type Place } from "./work-harness.js";
 
 const ID = "2026-12-17-claim-status";
 let place: Place;
@@ -149,6 +149,110 @@ describe("how it went", () => {
     const text = { action: "save", title: "Claim status", text: BODY };
     expect(await t.item(text)).toBe(`Started "Claim status" as ${ID}. The person chose Revise. The next message says what to do; say nothing until then.`);
     expect(await t.item({ ...text, id: ID, text: "New text\n" })).toMatch(new RegExp(`^Saved "Claim status" as ${ID}\\. .*has read this on screen: Submitted to dana-reyes and sam-ortiz\\. .*Don't repeat it`));
+  });
+});
+
+describe("when the agent stops talking", () => {
+  const show = { action: "show", id: ID };
+  const save = (title: string, extra: object = {}) => ({ action: "save", title, text: BODY, ...extra });
+
+  it.each([
+    ["Submit", "erin-ng", false, "submit"],
+    ["Accept", "dana-reyes", true, "accept"],
+    ["Decline", "dana-reyes", true, "decline"],
+  ] as const)("ends its turn when %s worked on the panel it was shown, and keeps what happened in the answer", async (_label, login, submitted, action) => {
+    await seed(h, ID, { title: "Claim status", body: BODY, submitted });
+    const t = build(login);
+    t.answers.select.push(pick(action));
+    t.answers.input.push("Not this quarter");
+    t.answers.confirm.push(true);
+    const answered = await t.result(show);
+    expect(answered.terminate).toBe(true);
+    expect(answered.content[0]!.text).toMatch(/^The person has read this on screen: .*Don't repeat it/);
+  });
+
+  it("leaves it talking when the person only closed the panel or had no screen", async () => {
+    await seed(h, ID, { title: "Claim status", body: BODY });
+    const closed = build("dana-reyes");
+    closed.answers.select.push(pick("close"));
+    expect((await closed.result(show)).terminate).toBeUndefined();
+    expect((await build("dana-reyes", { mode: "print" }).result(show)).terminate).toBeUndefined();
+  });
+
+  it.each([["ask", "Ask Agent"], ["request-changes", "Request changes"]] as const)(
+    "ends its turn when the person handed the intent over with %s, because the hand-over is what makes the agent speak",
+    async (action, label) => {
+      await seed(h, ID, { title: "Claim status", body: BODY });
+      const t = build("dana-reyes");
+      t.answers.select.push(pick(action));
+      const answered = await t.result(show);
+      expect(answered.terminate).toBe(true);
+      expect(answered.content[0]!.text).toBe(`The person chose ${label}. The next message says what to do; say nothing until then.`);
+    },
+  );
+
+  it("leaves it talking when nothing was done: there is no such intent, GitHub can't be reached, or the text changed under the person", async () => {
+    await seed(h, ID, { title: "Claim status", body: BODY });
+    expect((await build("dana-reyes").result({ ...show, id: "2026-12-17-nothing" })).terminate).toBeUndefined();
+    expect((await build("dana-reyes", { fetch: unreachable }).result(show)).terminate).toBeUndefined();
+
+    const t = build("dana-reyes");
+    t.answers.select.push(pick("accept"), pick("close"));
+    t.fake.confirm.mockImplementationOnce(async () => {
+      changeUnder("First", "Second");
+      return true;
+    });
+    const refused = await t.result(show);
+    expect(refused.terminate).toBeUndefined();
+    expect(refused.content[0]!.text).toBe("The person closed the panel. No decision was made.");
+    expect(h.repo.pulls.map(({ state }) => state)).toEqual(["open"]);
+  });
+
+  it("never ends it for anything but a button: read, find, and an action that isn't one", async () => {
+    await seed(h, ID, { title: "Claim status", body: BODY });
+    const t = build("dana-reyes");
+    for (const params of [{ action: "read", id: ID }, { action: "find" }, { action: "accept", id: ID }, {}]) expect((await t.result(params)).terminate, JSON.stringify(params)).toBeUndefined();
+  });
+
+  it("ends its turn after a save when the person then chose Submit, and not after anything else", async () => {
+    const submitted = build("erin-ng");
+    submitted.answers.select.push(pick("submit"));
+    const answered = await submitted.result(save("Claim status"));
+    expect(answered.terminate).toBe(true);
+    expect(answered.content[0]!.text).toMatch(/^Started "Claim status" as .*has read this on screen: Submitted to /);
+
+    expect((await build("erin-ng").result(save("Other idea"))).terminate).toBeUndefined();
+    const revising = build("erin-ng");
+    revising.answers.select.push(pick("revise"));
+    const handedOver = await revising.result(save("Third idea"));
+    // Revise hands the intent over: the agent has nothing to say about the save before the hand-over makes it speak.
+    expect(handedOver.terminate).toBe(true);
+    expect(handedOver.content[0]!.text).toMatch(/The person chose Revise\. The next message says what to do; say nothing until then\.$/);
+  });
+
+  it("keeps talking after a save that has something to tell the person, even when they chose Submit", async () => {
+    const t = build("erin-ng");
+    t.answers.select.push(pick("submit"));
+    const answered = await t.result(save("Claim status", { domains: ["payments"] }));
+    expect(answered.content[0]!.text).toContain("domains were left out");
+    expect(answered.content[0]!.text).toContain("has read this on screen: Submitted to ");
+    expect(answered.terminate).toBeUndefined();
+  });
+
+  it.each([
+    ["accept", true],
+    ["close", undefined],
+  ] as const)("ends its turn after a request for changes that put the panel back only when the person then chose %s and it worked", async (action, ended) => {
+    await seed(h, ID, { title: "Claim status", body: BODY });
+    const t = build("dana-reyes");
+    await t.item(show);
+    changeUnder("First", "Second");
+    await t.item({ action: "read", id: ID });
+    t.answers.select.push(pick(action));
+    t.answers.confirm.push(true);
+    const answered = await t.result({ action: "request_changes", id: ID, changes: ["Name an owner"] });
+    expect(answered.content[0]!.text.startsWith(NOT_WHAT_THEY_SAW)).toBe(true);
+    expect(answered.terminate).toBe(ended);
   });
 });
 

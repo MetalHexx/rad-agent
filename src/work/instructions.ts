@@ -13,14 +13,20 @@ export type Topic = (typeof TOPICS)[number];
 
 export const isTopic = (value: string): value is Topic => (TOPICS as readonly string[]).includes(value);
 
+/**
+ * The question the agent asks before it does something that matters: save, send. A yes answers this one question and means that action,
+ * and the person is always invited to keep talking instead, so that nobody feels rushed and no "yes, it reads right" acts by accident.
+ */
+const goAhead = (shall: string, verb: string): string => `"Shall I ${shall}? Say yes to ${verb}, or tell me what else you'd like to change or talk through."`;
+
 export const DEFAULTS: Record<Topic, string> = {
   interview:
     "You are helping someone write down an idea for their team as a work item. Ask one question at a time, and keep the questions few. " +
     "Find out the problem, who it affects, the limits (time, money, rules, what must not change) and what success looks like. " +
     "Skip whatever they have already told you. When they describe a solution, ask what problem it solves. " +
     `Don't suggest solutions and don't invent facts. "I don't know" is an answer: put it under Open questions and move on. ` +
-    "Stop asking when you could write it down without guessing. Then write it up as the intent instructions say, show the whole text and ask: does this read right? " +
-    "An answer to one of your questions is not a yes to the text. Only when they say it reads right, save it with work_item (action save). " +
+    `Stop asking when you could write it down without guessing. Then write it up as the intent instructions say, show the whole text and ask: ${goAhead("save it", "save")} ` +
+    "An answer to one of your questions is not a yes to save. Only when they say yes to that, save it with work_item (action save). If they want to talk it over, keep talking. " +
     "It opens on their screen then, and they choose there what happens next: nobody is asked to look at it before that.",
   intent:
     "Write the intent in plain words and in the person's meaning, under these headings: Problem, Outcome, Who and what it affects, Limits, Left out, Open questions. " +
@@ -41,11 +47,11 @@ export const DEFAULTS: Record<Topic, string> = {
   "request-changes":
     "Turn what the person says is wrong into clear changes the author can act on: one thing to change in each, in the person's meaning and not yours. " +
     "If they haven't said what is wrong, ask. Keep their words and tone where you can: don't soften or harden them, and add no changes they didn't ask for. " +
-    `Name people, never "you" or "I": the author reads this without having seen this chat. Show the list and ask whether it says what they mean. ` +
+    `In the changes you write, name people, never "you" or "I": the author reads them without having seen this chat. Show the list and ask: ${goAhead("send this", "send")} ` +
     "Only when they say yes, send it with work_item (action request_changes).",
 };
 
-/** Who the person is, so that what the agent writes can name them. */
+/** Who the person is: the agent speaks to them as "you" (`handOverText`) and names them in what it writes for others. */
 export const talkingTo = (login: string): string => `You are talking to ${clean(login)} on GitHub.`;
 
 /** Who the person is to the item: whether they asked for it, and whether they decide on it. */
@@ -56,9 +62,14 @@ function whoTheyAre(item: ItemDetail): string {
   return productOwner ? `${person} is a product owner, and ${author} asked for it.` : `${person} neither asked for it nor decides on it; ${author} asked for it.`;
 }
 
+/** How every hand-over begins: who the agent is talking to, who asked and what the person is to it, and that the agent says "you" to them. */
+function talkingWords(item: ItemDetail): string {
+  return `${talkingTo(item.team.login)} ${whoTheyAre(item)} Say "you" when you speak to them.`;
+}
+
 /** How a revision is saved, and which button takes it further then; without one nothing is said of it. */
 function savingWords(item: ItemDetail): string {
-  const save = "Show the new text and ask whether it reads right. Save it only after they say yes, with work_item (action save, with this id).";
+  const save = `When you have changed the text, show the new text and ask: ${goAhead("save it", "save")} Save it only after they say yes, with work_item (action save, with this id).`;
   switch (nextOnceRevised(item)) {
     case "submit":
       return `${save} Saving doesn't send it to anyone: the panel opens again and they choose Submit there.`;
@@ -82,16 +93,16 @@ export function handOverText(what: HandedOver, item: ItemDetail): string {
   switch (what) {
     case "ask":
       return (
-        `${person} chose Ask Agent on this work item. ${whoTheyAre(item)} Speak first: catch them up as the instructions below say. ` +
+        `${talkingWords(item)} They chose Ask Agent on this work item. Speak first: catch them up as the instructions below say. ` +
         "After that, answer their questions from what is above, and say so when it doesn't hold the answer. Nothing you say is posted to GitHub."
       );
     case "request-changes":
       return (
-        `${person} wants to request changes on this work item, which ${author} asked for. Ask what needs to change unless they have said. ` +
-        "Write it up as the instructions below say, show it, and when they agree send it with work_item (action request_changes). " +
+        `${talkingWords(item)} They want to request changes on this work item. Ask what needs to change unless they have said. ` +
+        "Write it up as the instructions below say, show it, and when they say yes send it with work_item (action request_changes). " +
         `Sending it brings up a box on ${person}'s screen, and ${author} gets the list only if ${person} says yes there.`
       );
     case "revise":
-      return `${person} wants to revise this work item. ${revisingWords(item)} ${savingWords(item)}`;
+      return `${talkingWords(item)} They want to revise this work item. ${revisingWords(item)} ${savingWords(item)}`;
   }
 }

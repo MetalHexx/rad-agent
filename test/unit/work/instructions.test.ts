@@ -3,10 +3,28 @@ import { composeInstructions } from "../../../src/team/instructions.js";
 import { DEFAULTS, TOPICS, handOverText, isTopic, talkingTo } from "../../../src/work/instructions.js";
 import type { ItemDetail } from "../../../src/work/item.js";
 
+/** The question every go-ahead is asked with: yes means the action named, and the person is always invited to keep talking. */
+const goAhead = (shall: string, verb: string): string => `"Shall I ${shall}? Say yes to ${verb}, or tell me what else you'd like to change or talk through."`;
+
 describe("the default instructions", () => {
   it("has a short text for each topic", () => {
     expect([...TOPICS]).toEqual(["interview", "intent", "briefing", "request-changes"]);
     for (const topic of TOPICS) expect(DEFAULTS[topic].length, topic).toBeLessThanOrEqual(1200);
+  });
+
+  it("asks for a go-ahead the same way each time: yes means the action, and the person may keep talking", () => {
+    expect(DEFAULTS.interview).toContain(`show the whole text and ask: ${goAhead("save it", "save")} An answer to one of your questions is not a yes to save. Only when they say yes to that, save it with work_item (action save). If they want to talk it over, keep talking.`);
+    expect(DEFAULTS["request-changes"]).toContain(`Show the list and ask: ${goAhead("send this", "send")} Only when they say yes, send it with work_item (action request_changes).`);
+    expect(DEFAULTS.interview).not.toContain("does this read right");
+  });
+
+  it("never asks whether a text reads right or says what the person means, which a yes to would act on", () => {
+    for (const topic of TOPICS) expect(DEFAULTS[topic], topic).not.toMatch(/reads right|says what they mean|they agree/);
+  });
+
+  it("limits the rule about naming people to the changes the agent writes for the author, and leaves the chat to you", () => {
+    expect(DEFAULTS["request-changes"]).toContain('In the changes you write, name people, never "you" or "I": the author reads them without having seen this chat.');
+    expect(DEFAULTS["request-changes"]).not.toMatch(/(^|[.] )Name people, never/);
   });
 
   it("knows its topics and nothing else", () => {
@@ -58,25 +76,41 @@ describe("what goes with an item that is handed over", () => {
     ["a product owner", {}, "dana-reyes is a product owner, and erin-ng asked for it."],
     ["anyone else", { login: "sam-ortiz", owner: false }, "sam-ortiz neither asked for it nor decides on it; erin-ng asked for it."],
   ];
+  /** How every hand-over opens: who the agent is talking to, who asked and what the person is to it, and that the agent says "you" to them. */
+  const talking = (login: string, sentence: string): string => `You are talking to ${login} on GitHub. ${sentence} Say "you" when you speak to them.`;
+
+  it.each(PEOPLE)("opens every hand-over by saying who the agent is talking to, who asked and what they are to it: %s", (_who, o, sentence) => {
+    const opening = talking(o.login ?? "dana-reyes", sentence);
+    for (const what of ["ask", "request-changes", "revise"] as const) expect(handOverText(what, item(o)).startsWith(`${opening} They `), what).toBe(true);
+  });
+
+  it("speaks of the person as you, and of them by name only as the one it talks to", () => {
+    for (const what of ["ask", "request-changes", "revise"] as const) {
+      const told = handOverText(what, item());
+      expect(told, what).toContain('Say "you" when you speak to them.');
+      expect(told, what).not.toMatch(/dana-reyes (chose|wants)/);
+    }
+  });
+
   it.each(PEOPLE)("has the agent speak first for Ask Agent, knowing who the person is: %s", (_who, o, sentence) => {
     expect(handOverText("ask", item(o))).toBe(
-      `${o.login ?? "dana-reyes"} chose Ask Agent on this work item. ${sentence} Speak first: catch them up as the instructions below say. After that, answer their questions from what is above, and say so when it doesn't hold the answer. Nothing you say is posted to GitHub.`,
+      `${talking(o.login ?? "dana-reyes", sentence)} They chose Ask Agent on this work item. Speak first: catch them up as the instructions below say. After that, answer their questions from what is above, and say so when it doesn't hold the answer. Nothing you say is posted to GitHub.`,
     );
   });
 
   it("has the agent ask what needs to change for Request changes, and says the person confirms it on screen", () => {
     const told = handOverText("request-changes", item());
     expect(told).toBe(
-      "dana-reyes wants to request changes on this work item, which erin-ng asked for. Ask what needs to change unless they have said. Write it up as the instructions below say, show it, and when they agree send it with work_item (action request_changes). Sending it brings up a box on dana-reyes's screen, and erin-ng gets the list only if dana-reyes says yes there.",
+      `${talking("dana-reyes", "dana-reyes is a product owner, and erin-ng asked for it.")} They want to request changes on this work item. Ask what needs to change unless they have said. Write it up as the instructions below say, show it, and when they say yes send it with work_item (action request_changes). Sending it brings up a box on dana-reyes's screen, and erin-ng gets the list only if dana-reyes says yes there.`,
     );
     expect(told).not.toContain("once more");
   });
 
-  const SAVE = "Show the new text and ask whether it reads right. Save it only after they say yes, with work_item (action save, with this id).";
+  const SAVE = `When you have changed the text, show the new text and ask: ${goAhead("save it", "save")} Save it only after they say yes, with work_item (action save, with this id).`;
 
   it("has the agent show the requested changes for Revise, and says Submit comes after", () => {
     expect(handOverText("revise", item({ login: "erin-ng", owner: false, state: "needs-revision", by: "dana-reyes" }))).toBe(
-      `erin-ng wants to revise this work item. Show them the changes dana-reyes asked for, then work through them together and leave the rest of the text alone. ${SAVE} Saving doesn't send it to anyone: the panel opens again and they choose Submit there.`,
+      `${talking("erin-ng", "erin-ng asked for it.")} They want to revise this work item. Show them the changes dana-reyes asked for, then work through them together and leave the rest of the text alone. ${SAVE} Saving doesn't send it to anyone: the panel opens again and they choose Submit there.`,
     );
   });
 
@@ -96,7 +130,7 @@ describe("what goes with an item that is handed over", () => {
     const ends = { "needs-revision": ` Saving doesn't send it to anyone: the panel opens again and they choose Submit there.`, waiting: "" } as const;
     for (const state of ["needs-revision", "waiting"] as const) {
       const told = handOverText("revise", item({ login: "erin-ng", owner: false, state, by: "dana-reyes", revised: true }));
-      expect(told, state).toBe(`erin-ng wants to revise this work item. ${AGAIN} ${SAVE}${ends[state]}`);
+      expect(told, state).toBe(`${talking("erin-ng", "erin-ng asked for it.")} They want to revise this work item. ${AGAIN} ${SAVE}${ends[state]}`);
       expect(told, state).not.toContain("work through them together");
       expect(told, state).not.toContain("Show them the changes");
     }
@@ -122,7 +156,7 @@ describe("what goes with an item that is handed over", () => {
 
   it("talks of no changes when nobody requested any, and says Accept comes after on a product owner's own draft", () => {
     expect(handOverText("revise", item({ author: "dana-reyes", state: "draft" }))).toBe(
-      `dana-reyes wants to revise this work item. Nobody has requested changes to it, so don't talk about any. Say "Here it is. What would you like to change?" and change only what they ask for. ${SAVE} Saving doesn't accept it: the panel opens again and they choose Accept there.`,
+      `${talking("dana-reyes", "dana-reyes asked for it and is a product owner.")} They want to revise this work item. Nobody has requested changes to it, so don't talk about any. Say "Here it is. What would you like to change?" and change only what they ask for. ${SAVE} Saving doesn't accept it: the panel opens again and they choose Accept there.`,
     );
   });
 

@@ -130,15 +130,16 @@ describe("what the person is told about an action", () => {
   });
 });
 
-describe("what the agent is told once changes were requested", () => {
-  it.each([[1, "1 change"], [2, "2 changes"]])("says it was sent, to whom, how many, where they see it and that nothing is left to do: %i", (count, many) => {
-    const told = changesRequested("erin-ng", count);
-    expect(told).toMatch(/^Sent to GitHub after the person confirmed the list on screen\./);
-    expect(told).toContain(`erin-ng was asked for ${many}`);
-    expect(told).toMatch(/see it in \/work/);
-    expect(told).toMatch(/No further step is left for the person/);
-    expect(told).toMatch(/one short line from you is enough\.$/);
-    expect(told).not.toMatch(/Nothing|until|before/i);
+describe("what the person is told once changes were requested", () => {
+  it("says they were sent, to whom, where they will be seen and where to follow it, as the notice of a submit does", () => {
+    expect(changesRequested("erin-ng", URL)).toBe(`Changes requested. erin-ng will see them the next time they open ${PRODUCT.name}, in /work. Follow it on GitHub: ${URL}`);
+  });
+
+  it("cleans the name, and says nothing is still to come", () => {
+    const told = changesRequested("<b>erin-ng\n", URL);
+    expect(told).toMatch(/^Changes requested\. \(b\)erin-ng will see them/);
+    expect(told).not.toMatch(/[<\n]/);
+    expect(told).not.toMatch(/Nothing|until|before|confirm/i);
   });
 });
 

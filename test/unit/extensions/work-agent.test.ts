@@ -61,7 +61,7 @@ describe("the two tools", () => {
     const { description } = build("dana-reyes").fake.tools.get(WORK_ITEM) as { description: string };
     for (const said of [
       "show opens one on the person's screen (what 'show me' means); read gives only you its text.",
-      "save only after the person said the text reads right.",
+      "save only after the person said yes to saving.",
       "request_changes, look and changing instructions ask the person on screen.",
       "Only the person accepts, declines or submits, in /work.",
     ]) {
@@ -342,15 +342,82 @@ describe("work_item: request_changes and look", () => {
     expect(repoState(h)).toBe(before);
   });
 
-  it("requests the changes after a yes", async () => {
+  it("requests the changes after a yes, tells the person once on screen, and ends the agent's turn with what happened in its history", async () => {
     await seed(h, ID, { title: "Claim status" });
     const t = build("dana-reyes");
     await t.item({ action: "read", id: ID });
     t.answers.confirm.push(true);
-    const told = await t.item(request);
-    expect(told).toBe(words.changesRequested("erin-ng", 2));
-    expect(told).toMatch(/^Sent to GitHub .*erin-ng was asked for 2 changes/);
+    const answered = await t.result(request);
+    const notice = words.changesRequested("erin-ng", (await read(h, ID)).url);
+    expect(notice).toMatch(/^Changes requested\. erin-ng will see them /);
+    expect(answered.content[0]!.text).toBe(words.readOnScreen(notice));
+    expect(answered.terminate).toBe(true);
+    expect(t.notes()).toEqual([notice]);
+    expect(t.fake.notify.mock.calls.map((call) => call[1])).toEqual(["info"]);
     expect((await read(h, ID)).state).toBe("needs-revision");
+  });
+
+  describe("when nothing was sent, the agent keeps talking and no notice is shown", () => {
+    const keepsTalking = async (t: ReturnType<typeof build>, said: string | RegExp): Promise<void> => {
+      const answered = await t.result(request);
+      expect(answered.terminate).toBeUndefined();
+      if (typeof said === "string") expect(answered.content[0]!.text).toBe(said);
+      else expect(answered.content[0]!.text).toMatch(said);
+      expect(t.notes()).toEqual([]);
+    };
+
+    it("on a no in the box", async () => {
+      await seed(h, ID, { title: "Claim status" });
+      const t = build("dana-reyes");
+      await t.item({ action: "read", id: ID });
+      await keepsTalking(t, words.SAID_NO);
+      expect(h.repo.pulls[0]!.reviews).toEqual([]);
+    });
+
+    it("without a screen, without a change, or for an intent that was not read", async () => {
+      await seed(h, ID, { title: "Claim status" });
+      await keepsTalking(build("dana-reyes", { mode: "print" }), words.NO_SCREEN);
+      const t = build("dana-reyes");
+      expect((await t.result({ action: "request_changes", id: ID, changes: [" "] })).terminate).toBeUndefined();
+      await keepsTalking(t, new RegExp(words.NOT_READ));
+      expect(t.notes()).toEqual([]);
+    });
+
+    it("when the person no longer decides on it", async () => {
+      await seed(h, ID, { title: "Claim status", author: "sam-ortiz" });
+      const t = build("erin-ng");
+      await t.item({ action: "read", id: ID });
+      t.answers.confirm.push(true);
+      await keepsTalking(t, words.noLonger("request-changes"));
+    });
+
+    it("when the text changed since the agent read it", async () => {
+      await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nORIGINAL\n" });
+      const t = build("dana-reyes");
+      await t.item({ action: "read", id: ID });
+      h.repo.write(`work/2026/${ID}/intent.md`, (await read(h, ID)).text.replace("ORIGINAL", "REWRITTEN"), `work/${ID}`);
+      t.answers.confirm.push(true);
+      await keepsTalking(t, /^Nothing was sent\. This changed since you last looked at it\./);
+    });
+
+    it("when GitHub can't be reached", async () => {
+      await seed(h, ID, { title: "Claim status" });
+      await keepsTalking(build("dana-reyes", { fetch: unreachable }), new RegExp(words.STILL_IN_CHAT));
+    });
+
+    it("when GitHub refuses the review because a commit landed in the same moment", async () => {
+      await seed(h, ID, { title: "Claim status", body: "# Claim status\n\nORIGINAL\n" });
+      const text = (await read(h, ID)).text;
+      const fetch: typeof h.world.fetch = async (url, init) => {
+        if (String(url).endsWith("/reviews")) h.repo.write(`work/2026/${ID}/intent.md`, text, `work/${ID}`);
+        return h.world.fetch(url, init);
+      };
+      const t = build("dana-reyes", { fetch });
+      await t.item({ action: "read", id: ID });
+      t.answers.confirm.push(true);
+      await keepsTalking(t, /^Nothing was sent\. It was saved again at the same moment\./);
+      expect(h.repo.pulls[0]!.reviews).toEqual([]);
+    });
   });
 
   it("checks the role again: someone who can't decide can't request changes", async () => {
@@ -389,7 +456,7 @@ describe("work_item: request_changes and look", () => {
     expect(t.confirms).toEqual([]);
     expect((await read(h, ID)).state).toBe("waiting");
     // Now they have seen it.
-    expect(await t.item(request)).toBe(words.changesRequested("erin-ng", 2));
+    expect(await t.item(request)).toBe(words.readOnScreen(words.changesRequested("erin-ng", (await read(h, ID)).url)));
   });
 
   it("says the changes are still in the chat when GitHub can't be reached", async () => {

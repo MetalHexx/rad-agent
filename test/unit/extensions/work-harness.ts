@@ -46,7 +46,12 @@ export interface Options {
   idle?: boolean;
 }
 
-type Execute = (id: string, params: unknown, signal: AbortSignal | undefined, update: undefined, ctx: unknown) => Promise<{ content: Array<{ text: string }> }>;
+/** What a tool gives back: the text the agent reads, and whether it ends the agent's turn. */
+export interface ToolResult {
+  content: Array<{ text: string }>;
+  terminate?: boolean;
+}
+type Execute = (id: string, params: unknown, signal: AbortSignal | undefined, update: undefined, ctx: unknown) => Promise<ToolResult>;
 
 /** GitHub when there is no network. */
 export const unreachable: FetchLike = async () => Promise.reject(new TypeError("fetch failed"));
@@ -73,11 +78,19 @@ export function buildAgent({ root, h }: Place, login: string, over: Options = {}
   const agent = createAgentSide(fake.pi, session, { ...options, turnOn: tools.turnOn });
   session.agent = agent;
   const person = personAt(fake);
-  const call = async (name: string, params: unknown): Promise<string> => {
-    const tool = fake.tools.get(name) as { execute: Execute };
-    return (await tool.execute("call", params, undefined, undefined, fake.ctx)).content[0]!.text;
+  const run = (name: string, params: unknown): Promise<ToolResult> => (fake.tools.get(name) as { execute: Execute }).execute("call", params, undefined, undefined, fake.ctx);
+  const call = async (name: string, params: unknown): Promise<string> => (await run(name, params)).content[0]!.text;
+  return {
+    ...person,
+    fake,
+    session,
+    agent,
+    titles: () => person.selects.map(({ title }) => title),
+    item: (params: unknown) => call(WORK_ITEM, params),
+    /** The whole answer of `work_item`, not only its text. */
+    result: (params: unknown) => run(WORK_ITEM, params),
+    items: () => call(WORK_ITEMS, {}),
   };
-  return { ...person, fake, session, agent, titles: () => person.selects.map(({ title }) => title), item: (params: unknown) => call(WORK_ITEM, params), items: () => call(WORK_ITEMS, {}) };
 }
 
 const KEYS: Record<string, string> = {

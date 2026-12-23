@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-w
 import { sameLogin } from "../../github/address.js";
 import type { GitHubSource } from "../../github/client.js";
 import { membersCalled } from "../../team/team-file.js";
-import { foundWords, itemForAgent, openedForAgent, savedForAgent } from "../../work/agent-words.js";
+import { foundWords, itemForAgent, openedForAgent, savedForAgent, type Opened } from "../../work/agent-words.js";
 import { WORK_ITEM, WORK_ITEMS, WORK_ITEMS_DESCRIPTION, WORK_ITEMS_LABEL, WORK_ITEMS_PARAMETERS, awarenessText } from "../../work/awareness.js";
 import { askToLook, requestChanges, sameAs } from "../../work/decide.js";
 import { checkDomains, registryDomains } from "../../work/domains.js";
@@ -14,7 +14,7 @@ import { actionsFor, fetchItem, type ItemDetail } from "../../work/item.js";
 import { saveWork, startWork, type DraftText } from "../../work/save.js";
 import { isState } from "../../work/state.js";
 import * as words from "../../work/words.js";
-import { dialogsOf } from "../dialogs.js";
+import { dialogsOf, say } from "../dialogs.js";
 import { changeLayer, instructionsToStart, readLayers, type WorkFolders } from "./instructions.js";
 import { openItem } from "./open.js";
 import { onTeamRepo, type WorkSession } from "./session.js";
@@ -52,6 +52,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 const reply = (answer: string) => ({ content: [{ type: "text" as const, text: answer }], details: undefined });
+
+/** What an action answers: the words, and `ended` when nothing is left to say. */
+type Answer = string | { text: string; ended: true };
+
+/**
+ * After a button that worked the person has read the notice on screen, and after one that hands the intent over the agent
+ * is about to be told what to do, so either way its turn ends there and it adds nothing; the answer still goes into its
+ * history. Anything else, a failure too, leaves it to speak.
+ */
+const afterChoice = (opened: Opened, answer: string): Answer => (opened.kind === "done" || opened.kind === "handed over" ? { text: answer, ended: true } : answer);
 
 /**
  * The work extension's two tools and its prompt section. `work_items` is always on and loads `work_item` the first
@@ -105,14 +115,15 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     label: "Work item",
     description:
       "Work with the team's intents. show opens one on the person's screen (what 'show me' means); read gives only you its text. " +
-      "save only after the person said the text reads right. look asks a teammate to take a look. instructions reads or changes how you handle intents. " +
+      "save only after the person said yes to saving. look asks a teammate to take a look. instructions reads or changes how you handle intents. " +
       "request_changes, look and changing instructions ask the person on screen. Only the person accepts, declines or submits, in /work.",
     parameters: WORK_ITEM_PARAMETERS,
     defaultActive: false,
     executionMode: "sequential",
     async execute(_id, params, _signal, _update, ctx) {
       try {
-        return reply(await act(isRecord(params) ? params : {}, ctx));
+        const answer = await act(isRecord(params) ? params : {}, ctx);
+        return typeof answer === "string" ? reply(answer) : { ...reply(answer.text), terminate: true };
       } catch {
         return reply(words.COULDNT_DO);
       }
@@ -145,7 +156,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
 
   // ---- the actions -----------------------------------------------------------------------------------------------------
 
-  async function act(p: Record<string, unknown>, ctx: ExtensionContext): Promise<string> {
+  async function act(p: Record<string, unknown>, ctx: ExtensionContext): Promise<Answer> {
     const action = text(p["action"]);
     const id = text(p["id"]);
     switch (action) {
@@ -157,7 +168,10 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
       case "look": {
         if (id === undefined) return words.NEEDS_ID;
         if (parseId(id) === undefined) return words.GONE;
-        if (action === "show") return openedForAgent(await openItem(session, id, ctx));
+        if (action === "show") {
+          const opened = await openItem(session, id, ctx);
+          return afterChoice(opened, openedForAgent(opened));
+        }
         if (action === "read") {
           const got = await fetched(id);
           return "stop" in got ? got.stop : given(got.item);
@@ -173,7 +187,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     }
   }
 
-  async function save(p: Record<string, unknown>, id: string | undefined, ctx: ExtensionContext): Promise<string> {
+  async function save(p: Record<string, unknown>, id: string | undefined, ctx: ExtensionContext): Promise<Answer> {
     if (!ctx.hasUI) return words.NO_SCREEN;
     const title = text(p["title"]);
     if (title === undefined) return words.NEEDS_TITLE;
@@ -212,10 +226,12 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     if (result.overtaken === true) notes.push(words.OVERTAKEN_FOR_AGENT);
     else given(item);
     const opened = await openItem(session, item.id, ctx, { saved: result.overtaken === true ? "overtaken" : "ours" });
-    return savedForAgent({ started: over === undefined, title, id: item.id, notes }, opened);
+    // A note is news the person may not have seen on screen, so the agent has something to say.
+    const told = savedForAgent({ started: over === undefined, title, id: item.id, notes }, opened);
+    return notes.length === 0 ? afterChoice(opened, told) : told;
   }
 
-  async function requestChangesAction(id: string, changes: string[], ctx: ExtensionContext): Promise<string> {
+  async function requestChangesAction(id: string, changes: string[], ctx: ExtensionContext): Promise<Answer> {
     if (!ctx.hasUI) return words.NO_SCREEN;
     const kept = changes.map((change) => change.trim()).filter((change) => change !== "");
     if (kept.length === 0) return words.NO_CHANGES_GIVEN;
@@ -225,7 +241,7 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     const seen = session.onScreen.get(id);
     if (seen !== undefined && !sameAs(seen, item)) {
       const opened = await openItem(session, id, ctx, { refused: { text: words.changedMeanwhile("request-changes"), lastSeen: seen } });
-      return `${words.NOT_WHAT_THEY_SAW} ${openedForAgent(opened)}`;
+      return afterChoice(opened, `${words.NOT_WHAT_THEY_SAW} ${openedForAgent(opened)}`);
     }
     const behind = stale(item, words.changedMeanwhile("request-changes"));
     if (behind !== undefined) return behind;
@@ -233,7 +249,11 @@ export function registerWorkTools(pi: ExtensionAPI, session: WorkSession, o: Wor
     if (!(await ctx.ui.confirm(words.requestChangesTitle(item.author), words.requestChangesMessage(item.title, kept)))) return words.SAID_NO;
     const sent = await github("request the changes", (src) => requestChanges(item, kept, { src, sleep: session.sleep }));
     if (!sent.ok) return words.stillInChat(sent.text);
-    if (sent.value.ok) return sent.value.text;
+    if (sent.value.ok) {
+      // Sent: the person reads it here, as they do after a button in the panel, so the agent keeps what happened and says nothing more.
+      say(ctx, sent.value.text);
+      return { text: words.readOnScreen(sent.value.text), ended: true };
+    }
     return sent.value.changed === undefined ? sent.value.text : `${sent.value.text}\n\n${given(sent.value.changed)}`;
   }
 

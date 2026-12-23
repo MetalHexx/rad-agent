@@ -197,7 +197,7 @@ export async function requestChanges(read: ItemDetail, changes: string[], o: Dec
   if (item.pull === undefined || item.head === undefined) return refuse(NO_PULL);
   const review = await submitReview(o.src, item.pull, { event: "REQUEST_CHANGES", body: numbered(kept), commit: item.head });
   if (!review.ok) return movedOr(item, o, "request-changes", requestChangesRefused(quoted(review.message)));
-  return done(changesRequested(item.author, kept.length));
+  return done(changesRequested(item.author, item.url));
 }
 
 /** Declines with a reason: a comment `Declined: <reason>`, then closing, then removing the branch (which may fail without harm). */
