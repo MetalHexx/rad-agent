@@ -40,12 +40,12 @@ describe("who the person is", () => {
 
 describe("what goes with an item that is handed over", () => {
   /** Just what the text depends on. */
-  const item = (o: { author?: string; login?: string; owner?: boolean; state?: ItemDetail["state"]; by?: string | string[]; standing?: string[] } = {}): ItemDetail => {
+  const item = (o: { author?: string; login?: string; owner?: boolean; state?: ItemDetail["state"]; by?: string | string[]; standing?: string[]; revised?: boolean } = {}): ItemDetail => {
     const requested = [o.by ?? []].flat().map((by) => ({ by, at: "2026-12-17T12:00:00Z", text: "1. Name an owner" }));
     return {
       state: o.state ?? "waiting",
       author: o.author ?? "erin-ng",
-      revised: false,
+      revised: o.revised ?? false,
       standing: o.standing ?? requested.map((request) => request.by),
       team: { login: o.login ?? "dana-reyes", productOwner: o.owner ?? true },
       requested,
@@ -87,6 +87,31 @@ describe("what goes with an item that is handed over", () => {
     expect(shown(["sam-ortiz", "dana-reyes"])).toBe("sam-ortiz and dana-reyes");
     expect(shown(["sam-ortiz", "dana-reyes", "li-wei"])).toBe("sam-ortiz, dana-reyes and li-wei");
     expect(shown(["sam-ortiz", "dana-reyes", "li-wei", "pat-kim"])).toBe("sam-ortiz, dana-reyes and 2 others");
+  });
+
+  const AGAIN = 'The text was already revised after changes were asked for. Say "Here it is, as revised. What would you like to change next?" and change only what they ask for.';
+
+  it("does not have the agent work through the changes again when the text was already revised, in either state", () => {
+    // Once it is submitted again (waiting) there is no button left to name; before that, Submit follows.
+    const ends = { "needs-revision": ` Saving doesn't send it to anyone: the panel opens again and they choose Submit there.`, waiting: "" } as const;
+    for (const state of ["needs-revision", "waiting"] as const) {
+      const told = handOverText("revise", item({ login: "erin-ng", owner: false, state, by: "dana-reyes", revised: true }));
+      expect(told, state).toBe(`erin-ng wants to revise this work item. ${AGAIN} ${SAVE}${ends[state]}`);
+      expect(told, state).not.toContain("work through them together");
+      expect(told, state).not.toContain("Show them the changes");
+    }
+  });
+
+  it("says the same of a text revised after two owners asked, and names neither", () => {
+    const told = handOverText("revise", item({ login: "erin-ng", owner: false, state: "needs-revision", by: ["sam-ortiz", "dana-reyes"], revised: true }));
+    expect(told).toContain(AGAIN);
+    expect(told).not.toMatch(/sam-ortiz|dana-reyes/);
+  });
+
+  it("keeps the first Revise as it was: the changes asked for are shown and worked through", () => {
+    const told = handOverText("revise", item({ login: "erin-ng", owner: false, state: "needs-revision", by: "dana-reyes", revised: false }));
+    expect(told).toContain("Show them the changes dana-reyes asked for, then work through them together");
+    expect(told).not.toContain("already revised");
   });
 
   it("says Accept comes after a revision by the product owner who requested the changes, and Submit once another owner's request stands too", () => {

@@ -69,6 +69,13 @@ function savingWords(item: ItemDetail): string {
   }
 }
 
+/** What the agent does first on Revise: nothing to work through when nobody asked, and nothing to redo once the text was revised after they did. */
+function revisingWords(item: ItemDetail): string {
+  if (item.requested.length === 0) return `Nobody has requested changes to it, so don't talk about any. Say "Here it is. What would you like to change?" and change only what they ask for.`;
+  if (item.revised) return `The text was already revised after changes were asked for. Say "Here it is, as revised. What would you like to change next?" and change only what they ask for.`;
+  return `Show them the changes ${requestersWords(item.requested.map((request) => request.by))} asked for, then work through them together and leave the rest of the text alone.`;
+}
+
 /** What the agent is told to do with an item the person handed over. It goes between the item itself and the instructions it names. */
 export function handOverText(what: HandedOver, item: ItemDetail): string {
   const [person, author] = [clean(item.team.login), clean(item.author)];
@@ -84,12 +91,7 @@ export function handOverText(what: HandedOver, item: ItemDetail): string {
         "Write it up as the instructions below say, show it, and when they agree send it with work_item (action request_changes). " +
         `Sending it brings up a box on ${person}'s screen, and ${author} gets the list only if ${person} says yes there.`
       );
-    case "revise": {
-      const todo =
-        item.requested.length === 0
-          ? `Nobody has requested changes to it, so don't talk about any. Say "Here it is. What would you like to change?" and change only what they ask for.`
-          : `Show them the changes ${requestersWords(item.requested.map((request) => request.by))} asked for, then work through them together and leave the rest of the text alone.`;
-      return `${person} wants to revise this work item. ${todo} ${savingWords(item)}`;
-    }
+    case "revise":
+      return `${person} wants to revise this work item. ${revisingWords(item)} ${savingWords(item)}`;
   }
 }
