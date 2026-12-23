@@ -160,4 +160,4 @@ From a clone of the repository, with Node 22.19 or newer, run `npm ci` and then:
 - `npm run render`: regenerate `README.md`, `install.sh` and `install.ps1` from their `templates/` files. `npm run render:check` fails when they are out of date, so edit the templates, not the generated files.
 - Working with an AI coding agent? [AGENTS.md](AGENTS.md) maps the repo, and the skills in `.claude/skills/` cover trying a change by hand and the terminal UI.
 
-For releases, the pi bump automation and the one-time repository setup, see [docs/maintaining.md](docs/maintaining.md).
+For the pi bump automation and the one-time repository setup, see [docs/maintaining.md](docs/maintaining.md). Releases follow the [release skill](.claude/skills/release/SKILL.md).

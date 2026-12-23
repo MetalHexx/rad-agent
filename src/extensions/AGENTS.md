@@ -31,4 +31,4 @@ The built-in pi extensions every build ships, one folder each: `branding` (the s
 - `test/unit/extensions/` with `fake-pi.ts`: a fake pi, fake themes and `personAt`, a person who answers the dialogs from queues and whose screens are kept. It has a usable provider by default, so welcome tests pass `model: PI_NO_MODEL, available: []`.
 - `welcome.integration.test.ts` runs real pi with a probe extension, so the no-provider check is proven without a pty.
 - The no-provider and signed-in screens are checked in a real terminal by `test/integration/tui.integration.test.ts` (Linux and macOS only).
-- The by-eye checklist is in `docs/maintaining.md`.
+- The by-eye checklist is in the release skill: `.claude/skills/release/references/by-eye-checks.md`.

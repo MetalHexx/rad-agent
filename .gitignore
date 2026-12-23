@@ -2,5 +2,5 @@ dist/
 node_modules/
 .stage/
 .cache/
-release/
+/release/
 coverage/

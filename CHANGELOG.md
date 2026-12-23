@@ -1,7 +1,7 @@
 # Changelog
 
 Changes to Rad Agent that you notice, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
-How to write an entry is in [docs/maintaining.md](docs/maintaining.md#writing-the-changelog).
+How to write an entry is in the [release skill](.claude/skills/release/references/changelog.md).
 
 ## [Unreleased]
 

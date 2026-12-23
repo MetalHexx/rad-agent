@@ -55,7 +55,7 @@ editor, the keys and the theme. We add a name, a banner, a few colours and a cle
 ## Before calling it done
 
 - Unit tests at a narrow width, a wide width and `NO_COLOR`.
-- The by-eye checklist in `docs/maintaining.md` ("Before the first release").
+- The by-eye checklist in the release skill: `.claude/skills/release/references/by-eye-checks.md`.
 - A departure from the requirements (for example a brand colour where pi's theme was specified) goes in the
   project notebook as a decision.
 
