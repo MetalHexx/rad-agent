@@ -171,6 +171,20 @@ export function anchorsOf(markdown) {
   return anchors;
 }
 
+/** Every link and image target in a markdown text that stays in the repo (no scheme, no `//`), with its 1-based line. Code fences are left out. */
+export function relativeTargets(markdown) {
+  const lines = linesOf(markdown);
+  const fenced = fenceMask(lines);
+  return lines.flatMap((line, i) => {
+    if (fenced[i]) return [];
+    const targets = [
+      ...[...line.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map((match) => match[1]),
+      ...[...line.matchAll(/\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]),
+    ];
+    return targets.filter((target) => !SCHEME.test(target) && !target.startsWith("//")).map((target) => ({ target, line: i + 1 }));
+  });
+}
+
 /** Today's date as the changelog writes it. */
 export function dateOf(now) {
   const pad = (n) => String(n).padStart(2, "0");
@@ -241,25 +255,17 @@ export function checkChangelog(text, { version, exists, anchors } = {}) {
   });
 
   if (exists) {
-    lines.forEach((line, i) => {
-      if (fenced[i]) return;
-      const targets = [
-        ...[...line.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map((match) => match[1]),
-        ...[...line.matchAll(/\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]),
-      ];
-      for (const target of targets) {
-        if (SCHEME.test(target) || target.startsWith("//")) continue;
-        if (target.startsWith("#")) {
-          problems.push(`line ${i + 1}: ${target} points inside this file, which release notes cannot follow: link to a full path`);
-          continue;
-        }
-        const [path, anchor] = target.replace(/^\.\//, "").split("#");
-        if (!exists(path)) problems.push(`line ${i + 1}: ${target} points at a file that does not exist`);
-        else if (anchor !== undefined && !(path.endsWith(".md") && anchors?.(path).includes(anchor))) {
-          problems.push(`line ${i + 1}: ${target} points at a heading that does not exist`);
-        }
+    for (const { target, line } of relativeTargets(text)) {
+      if (target.startsWith("#")) {
+        problems.push(`line ${line}: ${target} points inside this file, which release notes cannot follow: link to a full path`);
+        continue;
       }
-    });
+      const [path, anchor] = target.replace(/^\.\//, "").split("#");
+      if (!exists(path)) problems.push(`line ${line}: ${target} points at a file that does not exist`);
+      else if (anchor !== undefined && !(path.endsWith(".md") && anchors?.(path).includes(anchor))) {
+        problems.push(`line ${line}: ${target} points at a heading that does not exist`);
+      }
+    }
   }
 
   if (version) {

@@ -8,6 +8,7 @@ import {
   entryFor,
   parseChangelog,
   promote,
+  relativeTargets,
 } from "../../scripts/lib/changelog.mjs";
 
 /** Fixtures only: the repo's own CHANGELOG.md is checked by `npm run changelog:check`, never asserted on here. */
@@ -156,6 +157,18 @@ describe("anchorsOf", () => {
   it("makes GitHub's anchors, numbering repeats", () => {
     const md = ["# Title", "## Teams and work items", "## `/work` panel!", "## Same", "## Same", "```", "## not a heading", "```"].join("\n");
     expect(anchorsOf(md)).toEqual(["title", "teams-and-work-items", "work-panel", "same", "same-1"]);
+  });
+});
+
+describe("relativeTargets", () => {
+  it("finds links, images, linked images and HTML ones, with their lines, and leaves out web addresses and code fences", () => {
+    const text = '[a](docs/a.md#b) ![i](i.png)\n[![badge](https://x.test/b.svg)](LICENSE)\n<img src="c.png"> [w](https://x.test)\n```\n[no](no.md)\n```';
+    expect(relativeTargets(text)).toEqual([
+      { target: "docs/a.md#b", line: 1 },
+      { target: "i.png", line: 1 },
+      { target: "LICENSE", line: 2 },
+      { target: "c.png", line: 3 },
+    ]);
   });
 });
 

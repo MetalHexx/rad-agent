@@ -23,6 +23,8 @@ export function absolutize(body: string, where: { repo: string; ref: string }): 
 
 export function anchorsOf(markdown: string): string[];
 
+export function relativeTargets(markdown: string): { target: string; line: number }[];
+
 export function dateOf(now: Date): string;
 
 export function checkChangelog(
