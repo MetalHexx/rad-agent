@@ -5,7 +5,7 @@ description: Cut a Rad Agent release, from a branch to a published GitHub releas
 
 # Releasing Rad Agent
 
-The one home of the release steps. `docs/maintaining.md` keeps the one-time repository setup, the bump automation and the pins; `AGENTS.md` keeps the repo's rules.
+The one home of the release steps. `docs/technical/maintaining.md` keeps the one-time repository setup, the bump automation and the pins; `AGENTS.md` keeps the repo's rules.
 
 | Need | Reference |
 |---|---|

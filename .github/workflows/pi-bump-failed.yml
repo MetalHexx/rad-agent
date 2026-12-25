@@ -34,4 +34,4 @@ jobs:
           gh pr edit "$number" --add-label needs-human
           gh pr comment "$number" --body "CI failed for this bump: $RUN_URL
 
-          It will not merge. Users stay on the current pins until a human resolves it: fix the failure on this branch, or close the pull request to decline the bump. See docs/maintaining.md."
+          It will not merge. Users stay on the current pins until a human resolves it: fix the failure on this branch, or close the pull request to decline the bump. See docs/technical/maintaining.md."

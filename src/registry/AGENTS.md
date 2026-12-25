@@ -1,6 +1,6 @@
 # src/registry
 
-The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. The sync half (settings, store, the registry's GitHub reads, refresh, notices) and the bindings writer and cloner (`bind.ts`) live here too. The pi shell that uses all of it is `src/extensions/repo-registry`; the person-facing settings are in `docs/settings.md`.
+The repo registry's pi-free logic: the validated read model, recognition of where the agent stands, the impact rule, and every string the agent is shown. The sync half (settings, store, the registry's GitHub reads, refresh, notices) and the bindings writer and cloner (`bind.ts`) live here too. The pi shell that uses all of it is `src/extensions/repo-registry`; the person-facing settings are in `docs/technical/settings.md`.
 
 ## Owns
 

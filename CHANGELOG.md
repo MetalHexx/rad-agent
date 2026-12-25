@@ -47,7 +47,7 @@ in one shared repo, with no new service to run.
 - **The agent can't decide for you:** no accepting, declining or submitting, and its merges are blocked.
 
 **Get started:** type `/team` to connect your team's repo, then tell the agent an idea. Everyone needs write access to it.
-[Teams and work items](README.md#teams-and-work-items) | [Settings](docs/settings.md#work)
+[Intent](docs/guide/intent.md) | [Setting up a team](docs/guide/team-setup.md) | [Settings](docs/technical/settings.md#work)
 
 ## [0.3.0] - 2026-12-15
 
@@ -67,7 +67,7 @@ share what you add with your team through a pull request they can review.
 
 **Get started:** with a registry connected, ask the agent to add the repo you're in. Shared changes need git set up
 with your name and email, push access to the registry and a GitHub sign-in.
-[Repo registry](README.md#repo-registry)
+[Repo registry](docs/guide/repo-registry.md)
 
 ## [0.2.0] - 2026-12-08
 
@@ -100,4 +100,4 @@ know what to check before something breaks.
 - **Light on your tokens:** a bigger registry doesn't make each chat bigger.
 
 **Get started:** if your team keeps a repo registry on GitHub, type `/repo-registry`, give its `owner/name`, then `/reload`.
-You need a GitHub sign-in that can read it. [Repo registry](README.md#repo-registry) | [Settings](docs/settings.md#repo-registry)
+You need a GitHub sign-in that can read it. [Repo registry](docs/guide/repo-registry.md) | [Settings](docs/technical/settings.md#repo-registry)

@@ -1,163 +1,120 @@
-# {{name}}
-
 <!-- {{generatedNotice}} -->
 
+<div align="center">
+
+<img src="assets/banner.png" alt="{{name}}" width="640">
+
+**A coding agent for your whole team. Agree on what to build before anyone builds it.**
+
+[![CI](https://github.com/{{repository}}/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/{{repository}}/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/{{repository}})]({{releasesUrl}}/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+</div>
+
+---
+
+Ideas get lost between people. Someone explains one in a chat, half of it reaches a ticket, and a week
+later a third person asks why you're doing it at all. {{name}} writes the idea down with you once,
+puts it in front of the person who decides, and keeps the answer where the whole team can find it.
+
+You talk to it in plain words, in a terminal window. If you've never used one, the
+[guide](docs/guide/getting-started.md) starts there.
+
+## Highlights
+
+- **Say your idea, get a page people can read.** The agent asks you a few questions and writes the
+  answers up as an *intent*: what you want and why, short enough to read in a minute.
+- **See whose turn it is.** Type `/work` for a list of what is waiting for you and what else is open.
+  When something needs you, a line tells you as you start.
+- **Decide where you read it.** A product owner accepts an intent, asks for changes, or declines it
+  and says why. When it comes back, they see which lines changed.
+- **People make the decisions.** The agent can explain an intent and help you rewrite it. Submitting,
+  accepting and declining are left to you.
+- **Know what a change could reach.** Connect the list your team keeps of its code projects, and the
+  agent can tell you which others to check before you change one.
+- **Nothing new to run.** Your team's intents live in a GitHub repo you share. {{name}} has no
+  telemetry, and the [privacy page](docs/technical/privacy.md) lists everything it sends.
+
+It is also a full coding agent, built on [pi](https://github.com/earendil-works/pi), so the engineers on
+your team can use it to read, write and run code.
+
 <p align="center">
-  <img src="assets/banner.png" alt="The {{name}} banner" width="640">
+<img src="assets/changelog/0.4.0-intent-panel.png" width="620" alt="An intent open in {{name}}: its status and people, what the product owner asked to change, the text with its problem, outcome and open questions, its history, and buttons to revise it, ask the agent or decline it">
+<br><em>An intent, with what the product owner asked for at the top and its history below.</em>
 </p>
 
-## What {{name}} is
+## From idea to release
 
-{{name}} is a coding agent for the whole team, built on the [pi coding agent](https://github.com/earendil-works/pi). It runs pi's terminal interface under its own name, on a pinned version of pi. It keeps its settings and data in its own folder, `~/{{stateDirName}}` (set `{{envPrefix}}_HOME` to move it). It never touches a personal `~/.pi`, so your own pi setup stays as it is.
+An idea goes through six steps on its way to your customers. Each step answers one question and ends
+when somebody says yes, so the next person starts from something already agreed. The first step works
+today, and the other five are on the way.
+
+| Step | The question it answers | Today |
+|---|---|---|
+| [Intent](docs/guide/intent.md) | What do we want, and why? | **Live** |
+| [Spec](docs/guide/spec.md) | What exactly will we build? | Coming soon |
+| [Plan](docs/guide/plan.md) | How will we build it? | Coming soon |
+| [Change](docs/guide/change.md) | Does it work, and is it any good? | Coming soon |
+| [Release](docs/guide/release.md) | Is it ready for customers? | Coming soon |
+| [Production signal](docs/guide/production-signal.md) | How is it doing now that it's live? | Coming soon |
+
+[From idea to release](docs/guide/from-idea-to-release.md) explains why the steps are there, and follows
+one idea through all six.
 
 ## Install
 
-macOS and Linux, in a terminal:
-
-```sh
-curl -fsSL {{installShUrl}} | sh
-```
-
-Windows, in PowerShell 5.1 or newer:
+On Windows, in PowerShell:
 
 ```powershell
 irm {{installPs1Url}} | iex
 ```
 
-The installer checks your system, finds the latest release, downloads it, and checks the download against its published SHA-256. Only then does it install the release, keep the version you had before for rollback, point `{{command}}` at the new one, and add the launcher folder to your PATH. Nothing is installed from a download that fails the check.
-
-Where it installs:
-
-- **macOS and Linux:** the program goes in `~/.local/share/{{command}}` (or `$XDG_DATA_HOME/{{command}}` when that is set), and the `{{command}}` launcher goes in `~/.local/bin`. The installer adds that folder to your PATH through your shell profile.
-- **Windows:** everything goes in `%LOCALAPPDATA%\{{command}}`, and the launcher is in `%LOCALAPPDATA%\{{command}}\bin`, which the installer adds to your user PATH.
-
-On Linux, the build needs a glibc distribution with `libatomic` (apt: `libatomic1`, dnf: `libatomic`). The installer checks that the bundled Node starts and stops with a message if it does not.
-
-Open a new terminal after installing so the PATH change takes effect. If you cannot yet, run the launcher by its full path: `~/.local/bin/{{command}}` on macOS and Linux, or `%LOCALAPPDATA%\{{command}}\bin\{{command}}.cmd` on Windows.
-
-To install a specific version, pass it to the installer:
+On macOS or Linux, in a terminal:
 
 ```sh
-curl -fsSL {{installShUrl}} | sh -s -- --version 0.1.0
+curl -fsSL {{installShUrl}} | sh
 ```
 
-```powershell
-$env:{{envPrefix}}_VERSION = '0.1.0'; irm {{installPs1Url}} | iex
-```
+Then open a new terminal and type `{{command}}`. You sign in with GitHub Copilot, a Claude plan or an API
+key. [Getting started](docs/guide/getting-started.md) takes you through all of it, one step at a time.
 
-Installer options:
+## Documentation
 
-- **macOS and Linux (`install.sh`):** `--version <v>`, `--force` (reinstall even if that version is present), `--yes` (accept the PATH edit without asking), `--no-modify-path`, `--no-start`. The folders can be set with `{{envPrefix}}_INSTALL_DIR` and `{{envPrefix}}_BIN_DIR`, and `{{envPrefix}}_NO_MODIFY_PATH=1` and `{{envPrefix}}_NO_START=1` do what the flags do.
-- **Windows (`install.ps1`):** `-Version <v>`, `-Force`, `-NoModifyPath`, `-NoStart`, and `-InstallGit Ask|Yes|No` (see the Git section). The folder can be set with `{{envPrefix}}_INSTALL_DIR`, and `{{envPrefix}}_INSTALL_GIT` sets the Git choice.
-- **Both:** `{{envPrefix}}_RELEASE_BASE_URL` changes where releases are downloaded from. It should be an `https://` address; plain `http://` is accepted only for local testing.
+**The guide** is a tutorial. Read it in order and you'll have taken an idea to a decision by the end, on
+your own or with your team. You don't need to be technical.
 
-## Windows needs Git for Windows
+| | Page | What you'll do there |
+|---|---|---|
+| 1 | [Getting started](docs/guide/getting-started.md) | Install {{name}}, sign in and find your way around |
+| 2 | [From idea to release](docs/guide/from-idea-to-release.md) | See why there are steps, what each is for and who decides |
+| 3 | [Setting up a team](docs/guide/team-setup.md) | Connect the place your team shares, or make one to practise in |
+| 4 | [The repo registry](docs/guide/repo-registry.md) | Optional: show the agent your team's code projects |
+| 5 | [Intent](docs/guide/intent.md) | Write an idea down, decide on one, revise one |
+| 6-10 | [Spec](docs/guide/spec.md), [Plan](docs/guide/plan.md), [Change](docs/guide/change.md), [Release](docs/guide/release.md), [Production signal](docs/guide/production-signal.md) | Coming soon: read what each step is for |
+| | [Troubleshooting](docs/guide/troubleshooting.md) | Look up what you see, and what to do about it |
 
-On Windows, {{name}} runs its shell commands through Git Bash, which comes with [Git for Windows](https://gitforwindows.org/). pi's shell tool relies on it, so without Git Bash, agent shell commands may fail.
+**The technical docs** are for engineers.
 
-The PowerShell installer checks for Git Bash as its last step. If it is missing, the installer offers to install Git for Windows now, with no admin rights needed, into `%LOCALAPPDATA%\{{command}}\git`. It downloads the portable build from the Git for Windows releases and checks its checksum. Answer Y to accept (the default). `-InstallGit Yes` installs without asking, and `-InstallGit No` skips the step.
+| Page | What it covers |
+|---|---|
+| [How it works](docs/technical/how-it-works.md) | How {{name}} sits on pi, where intents live, and what the agent is stopped from doing |
+| [Install and update](docs/technical/install-and-update.md) | Installer options, proxies, rolling back, pi packages, removing it |
+| [Settings](docs/technical/settings.md) | Each built-in's settings and files, and how a team changes the agent's instructions |
+| [Privacy](docs/technical/privacy.md) | Everything {{name}} sends, when, and how to stop it |
+| [Contributing](docs/technical/contributing.md) | Setting up, the checks, and how changes are made |
+| [Maintaining](docs/technical/maintaining.md) | The repository's one-time setup, automatic pi updates, and the pins |
 
-If you skip it, install Git yourself:
+## Roadmap
 
-```powershell
-winget install --id Git.Git -e --source winget
-```
+What is live, what is next and what is being considered: [roadmap](docs/roadmap.md). What each release
+brought is in the [changelog](CHANGELOG.md).
 
-Until Git Bash is found, {{name}} shows a warning each time it starts on Windows. The warning goes away once Git Bash is installed.
+## Contributing
 
-## Sign in
+Found a problem, or have an idea? [Open an issue](https://github.com/{{repository}}/issues). To work on the
+code, start with [contributing](docs/technical/contributing.md).
 
-Until a model provider is set up, a welcome screen explains the options when {{name}} starts. Any key dismisses it. To sign in, type `/login` and pick a provider. There are three ways, and each is billed differently:
+## License
 
-- **GitHub Copilot** (`/login github-copilot`): draws on your Copilot plan's allowances.
-- **Claude Pro or Max** (`/login anthropic`): choose the Claude subscription sign-in. In third-party tools like {{name}}, it is billed per token as extra usage, not from your plan's limits. pi warns about this as well.
-- **An API key** (`/login`, then pick the provider): paste the key. It is billed to that key.
-
-## Repo registry
-
-If your team keeps a repo registry on GitHub, type `/repo-registry` and give its `owner/name`, or its GitHub address. {{name}} downloads it, and after a `/reload` the agent knows which repo it is in, what the repo's domain holds, and what a change may affect. It offers to clone or bind a repo you do not have yet, and always asks you first. The agent can add and change personal entries that stay on this machine, and an add from inside a repo records that folder as where the repo lives, in the same yes; it offers once a session to add a repo it can't find, and asks you first every time. A change to the shared registry becomes a pull request to your team's registry that you approve before anything is pushed; it asks you for an optional reason, and the pull request says what changes, why, who reviews it and what was checked. The agent warns you when you don't own the files a change touches, and offers to merge when you do and the checks have passed. Shared changes need git, a git identity (`user.name` and `user.email`), git credentials that can push to the registry, and a GitHub sign-in. Settings are in [docs/settings.md](docs/settings.md).
-
-## Teams and work items
-
-A work item is an idea your team writes down so it can be looked at and decided on: an intent, a short document saying what is wanted and why. It lives in your team's shared GitHub repo, on a branch of its own, and goes through a pull request, so GitHub keeps who asked, who looked, what was said and who accepted it. Nothing is kept anywhere else.
-
-Type `/team` to connect the repo your team shares, or to have one created for you after your yes. It lists who is on the team and their roles, and lets you add, remove and change people through pull requests. Type `/work` to see what is waiting for you and to open an intent. When you raise an idea in the chat, the agent can offer, once, to write it up with you; it asks questions, saves the intent once you say yes to saving it, and you can submit it to the product owners from the panel.
-
-A product owner can accept an intent, request changes to it, or decline it with a reason, each after one question that names it. At startup and in a new chat, one line tells a product owner what is waiting and tells anyone whose intent needs revision. The agent can help read an intent, put the changes in words and revise it, but it can't accept, decline or submit an intent: those are yours, in `/work`, and its tool has no way to answer a question for you. While a repo is connected, {{name}} also stops the agent's shell commands that would merge the shared repo's pull requests or push to its main branch. That guard stops accidents; it cannot stop every deliberate workaround, and GitHub's branch protection, where your plan has it, is the stronger lock.
-
-Everyone on the team needs a GitHub account with write access to the shared repo, and a GitHub sign-in {{name}} can borrow (see Privacy). Settings, and how a team and a person change the agent's instructions, are in [docs/settings.md](docs/settings.md).
-
-## Update and roll back
-
-- `{{command}} update` installs the latest release.
-- `{{command}} update <version>` installs a specific release, newer or older. This is how you roll back, for example `{{command}} update 0.1.0`.
-- `--force` reinstalls even when the version is already present. Add it to either form, for example `{{command}} update --force`.
-- `{{command}} update --all` also updates the pi packages you have installed.
-
-When a newer release exists, an interactive launch shows a one-line notice. The check runs about once a day and stays silent when you are offline. To turn it off, set `{{envPrefix}}_NO_UPDATE_CHECK=1`.
-
-An update moves {{name}} and the pi it bundles together, because each release pins its own pi version. Your state in `~/{{stateDirName}}`, including your settings, sessions and packages, is kept. The previous version stays on disk after an update, so you can roll back to it. Restart {{name}} after an update to use the new version.
-
-`{{command}} update` honours `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and pi's `httpProxy` setting. If an update cannot get through, re-running the installer with `--version` (or `-Version` on Windows) is an equivalent fallback.
-
-To see which versions you have, look at the header at the top of the terminal. It shows {{name}}'s version and the pinned pi version. `{{command}} --version` is pi's own flag, so it prints the **pi** version, as it does in standard pi.
-
-## pi packages
-
-pi can add packages with extra tools, prompts and settings. Manage them with pi's commands:
-
-```sh
-{{command}} install npm:<package>
-{{command}} install git:<repository>
-{{command}} install <local-path>
-{{command}} list
-{{command}} update <source>
-{{command}} remove <source>
-```
-
-A `git:` source needs git installed on your machine. `{{command}} update` on its own updates {{name}}. To update a package, give its source.
-
-Installing a package means trusting its author, because packages run with your permissions. Only install packages from authors you trust. pi's project-trust prompts still apply.
-
-## Remove
-
-On macOS and Linux, delete the program and the launcher:
-
-```sh
-rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/{{command}}" "$HOME/.local/bin/{{command}}"
-```
-
-Then remove the line `# added by the {{name}} installer` and the PATH line after it from your shell profile (`~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.profile` or `~/.config/fish/config.fish`). If you set `{{envPrefix}}_INSTALL_DIR` or `{{envPrefix}}_BIN_DIR`, remove those folders instead.
-
-On Windows, delete the program, then remove its PATH entry:
-
-```powershell
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\{{command}}"
-```
-
-Open your user environment variables, select `Path`, and remove the entry that ends in `\{{command}}\bin`.
-
-Both removals keep your settings and data in `~/{{stateDirName}}` (`%USERPROFILE%\{{stateDirName}}` on Windows). Delete that folder too only if you want them gone.
-
-## Privacy
-
-{{name}} has no telemetry. It sends no usage data or analytics anywhere. When it starts, {{name}} checks GitHub for a new release at most once a day, and pi refreshes its model catalog from pi.dev and checks your installed pi packages for updates. Setting `PI_OFFLINE=1` stops all of these automatic requests at launch. Setting `{{envPrefix}}_NO_UPDATE_CHECK=1` stops only the {{name}} release check. When a repo registry is connected, {{name}} also asks GitHub at startup (in interactive and RPC sessions) whether the registry's published branch changed, and downloads it when it did, using GitHub credentials you already have (`GH_TOKEN`, the GitHub CLI or your git credentials); nothing is stored. `PI_OFFLINE=1` and `--offline` stop this too. When a team repo is connected, {{name}} also asks that repo on GitHub once at startup and once for each new chat you start with `/new` (in interactive and RPC sessions) what waits for you, with the same borrowed sign-in; `PI_OFFLINE=1` and `--offline` stop this too. Updates, pi package installs and your model providers add network traffic only when you use them.
-
-Registry writes contact GitHub (clone, fetch and push with your git credentials; push access, your login, team membership, and opening, checking and merging a pull request, and deleting the branch it made after a merge you chose to clean up, with your GitHub sign-in) and npm's registry (the registry's own dependencies). They happen only when you ask for a write or accept an offer, and never at startup or in the background. For a shared change, the registry's own scripts run on your machine, with no GitHub token in their environment. `PI_OFFLINE=1` stops the startup requests, not a write you ask for.
-
-Team and work item requests go to the shared repo on GitHub, with your GitHub sign-in, and only when you use `/team` or `/work` or ask the agent to: reading the team and its work items, and, after your yes, a new repo, a team file change, and, once you've agreed to it in the chat, a saved intent (a branch and a commit); then a pull request when you submit it, and a review, merge, comment or close when you decide. Choosing Ask Agent, Request changes or Revise in `/work` gives the intent to the agent, so it goes to your own model provider like the rest of the chat. Nothing else is sent anywhere.
-
-pi searches files with ripgrep (`rg`) and fd. Every {{name}} release carries both, in the build's `tools` folder next to Node, with their licences in `tools/licenses`. They are pinned and checksummed like the rest of the release, and pi finds them there, so nothing is downloaded for them on first launch. If you already have `rg` or `fd` on your PATH, yours are used instead.
-
-## Contributing and maintaining
-
-From a clone of the repository, with Node 22.19 or newer, run `npm ci` and then:
-
-- `npm run build`: compile the TypeScript.
-- `npm run typecheck`: check the types without emitting files.
-- `npm test`: run the unit tests. `npm run test:integration` and `npm run test:e2e` run the other suites.
-- `npm run package`: build the release.
-- `npm run render`: regenerate `README.md`, `install.sh` and `install.ps1` from their `templates/` files. `npm run render:check` fails when they are out of date, so edit the templates, not the generated files.
-- Working with an AI coding agent? [AGENTS.md](AGENTS.md) maps the repo, and the skills in `.claude/skills/` cover trying a change by hand and the terminal UI.
-
-For the pi bump automation and the one-time repository setup, see [docs/maintaining.md](docs/maintaining.md). Releases follow the [release skill](.claude/skills/release/SKILL.md).
+[MIT](LICENSE)

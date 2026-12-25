@@ -28,7 +28,7 @@ Both live in `builtinDir(stateDir, name)` (`<state>/builtin/<name>/`), through `
   that agrees with it. `loadSettings(dir, spec)` gives values, where each came from, and problems.
 - Keep `settings.schema.json` current with `ensureSchemaCopy(dir, settingsSchema(title, spec))`, so editors
   validate and complete the person's file.
-- Give each extension one section in `docs/settings.md`.
+- Give each extension one section in `docs/technical/settings.md`.
 - Settings come only from the person's own file: never from a project folder, never from pi's `settings.json`.
 - Bad input means defaults plus one notice, never a failed launch.
 
@@ -67,7 +67,7 @@ creep. "Shorten, never raise" holds again from 1,700.
 ## Worked example
 
 `repo-registry` is the reference: `src/extensions/repo-registry/` is the shell, `src/registry/` the pi-free logic,
-`docs/settings.md` its settings section, and `test/integration/repo-registry.integration.test.ts` the stub-model
+`docs/technical/settings.md` its settings section, and `test/integration/repo-registry.integration.test.ts` the stub-model
 check. Its rules (fixed section, tool set decided at load, refresh never awaited) are in
 `src/extensions/repo-registry/AGENTS.md`.
 
@@ -82,8 +82,7 @@ stub model's script next to each step.
 - `ctx.ui.notify` throws once the ctx is stale, after `/new` and `/reload`: guard it. `/team` and `/work` tell the person
   something through `say` (`src/extensions/dialogs.ts`), which does, and paints it in the brand's colours.
 - A notice never blocks startup, and a handler never awaits network work.
-- Any new automatic request updates the README privacy paragraph (`templates/README.md.tmpl`, then
-  `npm run render`) and honours `PI_OFFLINE`.
+- Any new automatic request updates the privacy page (`docs/technical/privacy.md`) and honours `PI_OFFLINE`.
 
 ## Testing
 
@@ -98,7 +97,7 @@ stub model's script next to each step.
 ## Checklist
 
 - [ ] Guide line in the root `AGENTS.md` and a module `AGENTS.md` for any new `src/<concern>/`
-- [ ] Section in `docs/settings.md`, and the schema copy kept current
-- [ ] Privacy paragraph updated if there is a new automatic request
+- [ ] Section in `docs/technical/settings.md`, and the schema copy kept current
+- [ ] Privacy page updated if there is a new automatic request
 - [ ] Budget test covers the new additions
 - [ ] Pi-free folders listed in `PI_FREE_DIRS` in `test/unit/host-boundary.test.ts`

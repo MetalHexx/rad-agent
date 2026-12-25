@@ -21,10 +21,10 @@ the skills. Read a module's `AGENTS.md` before editing it.
 - Before a commit: `npm run typecheck` and `npm test`. Add `render:check` when `product.json` or `templates/` changed, `changelog:check` when `CHANGELOG.md` changed, and the integration tests when `src/host`, startup or packaging changed.
 - pi is loaded at runtime only by `src/host/pi-runtime.ts`; `src/tui-components`, `src/settings`, `src/github`, `src/registry`, `src/team` and `src/work` import nothing from pi. Tests enforce both.
 - The product name, command and state folder come from `product.json`, colours from `brand.json`. Never hard-code them.
-- Pins belong to the bump automation: do not hand-edit `package-lock.json`, `build/tools.json` or `build/node.json` outside the flows in `docs/maintaining.md` (and `npm version` in the release skill). pi stays exact-pinned; keep runtime dependencies few.
+- Pins belong to the bump automation: do not hand-edit `package-lock.json`, `build/tools.json` or `build/node.json` outside the flows in `docs/technical/maintaining.md` (and `npm version` in the release skill). pi stays exact-pinned; keep runtime dependencies few.
 - GitHub Actions are pinned by commit SHA with the version in a comment. The required check names are load-bearing (`pi-bump.yml` verifies them).
 - Works on Windows, macOS and Linux: `node:path`, no shell-only scripts, LF line endings (`.cmd` files are CRLF).
-- No telemetry. A new automatic network request needs the README's privacy paragraph updated. No secrets in the repo. Scratch files go in a temp folder.
+- No telemetry. A new automatic network request needs `docs/technical/privacy.md` updated. No secrets in the repo. Scratch files go in a temp folder.
 
 ## Modules
 
@@ -39,10 +39,11 @@ A new module gets an `AGENTS.md` (copy the template in the `rad-agent-guides` sk
 - [src/team](src/team/AGENTS.md): a team's pi-free logic: its shared repo, the team file and product owners, setting up, the instruction layers, the command guard and its words.
 - [src/work](src/work/AGENTS.md): a team's work items, pi-free and read live from GitHub: ids and places, the intent document, state, the board, one item, saving, deciding, search and every sentence.
 - [src/update](src/update/AGENTS.md): the launch-time update check and `rad-agent update`.
+- [docs](docs/AGENTS.md): the guide for people and the technical docs: who reads each page, how to write it, and where a step's label appears.
 - [scripts](scripts/AGENTS.md): packaging, rendering and the pi and tools bump automation (Node `.mjs`).
 - [test](test/AGENTS.md): unit, integration and end-to-end suites, and their support code.
 
-Without a guide: `src/product.ts` (reads `product.json`, names the env vars), `src/layout.ts` (build targets and folder layout), `src/version.ts`, `src/cli.ts` (the entry); `docs/maintaining.md` (one-time repository setup, the bump, the pins), `docs/settings.md` (each built-in's settings, for the person), `assets/` (images the README and the changelog show; add new ones here), `templates/`, `build/` (Node and tool pins), `.github/workflows/`.
+Without a guide: `src/product.ts` (reads `product.json`, names the env vars), `src/layout.ts` (build targets and folder layout), `src/version.ts`, `src/cli.ts` (the entry); `assets/` (images the README and the changelog show; add new ones here), `templates/`, `build/` (Node and tool pins), `.github/workflows/`.
 
 ## Skills
 

@@ -21,7 +21,7 @@ The automation in `.github/workflows/pi-bump.yml` needs the repository configure
 
 ## Releasing
 
-The steps of a release (the version, the changelog entry, the checks by a person, the merge and what to do when a release goes wrong) are in the `release` skill: [.claude/skills/release](../.claude/skills/release/SKILL.md). It is the one home of those instructions. A release's notes are its entry in [CHANGELOG.md](../CHANGELOG.md).
+The steps of a release (the version, the changelog entry, the checks by a person, the merge and what to do when a release goes wrong) are in the `release` skill: [.claude/skills/release](../../.claude/skills/release/SKILL.md). It is the one home of those instructions. A release's notes are its entry in [CHANGELOG.md](../../CHANGELOG.md).
 
 ## How a bump flows
 

@@ -2,7 +2,7 @@
 # public for at least three days, and auto-merges it only once the full CI matrix passes. Pushes, PRs and merges use
 # a bot token because ones made with GITHUB_TOKEN do not trigger workflows: CI would not run on the PR, and the merge
 # would not trigger the release.
-# One-time setup: docs/maintaining.md
+# One-time setup: docs/technical/maintaining.md
 name: Pi bump
 
 on:
@@ -34,7 +34,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.RAD_AGENT_BOT_TOKEN }}
         run: |
           if [ -z "$BOT_TOKEN" ]; then
-            echo "::error::The RAD_AGENT_BOT_TOKEN secret is empty. Follow the one-time setup in docs/maintaining.md."
+            echo "::error::The RAD_AGENT_BOT_TOKEN secret is empty. Follow the one-time setup in docs/technical/maintaining.md."
             exit 1
           fi
 
@@ -61,7 +61,7 @@ jobs:
             fi
           done
           if [ -n "$missing" ]; then
-            echo "::error::main does not require these checks, so auto-merge could land a failing bump:$missing"$'\n'"Add them to branch protection or a ruleset as described in docs/maintaining.md."
+            echo "::error::main does not require these checks, so auto-merge could land a failing bump:$missing"$'\n'"Add them to branch protection or a ruleset as described in docs/technical/maintaining.md."
             exit 1
           fi
 
