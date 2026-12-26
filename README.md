@@ -27,9 +27,9 @@ your code fits together, on top of a full coding agent. Spec and plan are the ne
 ## The lifecycle
 
 ```
-┌─▶ Intent ──▶ Spec ──▶ Plan ──▶ Change ──▶ Release ──▶ Production signal ──┐
-│                                                                           │
-└────────────── what you learn in production is a new intent ◀──────────────┘
+┌──> Intent ──> Spec ──> Plan ──> Change ──> Release ──> Production signal ──┐
+│                                                                            │
+└────────────── what you learn in production is a new intent <───────────────┘
 ```
 
 | Step | What it settles | Who decides | Today |
