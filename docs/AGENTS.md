@@ -11,7 +11,7 @@
 | `guide/team-setup.md` | Guide 3 | The shared repo: connect, create, add people, product owners, trying it alone |
 | `guide/repo-registry.md` | Guide 4 | Optional. What it is, connecting one, asking what a change affects |
 | `guide/intent.md` | Guide 5 | The full lesson on step 1: what it is, how much detail, write, decide, revise |
-| `guide/spec.md`, `plan.md`, `change.md`, `release.md`, `production-signal.md` | Guide 6-10 | Placeholders of about 25 lines for steps that aren't built |
+| `guide/spec.md`, `plan.md`, `change.md`, `release.md`, `production-signal.md` | Guide 6-10 | A short page for each step that isn't built |
 | `guide/troubleshooting.md` | Guide | By symptom. Off the path, linked from the steps that can fail |
 | `technical/how-it-works.md` | Technical | How it sits on pi, the shared repo, an intent on GitHub, the guard, the registry |
 | `technical/install-and-update.md` | Technical | Installer options, folders, proxies, rolling back, pi packages, removing it |
@@ -19,6 +19,8 @@
 | `technical/privacy.md` | Technical | Every request Rad Agent makes, when, and how to stop it |
 | `technical/contributing.md`, `technical/maintaining.md` | Technical | Working on the code; the one-time setup, the pi bump and the pins |
 | `roadmap.md` | - | The only page about plans |
+
+A page that isn't written yet is a placeholder: its title and one paragraph on what it will cover, with no headings. Writing the page replaces the paragraph.
 
 The README is the front door: what a team gets, never flags, folders or network detail. It is generated, so edit `templates/README.md.tmpl`.
 
