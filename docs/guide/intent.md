@@ -1,5 +1,6 @@
 # Intent
 
-The first step, and the one that works today. An intent is a short page that says what you want and why, and
-leaves how to build it for later. You'll learn how much detail belongs in one, write one with the agent,
-decide on one as a product owner, and revise one when changes were requested. This page isn't written yet.
+**Live.** An intent starts from an idea, a request or something seen in production, and says what you want and
+why. The agent asks the questions and writes it up, and a product owner accepts it, requests changes or
+declines it. An accepted intent is what the spec will start from. You'll learn how much detail belongs in one,
+then write one, decide on one and revise one. This page isn't written yet.

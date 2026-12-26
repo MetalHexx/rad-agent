@@ -1,6 +1,6 @@
 # Setting up a team
 
-Your team keeps its intents in one shared repo, which is a folder on GitHub that remembers every version of
-what's in it. You'll connect to the one your team has or create it, add people and give them access, and
-choose the product owners who decide. You can also make one just for yourself, to practise in. This page isn't
-written yet.
+A team keeps its intents in one GitHub repo that everybody on it can reach, and names the product owners who
+decide on them. You'll connect to your team's repo or create one, add people, give them access on GitHub and
+choose the product owners. If you work alone, you'll make a repo of your own and be its product owner. This
+page isn't written yet.

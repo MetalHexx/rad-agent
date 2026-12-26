@@ -1,4 +1,5 @@
 # Plan
 
-**Coming soon.** A plan says how the spec will be built: the order of the work, which repos it touches, and
-what might go wrong. An engineer works on it with the agent and decides on it before any code is written.
+**Coming soon.** A plan starts from an accepted spec and says how it will be built: which repos change, in
+what order, and what could go wrong. The agent prepares it with an engineer, who decides on it before any code
+is written. An accepted plan says what each change has to deliver.
